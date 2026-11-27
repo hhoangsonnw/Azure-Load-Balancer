@@ -1,0 +1,36 @@
+# 06 Current State
+
+Update at the end of every session. This is the first place an agent looks to know where the work stands.
+
+**Last updated:** 2026-11-27 (planning session, no code yet)
+**Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
+**Next ready item:** PB-01. Needs OQ-01 answered before PB-02.
+
+## What exists
+- Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
+- No repository, no Go code, no Compose lab, no Azure resources.
+
+## What does not exist yet (do not assume it does)
+- `go.mod`, Makefile, any package under `cmd/` or `internal/`, any test, any results.
+
+## Last session
+- 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
+
+## Open questions
+Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
+
+| ID | Question | Needed by | Default if unanswered | Status |
+|---|---|---|---|---|
+| OQ-01 | Real Go module path / GitHub repo name | PB-02 | None; ask (placeholder `github.com/OWNER/cloudadapt`, OR-01) | open |
+| OQ-02 | Port numbers for proxy, workers, Prometheus, Grafana | PB-06 | Agent proposes in PB-06; owner confirms | open |
+| OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | open |
+| OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |
+| OQ-05 | Remaining Azure credit and its expiry date | Before PB-33 | Assume $100 until checked | open |
+| OQ-06 | VMSS mode (Flexible or Uniform without overprovisioning): automatic-repair support and per-instance public IPs | PB-35 | None; verify in Microsoft docs and record | open |
+| OQ-07 | B2ats_v2 CPU-credit baseline and the Azure Monitor metric name for credits | PB-41 | None; verify | open |
+| OQ-08 | Free monthly hours for B2ats_v2 under Azure for Students | PB-39 | Assume none | open |
+| OQ-09 | East Asia prices for Standard LB and Standard public IPs | PB-39 | None; read the Retail Prices API | open |
+| OQ-10 | Round-trip time from the owner's laptop to East Asia workers | PB-41 | Measure in pilot | open |
+| OQ-11 | Can the owner create a Reader-only service principal on this subscription? | PB-37 | None; owner tries | open |
+| OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
+| OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |

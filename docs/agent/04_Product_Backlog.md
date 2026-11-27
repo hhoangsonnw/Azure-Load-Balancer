@@ -1,0 +1,64 @@
+# 04 Product Backlog
+
+Ordered. Take the first `todo` item whose `depends on` items are all `done`, unless the owner
+names another. Estimates are hours (one or two evenings). Status: `todo` · `doing` · `done` ·
+`blocked` · `outline` (Phase 2: refine into `todo` items before starting) · `retired`.
+Record actual hours when an item is done.
+
+> Estimate note: P1.1 items add up to 34 h against the blueprint's 24 h, because tool learning
+> (PB-01, PB-03) is now explicit. Phase 1 totals 100 h (blueprint: 90 h); the Phase 2 outline
+> totals 51 h (blueprint: 60 h, the rest is buffer). PB-12 re-estimates Phase 1 from real hours.
+
+## Phase 1: local (Gate 1: no Azure spend)
+| ID | Epic | Item | Est | Status | AC | Depends on | Actual |
+|---|---|---|---|---|---|---|---|
+| PB-01 | EP-01 | Toolchain check: install or confirm Go (latest stable, OR-08), Docker Desktop (fix and record CPU/memory), Compose, git, k6; record versions | 2 | todo | AC-01 | — | |
+| PB-02 | EP-01 | Repo init: `go mod init` (module path from OQ-01), blueprint skeleton dirs, `.gitignore`, MIT LICENSE, Makefile (`check`, `test`, `lab` stub), README stub, copy this pack in | 2 | todo | AC-02 | PB-01 | |
+| PB-03 | EP-01 | Learning: toy reverse proxy with `httputil.ReverseProxy`; answer from the Go source when ServeHTTP returns relative to copying the body | 3 | todo | AC-03 | PB-02 | |
+| PB-04 | EP-01 | Worker workload API: /light, /cpu, /io, request IDs, JSON config + flags | 3 | todo | AC-04 | PB-02 | |
+| PB-05 | EP-01 | Worker /healthz, /readyz, /metrics (client_golang), loopback-only fault flag | 3 | todo | AC-05 | PB-04 | |
+| PB-06 | EP-01 | Worker Dockerfile (static, multi-arch) and Compose with 3 workers; propose ports in config and confirm with owner (OQ-02) | 3 | todo | AC-06 | PB-05 | |
+| PB-07 | EP-02 | Proxy registry from JSON config (synchronized) and `Pick(requestClass, eligibleBackends)` interface; route-to-class mapping | 3 | todo | AC-07 | PB-03 | |
+| PB-08 | EP-02 | Health checker probing /readyz (2 s / 1 s / 2 failures) with state machine and fake clock | 4 | todo | AC-08 | PB-07 | |
+| PB-09 | EP-02 | Proxy request path: per-backend transport, Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | todo | AC-10 | PB-07 | |
+| PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | todo | AC-11 | PB-03, PB-09 | |
+| PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | todo | AC-09 | PB-06, PB-08, PB-10 | |
+| PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | todo | AC-12 | PB-11 | |
+| PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | todo | AC-13 | PB-11 | |
+| PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | todo | AC-14 | PB-11 | |
+| PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | todo | AC-15 | PB-14 | |
+| PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | todo | AC-16 | PB-13 | |
+| PB-17 | EP-03 | Run record: CSV writer with all §07 fields, config_hash, git_commit, validity rules | 3 | todo | AC-17, AC-18 | PB-13 | |
+| PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard | 4 | todo | AC-19 | PB-11 | |
+| PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | todo | AC-20 | PB-18 | |
+| PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling | 4 | todo | AC-21 | PB-15, PB-19 | |
+| PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | todo | AC-22, AC-23 | PB-20 | |
+| PB-22 | EP-04 | HALB degraded mode and slow start for rejoining workers | 3 | todo | AC-24, AC-25 | PB-21 | |
+| PB-23 | EP-04 | Fixed-seed benchmark for all six policies; Grafana panels for routing decisions and fallback | 3 | todo | AC-26 | PB-17, PB-22 | |
+| PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | todo | AC-27 | PB-16, PB-23 | |
+| PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | todo | AC-28 | PB-24 | |
+| PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | todo | AC-28 | PB-24 | |
+| PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | todo | AC-29 | PB-24 | |
+| PB-28 | EP-05 | E06 slowdown and E07 failure, incl. local failure drill | 4 | todo | AC-28, AC-30 | PB-24 | |
+| PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers) | 3 | todo | AC-28 | PB-27 | |
+| PB-30 | EP-05 | Analysis notebook (pandas): paired differences, median, range, n | 4 | todo | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
+| PB-31 | EP-06 | `make lab` quick start, README, C4 and failure-sequence diagrams | 3 | todo | AC-32 | PB-30 | |
+| PB-32 | EP-06 | Publish dataset and write-up; tag v0.1.0 | 3 | todo | AC-33 | PB-31 | |
+
+## Phase 2: Azure (outline; refine after v0.1, Gate 1)
+| ID | Epic | Item | Est | Status | AC | Depends on | Actual |
+|---|---|---|---|---|---|---|---|
+| PB-33 | EP-07 | Learning: Terraform basics with `validate`/`plan` only | 4 | outline | AC-34 | PB-32 | |
+| PB-34 | EP-07 | Core root: resource group, VNet, subnet, NSGs, worker public IPs | 4 | outline | AC-34 | PB-33 | |
+| PB-35 | EP-07 | VMSS per ADR-05 with Application Health Extension and automatic repair (confirm mode support, OQ-06) | 4 | outline | AC-34 | PB-34 | |
+| PB-36 | EP-07 | amd64 build, Storage bootstrap, cloud-init and systemd | 4 | outline | AC-35 | PB-35 | |
+| PB-37 | EP-07 | ARM discovery with Reader-only principal; last-good snapshot | 4 | outline | AC-36 | PB-35 | |
+| PB-38 | EP-07 | lb root: Standard LB with probe | 3 | outline | AC-34 | PB-35 | |
+| PB-39 | EP-07 | Budget alerts, tags, teardown script and checklist | 3 | outline | AC-37, AC-38 | PB-34 | |
+| PB-40 | EP-07 | First apply session (owner approves each apply) and smoke test | 4 | outline | AC-35, AC-38 | PB-36, PB-37, PB-38, PB-39 | |
+| PB-41 | EP-07 | RTT pilot to East Asia; confirm CPU-credit metric name (OQ-07) | 3 | outline | AC-40 | PB-40 | |
+| PB-42 | EP-08 | E08 repair drills (≥ 3) with 2 workers | 4 | outline | AC-39 | PB-41 | |
+| PB-43 | EP-08 | Azure E01, E06, E07: configs A vs B | 4 | outline | AC-40 | PB-41 | |
+| PB-44 | EP-08 | Azure analysis added to notebook | 4 | outline | AC-31 | PB-42, PB-43 | |
+| PB-45 | EP-08 | v0.2 write-up and release | 4 | outline | AC-41 | PB-44 | |
+| PB-46 | EP-08 | Teardown verification and final cost review | 2 | outline | AC-38 | PB-45 | |

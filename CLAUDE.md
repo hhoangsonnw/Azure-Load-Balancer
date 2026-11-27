@@ -1,0 +1,57 @@
+# CloudAdapt: instructions for Claude Code
+
+CloudAdapt is a Go L7 load-balancing **testbed** (not a business app): one reverse proxy, six
+policies (RR, smooth weighted RR, Least Requests, Least Response Time, P2C, HALB), three
+workers locally in Docker, later three Azure VMs. Solo student project, ~7–8 h/week.
+
+## Read order
+1. This file, plus the two imported below (owner rules and current state).
+2. The backlog item you are working on: `docs/agent/04_Product_Backlog.md`.
+3. Its acceptance criteria (`03_Acceptance_Criteria.md`) and the NFRs they cite (`02_NFR.md`).
+4. Only the blueprint sections those items cite: `docs/blueprint/CloudAdapt_Technical_Blueprint_v3.md`.
+Other files (`01_Epics`, `05_Traceability`, `07_Evidence_Log`, `08_Target_and_Non_Goals`) on demand.
+
+@docs/agent/09_Owner_Rules.md
+@docs/agent/06_Current_State.md
+
+## Source-of-truth ranking (higher wins on conflict)
+1. The owner's explicit instruction in the current session
+2. `09_Owner_Rules.md`
+3. Blueprint v3 (design and numbers)
+4. `02_NFR.md` → 5. `03_Acceptance_Criteria.md` → 6. `04_Product_Backlog.md` → 7. everything else
+
+If two sources disagree, **stop**: do not pick one silently. Add an OQ to `06_Current_State.md`,
+an EV entry describing the conflict, and ask the owner.
+
+## Hard rules
+- **Cite IDs.** Every plan, commit and PR names the PB item and the AC/NFR IDs it satisfies.
+- **Never invent** a number, threshold, port, command result, Azure fact or requirement. If a
+  value is missing, use the default named in the files; if none exists, add an OQ and ask.
+- **Stay in scope.** Work only on the current PB item. A change that traces to no PB/AC/NFR is not
+  made; propose it as a new PB item instead. Never build anything in `08_Target_and_Non_Goals.md` → Non-goals.
+- **Evidence over memory.** Claims about behaviour ("works", "P95 improved") need a command output
+  or test result recorded in `07_Evidence_Log.md`. Experiment results are never edited after the fact.
+- **IDs are stable.** Never renumber or delete an ID; mark retired items `retired` with a reason.
+- **No secrets.** Never read, print or commit credentials, `.env`, `*.tfvars` values or Terraform state.
+- `.claude/settings.json` blocks or asks for risky commands; it is a backstop, not permission to try.
+
+## Session protocol
+**Start:** read Current State → pick the item it names as next ready (or the one the owner names;
+its `depends on` items must be `done`) → set it to `doing` → state a short plan citing IDs.
+
+**Work:** branch `pb-NN-short-name`; small commits, Conventional Commits with the PB ID, e.g.
+`feat(router): add round robin [PB-09]`. Tests come with the code, never later.
+
+**Done (all required):**
+1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
+2. Every AC of the item is verified by the method it names.
+3. Append an EV entry: date, PB, ACs verified, command(s) run, short result.
+4. Backlog: status `done`, actual hours. Current State: what now exists, next ready item, new OQs.
+5. Run `python3 scripts/check_trace.py`; it must print `OK`.
+6. Ask the owner to review and merge. Never merge or push to `main` yourself.
+
+**Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
+
+## Commands (once they exist)
+`make check` (fmt, vet, test, trace check) · `make lab` (local Compose lab) · `go test ./...` ·
+`python3 scripts/check_trace.py`. Azure: read-only `az … list/show` and `terraform plan` only.

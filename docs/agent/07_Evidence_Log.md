@@ -1,0 +1,25 @@
+# 07 Evidence Log
+
+Append-only. Add new entries at the bottom with the next EV number; never edit or delete an old
+entry. If an entry turns out wrong, add a new one that corrects it and names the old ID.
+**Type:** `decision` (owner said), `finding` (measured or read from a primary source),
+`result` (test or experiment output), `default` (interpretation chosen by an agent, owner may override),
+`conflict` (two sources disagree).
+
+| ID | Date | Type | Related | Entry | Source / command |
+|---|---|---|---|---|---|
+| EV-01 | 2026-11-27 | finding | NFR-20 | P0 subscription check: allowed regions uaenorth, malaysiawest, japaneast, indonesiacentral, eastasia; only East Asia has usable sizes with quota (B2ats_v2, B2als_v2, D2s_v4); Total Regional vCPUs = 6; B2ats_v2 test VM created and deleted; Linux retail B2ats_v2 $0.0131/h, B2als_v2 $0.0526/h | `az vm list-usage`, `az vm list-skus --all`, `az policy assignment show --name sys.regionrestriction`, Azure Retail Prices API; blueprint ADR-09 |
+| EV-02 | 2026-11-27 | finding | — | A user-created policy `cedar-allowed-regions` (East US / West Europe) blocked East Asia; owner deleted it and the cedar management groups. Only the system policy `sys.regionrestriction` remains | `az policy assignment delete`, `az account management-group delete` |
+| EV-03 | 2026-11-27 | decision | OR-01, OQ-01 | Module path undecided; use placeholder `github.com/OWNER/cloudadapt` until the owner gives the real one | Owner interview |
+| EV-04 | 2026-11-27 | decision | OR-02 | Dependencies: standard library + pre-approved `prometheus/client_golang`; others need approval | Owner interview |
+| EV-05 | 2026-11-27 | decision | OR-03 | Git: agent commits on one branch per PB item; owner merges; never push to main | Owner interview |
+| EV-06 | 2026-11-27 | decision | OR-04 | Azure: read-only commands allowed; any create/change/delete needs approval per run | Owner interview |
+| EV-07 | 2026-11-27 | decision | OR-05 | All files, comments and commits in English | Owner interview |
+| EV-08 | 2026-11-27 | decision | OR-06 | Done rule: tests + `go vet` + `gofmt` must pass | Owner interview |
+| EV-09 | 2026-11-27 | decision | OR-07 | Repo public from the start | Owner interview |
+| EV-10 | 2026-11-27 | decision | OR-08 | Go version: latest stable installed on the owner's Mac, pinned in go.mod | Owner interview |
+| EV-11 | 2026-11-27 | decision | OR-09 | Config: JSON files + flags, no YAML | Owner interview |
+| EV-12 | 2026-11-27 | decision | OR-10 | Licence: MIT | Owner interview |
+| EV-13 | 2026-11-27 | decision | OR-11 | Commits: Conventional Commits with PB ID | Owner interview |
+| EV-14 | 2026-11-27 | default | NFR-18, AC-05, PB-05 | Blueprint says "flip a private fault flag" and "no public fault-injection endpoints". Interpreted as: the fault flag is reachable only from loopback on the worker host. Owner may override | Blueprint §03, §05 |
+| EV-15 | 2026-11-27 | decision | — | Agent pack v1 created from blueprint v3 and EV-03 to EV-13. Requirements docs exist to ground AI agents, not for a course | Owner, this session |
