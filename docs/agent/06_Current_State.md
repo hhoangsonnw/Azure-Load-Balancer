@@ -2,19 +2,22 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-27 (planning session, no code yet)
+**Last updated:** 2026-11-28 (harness session, no code yet)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-01. Needs OQ-01 answered before PB-02.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
-- No repository, no Go code, no Compose lab, no Azure resources.
+- Multi-agent harness (EV-16): `cloudadapt-orchestrator` skill, `pb-reviewer` agent, `AGENTS.md`,
+  5 project skills (`skills-lock.json`), graft code graph (`graft build`; `graft/` is git-ignored).
+- No Go code, no Compose lab, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
 - `go.mod`, Makefile, any package under `cmd/` or `internal/`, any test, any results.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
+- 2026-11-28: harness set up on branch `harness-setup` (EV-16, EV-17). PB-01 stays next and is owner-led.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

@@ -1,0 +1,24 @@
+{
+  "footerLinksRegexes": [
+    "graft/[\\w./-]+\\.md"
+  ],
+  "permissions": {
+    "allow": [
+      "Bash(graft:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git merge:*)",
+      "Bash(terraform apply:*)",
+      "Bash(terraform destroy:*)",
+      "Bash(az * create:*)",
+      "Bash(az * delete:*)",
+      "Bash(az * update:*)",
+      "Bash(go get:*)",
+      "Read(.env*)",
+      "Read(**/.env*)",
+      "Read(**/*.tfvars)",
+      "Read(**/*.tfstate*)"
+    ]
+  }
+}

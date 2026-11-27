@@ -33,7 +33,8 @@ an EV entry describing the conflict, and ask the owner.
   or test result recorded in `07_Evidence_Log.md`. Experiment results are never edited after the fact.
 - **IDs are stable.** Never renumber or delete an ID; mark retired items `retired` with a reason.
 - **No secrets.** Never read, print or commit credentials, `.env`, `*.tfvars` values or Terraform state.
-- `.claude/settings.json` blocks or asks for risky commands; it is a backstop, not permission to try.
+- `.claude/settings.json` asks before risky commands (push, merge, Azure changes, `go get`,
+  reading secrets); it is a backstop, not permission to try.
 
 ## Session protocol
 **Start:** read Current State → pick the item it names as next ready (or the one the owner names;
@@ -51,6 +52,22 @@ its `depends on` items must be `done`) → set it to `doing` → state a short p
 6. Ask the owner to review and merge. Never merge or push to `main` yourself.
 
 **Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
+
+## Harness (multi-agent)
+**Goal:** run each PB through role stages (plan → execute → QA → risk review, fallback), routed by
+Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-16, EV-17).
+
+**Entry point (hard gate):** a request to *do* a PB item ("do / start / implement / continue PB-NN",
+"do next") → invoke the `cloudadapt-orchestrator` skill before anything else. Everything else
+(questions, explanations, status or git checks, small direct edits) → answer directly, no Orca.
+
+- Routing, tiers and models: `.claude/skills/cloudadapt-orchestrator/references/routing.md`.
+- Learning items (PB-01, PB-03, PB-13, PB-18) are owner-led: no workers.
+- Worker rules: `AGENTS.md`. Risk reviewer: `.claude/agents/pb-reviewer.md`.
+
+| Date | Change | Target | Reason |
+|---|---|---|---|
+| 2026-11-28 | Harness created | orchestrator skill, pb-reviewer, AGENTS.md, 5 skills, settings | Owner request, interview 2026-11-27/28 (EV-16) |
 
 ## Commands (once they exist)
 `make check` (fmt, vet, test, trace check) · `make lab` (local Compose lab) · `go test ./...` ·
