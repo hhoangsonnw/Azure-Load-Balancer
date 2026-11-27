@@ -24,7 +24,9 @@ Phase 2 items are `outline` and get tiered when refined. Azure changes always ne
 | V | Visual check (AC-19 only) | codex · `gpt-6.1-terra` | `--effort low` | — |
 
 Assist gets only bounded files (Dockerfile, Compose, k6 scripts, README). Never Go logic:
-Gemini Flash is fast but weaker at multi-step reasoning.
+Gemini Flash is fast but weaker at multi-step reasoning. Never licence or other verbatim
+standard texts: Gemini's content filter blocks them as "copyrighted" (EV-21). Fetch those
+deterministically (e.g. `api.github.com/licenses/mit`) instead.
 
 ## Why these models
 - `gpt-6.2-sol`: listed as "fast, go-to model for coding".
