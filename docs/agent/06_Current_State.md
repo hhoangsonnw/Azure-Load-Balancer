@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-11-28 (harness session, no code yet)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-02 (normal tier). Needs OQ-01 answered first.
+**Next ready item:** PB-02 (normal tier). OQ-01 answered (EV-19).
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -26,7 +26,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 
 | ID | Question | Needed by | Default if unanswered | Status |
 |---|---|---|---|---|
-| OQ-01 | Real Go module path / GitHub repo name | PB-02 | None; ask (placeholder `github.com/OWNER/cloudadapt`, OR-01) | open |
+| OQ-01 | Real Go module path / GitHub repo name | PB-02 | None; ask (placeholder `github.com/OWNER/cloudadapt`, OR-01) | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
 | OQ-02 | Port numbers for proxy, workers, Prometheus, Grafana | PB-06 | Agent proposes in PB-06; owner confirms | open |
 | OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | open |
 | OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |

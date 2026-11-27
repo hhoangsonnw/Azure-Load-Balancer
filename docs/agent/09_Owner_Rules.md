@@ -5,7 +5,7 @@ These outrank the blueprint (see CLAUDE.md ranking). Change only when the owner 
 
 | ID | Rule | Source |
 |---|---|---|
-| OR-01 | Go module path is `github.com/OWNER/cloudadapt` (placeholder). Ask the owner for the real path before PB-02 commits it (OQ-01). | EV-03 |
+| OR-01 | Go module path is `github.com/hhoangsonnw/Azure-Load-Balancer` (owner answer to OQ-01). | EV-03, EV-19 |
 | OR-02 | Dependencies: standard library first. Pre-approved: `github.com/prometheus/client_golang`. Any other module needs the owner's approval, recorded as an EV entry, before `go get`. | EV-04 |
 | OR-03 | Git: one branch per PB item, commits on that branch only. Never push to or merge into `main`; the owner reviews and merges. `git push` of a branch asks first. | EV-05 |
 | OR-04 | Azure: read-only commands (`az … list/show`, `terraform validate/plan`) are allowed. Anything that creates, changes or deletes Azure resources (`terraform apply/destroy`, `az … create/delete/update`) needs the owner's approval for each run. | EV-06 |
