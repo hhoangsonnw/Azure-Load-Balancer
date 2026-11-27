@@ -12,7 +12,7 @@ Record actual hours when an item is done.
 ## Phase 1: local (Gate 1: no Azure spend)
 | ID | Epic | Item | Est | Status | AC | Depends on | Actual |
 |---|---|---|---|---|---|---|---|
-| PB-01 | EP-01 | Toolchain check: install or confirm Go (latest stable, OR-08), Docker Desktop (fix and record CPU/memory), Compose, git, k6; record versions | 2 | todo | AC-01 | — | |
+| PB-01 | EP-01 | Toolchain check: install or confirm Go (latest stable, OR-08), Docker Desktop (fix and record CPU/memory), Compose, git, k6; record versions | 2 | done | AC-01 | — | 0.5 |
 | PB-02 | EP-01 | Repo init: `go mod init` (module path from OQ-01), blueprint skeleton dirs, `.gitignore`, MIT LICENSE, Makefile (`check`, `test`, `lab` stub), README stub, copy this pack in | 2 | todo | AC-02 | PB-01 | |
 | PB-03 | EP-01 | Learning: toy reverse proxy with `httputil.ReverseProxy`; answer from the Go source when ServeHTTP returns relative to copying the body | 3 | todo | AC-03 | PB-02 | |
 | PB-04 | EP-01 | Worker workload API: /light, /cpu, /io, request IDs, JSON config + flags | 3 | todo | AC-04 | PB-02 | |
