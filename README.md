@@ -44,10 +44,28 @@ capacity? A null or negative result will be reported too.
 
 ## Quick start
 
+Start the three lab workers and run the proxy on the host:
+
+```sh
+docker compose -f deploy/compose.yaml up -d --build
+go run ./cmd/proxy -config config/proxy.json
+```
+
+From a second terminal:
+
+```sh
+curl -i http://127.0.0.1:18080/light
+curl -i http://127.0.0.1:18080/cpu
+curl -i http://127.0.0.1:18080/io
+```
+
+Backends become eligible about 2 seconds after proxy startup. Workload routes return HTTP 503 before then.
+
+### Standalone worker
+
 Coming in v0.1: `make lab` will start the proxy, three workers, Prometheus and Grafana.
 
-Until then you can run one worker on its own. The single-worker example uses 18080,
-which is the proxy's port in the lab.
+To run one worker on its own, stop the proxy first. This example uses the proxy's lab port, 18080.
 
 ```sh
 go run ./cmd/worker -config config/worker.json -listen 127.0.0.1:18080

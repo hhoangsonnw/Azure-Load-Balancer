@@ -1,0 +1,22 @@
+{
+  "listen": "127.0.0.1:18080",
+  "backends": [
+    {"name": "worker1", "url": "http://127.0.0.1:18081"},
+    {"name": "worker2", "url": "http://127.0.0.1:18082"},
+    {"name": "worker3", "url": "http://127.0.0.1:18083"}
+  ],
+  "routes": {"/light": "light", "/cpu": "cpu", "/io": "io"},
+  "server": {
+    "read_header_timeout_ms": 5000,
+    "read_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "idle_timeout_ms": 60000,
+    "max_request_bytes": 1048576
+  },
+  "transport": {
+    "dial_timeout_ms": 1000,
+    "response_header_timeout_ms": 10000,
+    "idle_conn_timeout_ms": 30000,
+    "max_idle_conns_per_host": 100
+  }
+}
