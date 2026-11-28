@@ -66,8 +66,8 @@ func TestStoppedWorkerExcluded(t *testing.T) {
 
 	requests := <-results
 	stats, problems := lightVerdict(requests, t0)
-	t.Logf("last post-stop failure sent %.3fs after t0 (if any); stop command %.3fs; requests=%d (before stop=%d, after stop=%d, at/after 5s=%d); failures=%d (after stop=%d); allowed in-flight losses=%d",
-		stats.lastFailure.Seconds(), stopDuration.Seconds(), len(requests), stats.beforeStop, stats.afterStop, stats.afterLimit, stats.failures, stats.stopFailures, stats.inFlightLosses)
+	t.Logf("last post-stop failure sent %.3fs after t0 (if any); stop command %.3fs; requests=%d (before stop=%d, after stop=%d, at/after 5s=%d); failures=%d (after stop=%d); allowed in-flight losses=%d; largest send gap %s ending at t0+%s",
+		stats.lastFailure.Seconds(), stopDuration.Seconds(), len(requests), stats.beforeStop, stats.afterStop, stats.afterLimit, stats.failures, stats.stopFailures, stats.inFlightLosses, stats.largestSendGap, stats.largestSendGapEnd)
 	for _, problem := range problems {
 		t.Error(problem)
 	}

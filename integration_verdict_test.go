@@ -3,6 +3,7 @@ package repo_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,17 +31,20 @@ type lightStats struct {
 	beforeStop, afterStop, afterLimit      int
 	failures, stopFailures, inFlightLosses int
 	lastFailure                            time.Duration
+	largestSendGap, largestSendGapEnd      time.Duration
 }
 
 func lightVerdict(requests []*lightResult, t0 time.Time) (lightStats, []error) {
 	var stats lightStats
 	var problems []error
 	var firstWindow, secondWindow int
+	sendOffsets := make([]time.Duration, 0, len(requests))
 	for _, result := range requests {
 		elapsed := result.sent.Sub(t0)
 		if elapsed < 0 {
 			stats.beforeStop++
 		} else {
+			sendOffsets = append(sendOffsets, elapsed)
 			stats.afterStop++
 			switch {
 			case elapsed < exclusionLimit:
@@ -68,14 +72,22 @@ func lightVerdict(requests []*lightResult, t0 time.Time) (lightStats, []error) {
 			problems = append(problems, fmt.Errorf("/light sent at t0%+.3fs failed: HTTP %d, error %v", elapsed.Seconds(), result.status, result.err))
 		}
 	}
+	slices.Sort(sendOffsets)
+	for i := 1; i < len(sendOffsets); i++ {
+		if gap := sendOffsets[i] - sendOffsets[i-1]; gap > stats.largestSendGap {
+			stats.largestSendGap = gap
+			stats.largestSendGapEnd = sendOffsets[i]
+		}
+	}
 	if stats.stopFailures == 0 {
 		problems = append(problems, fmt.Errorf("no request sent at or after t0 failed"))
 	}
+	const shortfall = "load generator fell short in %s: sent %d requests, need at least %d; run invalid, no routing result; largest send gap %s ending at t0+%s"
 	if firstWindow < minWindowRequests {
-		problems = append(problems, fmt.Errorf("only %d requests sent in [0s, 5s); need at least %d", firstWindow, minWindowRequests))
+		problems = append(problems, fmt.Errorf(shortfall, "[0s, 5s)", firstWindow, minWindowRequests, stats.largestSendGap, stats.largestSendGapEnd))
 	}
 	if secondWindow < minWindowRequests {
-		problems = append(problems, fmt.Errorf("only %d requests sent in [5s, 10s); need at least %d", secondWindow, minWindowRequests))
+		problems = append(problems, fmt.Errorf(shortfall, "[5s, 10s)", secondWindow, minWindowRequests, stats.largestSendGap, stats.largestSendGapEnd))
 	}
 	return stats, problems
 }
@@ -87,6 +99,8 @@ func TestLightVerdict(t *testing.T) {
 		change         func([]*lightResult) []*lightResult
 		wantProblem    string
 		inFlightLosses int
+		wantGap        time.Duration
+		wantGapEnd     time.Duration
 	}{
 		{name: "exactly enough load in both windows"},
 		{
@@ -135,11 +149,15 @@ func TestLightVerdict(t *testing.T) {
 			inFlightLosses: 1,
 		},
 		{
-			name: "too few requests in first window",
+			name: "first window shortfall with sends recorded out of order",
 			change: func(requests []*lightResult) []*lightResult {
-				return append(requests[:1], requests[2:]...)
+				requests = append(requests[:1], requests[3:]...)
+				requests[0], requests[len(requests)-1] = requests[len(requests)-1], requests[0]
+				return append(requests, &lightResult{sent: t0.Add(-time.Second), status: http.StatusOK})
 			},
-			wantProblem: "requests sent in [0s, 5s)",
+			wantProblem: "load generator fell short in [0s, 5s): sent 97 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+150ms",
+			wantGap:     150 * time.Millisecond,
+			wantGapEnd:  150 * time.Millisecond,
 		},
 		{
 			name: "request at ten seconds cannot fill second window",
@@ -147,7 +165,9 @@ func TestLightVerdict(t *testing.T) {
 				requests[len(requests)-1].sent = t0.Add(observationWindow)
 				return requests
 			},
-			wantProblem: "requests sent in [5s, 10s)",
+			wantProblem: "load generator fell short in [5s, 10s): sent 98 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+10s",
+			wantGap:     150 * time.Millisecond,
+			wantGapEnd:  10 * time.Second,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,10 +188,13 @@ func TestLightVerdict(t *testing.T) {
 					t.Fatalf("unexpected problems: %v", problems)
 				}
 			} else if len(problems) != 1 || !strings.Contains(problems[0].Error(), tc.wantProblem) {
-				t.Fatalf("got problems %v, want one containing %q", problems, tc.wantProblem)
+				t.Errorf("got problems %v, want one containing %q", problems, tc.wantProblem)
 			}
 			if stats.inFlightLosses != tc.inFlightLosses {
 				t.Errorf("got %d allowed in-flight losses, want %d", stats.inFlightLosses, tc.inFlightLosses)
+			}
+			if tc.wantGap != 0 && (stats.largestSendGap != tc.wantGap || stats.largestSendGapEnd != tc.wantGapEnd) {
+				t.Errorf("got largest send gap %s ending at t0+%s, want %s ending at t0+%s", stats.largestSendGap, stats.largestSendGapEnd, tc.wantGap, tc.wantGapEnd)
 			}
 		})
 	}
