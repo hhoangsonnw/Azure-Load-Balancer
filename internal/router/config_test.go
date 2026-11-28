@@ -28,6 +28,7 @@ func TestLoadConfig(t *testing.T) {
 		{"missing host", with("http://worker1:8080", "http://:8080"), "url"},
 		{"malformed URL", with("http://worker1:8080", "http://%"), "url"},
 		{"path", with("http://worker1:8080", "http://worker1/light"), "url"},
+		{"userinfo", with("http://worker1:8080", "http://user:pw@worker1:8080"), "url"},
 		{"escaped path", with("http://worker1:8080", "http://worker1/%2F"), "url"},
 		{"query", with("http://worker1:8080", "http://worker1?q=1"), "url"},
 		{"empty query", with("http://worker1:8080", "http://worker1?"), "url"},

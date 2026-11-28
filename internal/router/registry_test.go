@@ -166,6 +166,10 @@ func TestPolicyInterface(t *testing.T) {
 	}
 	policy.replace = false
 	pickErr := errors.New("pick failed")
+	policy.result, policy.err = reg.Eligible()[0], pickErr
+	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err != pickErr {
+		t.Errorf("Choose with eligible backend and Pick error = %v, %v, want nil backend and original error", b, err)
+	}
 	policy.result, policy.err = nil, pickErr
 	before := policy.calls
 	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err != pickErr || policy.calls != before+1 {

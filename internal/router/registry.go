@@ -66,11 +66,11 @@ func Choose(reg *Registry, routes Routes, p Policy, path string) (*Backend, Clas
 	}
 	// Preserve the original membership even if Pick edits its slice.
 	backend, err := p.Pick(class, slices.Clone(eligible))
-	if slices.Contains(eligible, backend) {
-		return backend, class, err
-	}
 	if err != nil {
 		return nil, class, err
 	}
-	return nil, class, errors.New("policy picked a backend outside the eligible set")
+	if !slices.Contains(eligible, backend) {
+		return nil, class, errors.New("policy picked a backend outside the eligible set")
+	}
+	return backend, class, nil
 }

@@ -74,8 +74,8 @@ func LoadConfig(r io.Reader) (Config, error) {
 			return Config{}, fmt.Errorf("backends[%d].url must be an absolute HTTP or HTTPS URL with a host", i)
 		}
 		path := target.EscapedPath()
-		if (path != "" && path != "/") || target.ForceQuery || target.RawQuery != "" || strings.Contains(backend.URL, "#") {
-			return Config{}, fmt.Errorf("backends[%d].url must have an empty or root path and no query or fragment", i)
+		if (path != "" && path != "/") || target.User != nil || target.ForceQuery || target.RawQuery != "" || strings.Contains(backend.URL, "#") {
+			return Config{}, fmt.Errorf("backends[%d].url must have an empty or root path and no userinfo, query or fragment", i)
 		}
 		names[backend.Name] = struct{}{}
 		backends = append(backends, &Backend{Name: backend.Name, URL: target})
