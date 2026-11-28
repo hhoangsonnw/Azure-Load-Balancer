@@ -9,7 +9,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
 - Multi-agent harness (EV-16): `cloudadapt-orchestrator` skill, `pb-reviewer` agent, `AGENTS.md`,
-  5 project skills (`skills-lock.json`), graft code graph (`graft build`; `graft/` is git-ignored).
+  5 project skills (`skills-lock.json`), trail code graph (`trail build`; `.trail/` kept out of git via `.git/info/exclude`, just-me mode, EV-23).
 - Toolchain recorded (EV-18): Go 1.27.4, Docker 29.1.3 (8 CPUs / 8 GiB), Compose v2.40.3, git 2.54.0, k6 2.4.0.
 - Repo skeleton (EV-21): `go.mod` (module `github.com/hhoangsonnw/Azure-Load-Balancer`, go 1.27.4), `Makefile` (`check`, `fmt`, `vet`, `test`, `trace`, `lab` stub), `.gitignore`, MIT `LICENSE`, README stub, blueprint §03 dirs with `.gitkeep`, `repo_test.go` (TestGitignoreSecrets).
 - `internal/router/reverseproxy_test.go`: TestServeHTTPReturnsAfterBody (AC-03, EV-22): ServeHTTP returns after the body copy; release active work in a `defer` (PB-10).

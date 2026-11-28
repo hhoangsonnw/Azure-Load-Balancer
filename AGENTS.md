@@ -20,9 +20,9 @@ in your task spec (need, reuse, stdlib, shortest diff, one test per non-trivial 
 
 ## Before you report done
 1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
-2. `graft build` (refreshes the code graph).
+2. `trail build` (refreshes the code graph).
 3. Send `worker_done` with the command outputs in the summary.
 
 ## Tools
-- `graft ask "<question>"`, `graft skeleton <file>`, `graft callers <symbol>` before reading files.
+- `trail ask "<question>"`, `trail skeleton <file>`, `trail callers <symbol>` before reading files.
 - Skills in `.agents/skills/`: golang-testing, golang-concurrency, k6, dashboarding, docker-compose-patterns.

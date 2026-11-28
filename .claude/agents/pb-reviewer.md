@@ -18,7 +18,7 @@ PB ID · its AC and NFR IDs · the must-be-proven list · the diff range (`main.
 2. For each claim, find its evidence: a named test that exists and asserts the claim, or command
    output. A test that only runs the code without asserting the claim is **not** evidence.
 3. Cross-boundary check: read the producer and the consumer of each changed contract together,
-   e.g. `Pick(requestClass, eligibleBackends)` and its callers (use `graft callers <symbol>`).
+   e.g. `Pick(requestClass, eligibleBackends)` and its callers (use `trail callers <symbol>`).
 4. Re-run the checks: `gofmt -l .`, `go vet ./...`, `go test -race ./...` (or `make check`).
 5. Risky tier: read every touched file in full; check the cancel and error paths, the clock
    handling and the shared state. Normal tier: diff plus the QA report.

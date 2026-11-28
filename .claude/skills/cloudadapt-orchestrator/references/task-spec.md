@@ -22,7 +22,7 @@ PROJECT RULES (CloudAdapt, see AGENTS.md):
 - Config is JSON + flags, no YAML (Compose files are the only YAML).
 - Stay inside the files listed under Ownership. Need another file? Ask with the Orca `ask` command.
 - Before worker_done: `gofmt -l .` prints nothing, `go vet ./...` and `go test ./...` pass
-  (after PB-02: `make check`), then run `graft build`. Report the outputs in your summary.
+  (after PB-02: `make check`), then run `trail build`. Report the outputs in your summary.
 ```
 
 ## Contract (fill per sub-task)

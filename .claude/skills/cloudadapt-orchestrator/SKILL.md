@@ -64,7 +64,7 @@ Dispatch, then `worker-release` it before `check --ack`. Check `launch.effective
 requested; record any mismatch.
 
 After each accepted sub-task: merge its branch into the PB branch (`git merge --no-ff`, ask first
-per settings), run `graft build`, and read the merged diff.
+per settings), run `trail build`, and read the merged diff.
 
 Then, sequentially in the PB worktree (`--worktree current`):
 - **QA verify**: codex `gpt-6-luna` effort `high`, spec variant "QA". Must report every AC verify
@@ -87,7 +87,7 @@ Then, sequentially in the PB worktree (`--worktree current`):
 2. Every AC verified by its named method; the reviewer verdict is `PASS`.
 3. Append EV entry: date, PB, ACs, commands, short result, plus agents/models used.
 4. Backlog `done` + actual hours; Current State updated (what exists, next ready item, new OQs).
-5. `python3 scripts/check_trace.py` prints `OK`; `graft build`.
+5. `python3 scripts/check_trace.py` prints `OK`; `trail build`.
 6. Commit on the PB branch (Conventional Commit with the PB ID). Ask the owner to review and merge.
    Never push or merge to `main`.
 
@@ -96,7 +96,7 @@ Read the PB branch log and `orca orchestration worker-list --json` for the bound
 whose output is merged and accepted; restart from the first missing one with a fresh Dispatch.
 
 ## Token rules
-- Read docs by ID with `grep`, not whole files. Use graft (`graft ask`, `graft skeleton`) for code.
+- Read docs by ID with `grep`, not whole files. Use trail (`trail ask`, `trail skeleton`) for code.
 - Specs carry exactly what a worker needs; never paste the blueprint.
 - Review diffs, not trees; the reviewer reads full files only on the risky tier.
 

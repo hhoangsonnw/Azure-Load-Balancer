@@ -4,7 +4,7 @@ Reference tools by role. If the preferred tool is missing, use the alternative.
 
 | Role | Preferred | Alternative | Status |
 |---|---|---|---|
-| Code navigation | graft (`graft ask`, `graft skeleton`, `graft callers`; MCP in Claude) | `rg` + read | active |
+| Code navigation | trail 0.30.5 CLI (`trail ask`, `trail skeleton`, `trail callers`; no MCP since 0.23), just-me mode | `rg` + read | active |
 | Go test standards | skill `golang-testing` (samber/cc-skills-golang) | Go docs `go.dev/doc` | active |
 | Go concurrency standards | skill `golang-concurrency` (samber/cc-skills-golang) | `go test -race` + Go memory model | active |
 | Load-test scripts | skill `k6` (grafana/skills), local runs only | k6 docs | active |
