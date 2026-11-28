@@ -1,0 +1,110 @@
+package router
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"time"
+)
+
+func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
+	proxies := make(map[*Backend]*httputil.ReverseProxy, len(cfg.Backends))
+	for _, backend := range cfg.Backends {
+		proxies[backend] = &httputil.ReverseProxy{
+			Transport: newTransport(cfg.Transport),
+			Rewrite: func(req *httputil.ProxyRequest) {
+				req.SetURL(backend.URL)
+				req.SetXForwarded()
+				// Transport retries replayable or zero-length requests on reused
+				// connections. Give empty requests an EOF reader with unknown
+				// length, and never give Transport a way to rewind any body.
+				req.Out.GetBody = nil
+				if req.Out.Body == nil || req.Out.Body == http.NoBody {
+					req.Out.Body = io.NopCloser(http.NoBody)
+					req.Out.ContentLength = -1
+				}
+			},
+			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+				log.Printf("backend %s: %q", backend.Name, err)
+				writeEmpty(w, http.StatusBadGateway)
+			},
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backend, _, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
+		switch {
+		case err == ErrUnmappedRoute:
+			writeEmpty(w, http.StatusNotFound)
+			return
+		case err == ErrNoEligible:
+			writeEmpty(w, http.StatusServiceUnavailable)
+			return
+		case err != nil:
+			log.Printf("select backend: %q", err)
+			writeEmpty(w, http.StatusBadGateway)
+			return
+		}
+
+		limit := cfg.Server.MaxRequestBytes
+		if r.ContentLength > limit {
+			writeEmpty(w, http.StatusRequestEntityTooLarge)
+			return
+		}
+		if r.ContentLength < 0 {
+			// Validate chunked bodies before forwarding so an early upstream
+			// response cannot hide an oversized request.
+			body := http.MaxBytesReader(w, r.Body, limit)
+			defer body.Close()
+			data, err := io.ReadAll(body)
+			var tooLarge *http.MaxBytesError
+			switch {
+			case errors.As(err, &tooLarge):
+				writeEmpty(w, http.StatusRequestEntityTooLarge)
+				return
+			case err != nil:
+				writeEmpty(w, http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(data))
+		}
+
+		proxies[backend].ServeHTTP(w, r)
+	})
+}
+
+func newTransport(cfg TransportConfig) *http.Transport {
+	dialTimeout := time.Duration(cfg.DialTimeoutMS) * time.Millisecond
+	dialer := &net.Dialer{Timeout: dialTimeout}
+	// HTTP/2 has separate retry behavior. Use HTTP/1.1 for all upstreams.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	return &http.Transport{
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   dialTimeout,
+		ResponseHeaderTimeout: time.Duration(cfg.ResponseHeaderTimeoutMS) * time.Millisecond,
+		IdleConnTimeout:       time.Duration(cfg.IdleConnTimeoutMS) * time.Millisecond,
+		MaxIdleConnsPerHost:   cfg.MaxIdleConnsPerHost,
+		DisableCompression:    true,
+		Protocols:             protocols,
+	}
+}
+
+func NewServer(cfg Config, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           handler,
+		ReadHeaderTimeout: time.Duration(cfg.Server.ReadHeaderTimeoutMS) * time.Millisecond,
+		ReadTimeout:       time.Duration(cfg.Server.ReadTimeoutMS) * time.Millisecond,
+		WriteTimeout:      time.Duration(cfg.Server.WriteTimeoutMS) * time.Millisecond,
+		IdleTimeout:       time.Duration(cfg.Server.IdleTimeoutMS) * time.Millisecond,
+	}
+}
+
+func writeEmpty(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Length", "0")
+	w.WriteHeader(status)
+}

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,9 @@ const routerConfig = `{
 		{"name":"worker2","url":"https://worker2/"},
 		{"name":"worker3","url":"http://worker3"}
 	],
-	"routes":{"/light":"light","/cpu":"cpu","/io":"io"}
+	"routes":{"/light":"light","/cpu":"cpu","/io":"io"},
+	"server":{"read_header_timeout_ms":5000,"read_timeout_ms":10000,"write_timeout_ms":30000,"idle_timeout_ms":60000,"max_request_bytes":1048576},
+	"transport":{"dial_timeout_ms":1000,"response_header_timeout_ms":10000,"idle_conn_timeout_ms":30000,"max_idle_conns_per_host":100}
 }`
 
 func TestLoadConfig(t *testing.T) {
@@ -69,5 +72,45 @@ func TestLoadConfig(t *testing.T) {
 				t.Errorf("Classify(/light) = %q, %t", class, ok)
 			}
 		})
+	}
+}
+
+func TestLoadConfigProxySettings(t *testing.T) {
+	for _, key := range []string{
+		"read_header_timeout_ms", "read_timeout_ms", "write_timeout_ms", "idle_timeout_ms",
+		"max_request_bytes", "dial_timeout_ms", "response_header_timeout_ms",
+		"idle_conn_timeout_ms", "max_idle_conns_per_host",
+	} {
+		for _, value := range []string{"missing", "null", "0", "-1", "9223372036855"} {
+			if value == "9223372036855" && !strings.HasSuffix(key, "_ms") {
+				continue
+			}
+			t.Run(key+"/"+value, func(t *testing.T) {
+				field := "\"" + key + "\":"
+				pattern := regexp.MustCompile(field + `\d+`)
+				input := pattern.ReplaceAllString(routerConfig, field+value)
+				if value == "missing" {
+					pattern = regexp.MustCompile("," + field + `\d+|` + field + `\d+,`)
+					input = pattern.ReplaceAllString(routerConfig, "")
+				}
+				if _, err := LoadConfig(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), key) {
+					t.Fatalf("error = %v, want field %s", err, key)
+				}
+			})
+		}
+	}
+	for _, test := range []struct{ input, field string }{
+		{strings.Replace(routerConfig, "\"server\":{", "\"server\":{\"unexpected\":1,", 1), "unexpected"},
+		{strings.Replace(routerConfig, "\"transport\":{", "\"transport\":{\"unexpected\":1,", 1), "unexpected"},
+		{strings.Replace(routerConfig, "{", "{\"listen\":null,", 1), "listen"},
+		{strings.Replace(routerConfig, "{", "{\"listen\":\"\",", 1), "listen"},
+		{regexp.MustCompile(`,"?\s*"server":\{[^}]*\}`).ReplaceAllString(routerConfig, ""), "server"},
+		{regexp.MustCompile(`,"?\s*"transport":\{[^}]*\}`).ReplaceAllString(routerConfig, ""), "transport"},
+		{regexp.MustCompile(`"server":\{[^}]*\}`).ReplaceAllString(routerConfig, `"server":null`), "server"},
+		{regexp.MustCompile(`"transport":\{[^}]*\}`).ReplaceAllString(routerConfig, `"transport":null`), "transport"},
+	} {
+		if _, err := LoadConfig(strings.NewReader(test.input)); err == nil || !strings.Contains(err.Error(), test.field) {
+			t.Errorf("error = %v, want field %s", err, test.field)
+		}
 	}
 }

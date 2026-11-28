@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type Class string
@@ -32,17 +34,38 @@ func (r Routes) Classify(path string) (Class, bool) {
 }
 
 type Config struct {
-	Backends []*Backend
-	Routes   Routes
+	Listen    string
+	Backends  []*Backend
+	Routes    Routes
+	Server    ServerConfig
+	Transport TransportConfig
+}
+
+type ServerConfig struct {
+	ReadHeaderTimeoutMS int64 `json:"read_header_timeout_ms"`
+	ReadTimeoutMS       int64 `json:"read_timeout_ms"`
+	WriteTimeoutMS      int64 `json:"write_timeout_ms"`
+	IdleTimeoutMS       int64 `json:"idle_timeout_ms"`
+	MaxRequestBytes     int64 `json:"max_request_bytes"`
+}
+
+type TransportConfig struct {
+	DialTimeoutMS           int64 `json:"dial_timeout_ms"`
+	ResponseHeaderTimeoutMS int64 `json:"response_header_timeout_ms"`
+	IdleConnTimeoutMS       int64 `json:"idle_conn_timeout_ms"`
+	MaxIdleConnsPerHost     int   `json:"max_idle_conns_per_host"`
 }
 
 func LoadConfig(r io.Reader) (Config, error) {
 	var fields *struct {
+		Listen   json.RawMessage `json:"listen"`
 		Backends []*struct {
 			Name string `json:"name"`
 			URL  string `json:"url"`
 		} `json:"backends"`
-		Routes Routes `json:"routes"`
+		Routes    Routes           `json:"routes"`
+		Server    *ServerConfig    `json:"server"`
+		Transport *TransportConfig `json:"transport"`
 	}
 	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
@@ -94,5 +117,40 @@ func LoadConfig(r io.Reader) (Config, error) {
 			return Config{}, fmt.Errorf("routes[%q] has invalid class %q", path, class)
 		}
 	}
-	return Config{Backends: backends, Routes: fields.Routes}, nil
+	var listen string
+	if fields.Listen != nil {
+		if err := json.Unmarshal(fields.Listen, &listen); err != nil || listen == "" {
+			return Config{}, errors.New("listen must be a nonempty string when supplied")
+		}
+	}
+	if fields.Server == nil {
+		return Config{}, errors.New("server must be an object")
+	}
+	if fields.Transport == nil {
+		return Config{}, errors.New("transport must be an object")
+	}
+	server, transport := *fields.Server, *fields.Transport
+	for _, field := range []struct {
+		name string
+		ms   int64
+	}{
+		{"server.read_header_timeout_ms", server.ReadHeaderTimeoutMS},
+		{"server.read_timeout_ms", server.ReadTimeoutMS},
+		{"server.write_timeout_ms", server.WriteTimeoutMS},
+		{"server.idle_timeout_ms", server.IdleTimeoutMS},
+		{"transport.dial_timeout_ms", transport.DialTimeoutMS},
+		{"transport.response_header_timeout_ms", transport.ResponseHeaderTimeoutMS},
+		{"transport.idle_conn_timeout_ms", transport.IdleConnTimeoutMS},
+	} {
+		if field.ms <= 0 || field.ms > math.MaxInt64/int64(time.Millisecond) {
+			return Config{}, fmt.Errorf("%s must be positive and fit in a duration", field.name)
+		}
+	}
+	if server.MaxRequestBytes <= 0 {
+		return Config{}, errors.New("server.max_request_bytes must be positive")
+	}
+	if transport.MaxIdleConnsPerHost <= 0 {
+		return Config{}, errors.New("transport.max_idle_conns_per_host must be positive")
+	}
+	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport}, nil
 }
