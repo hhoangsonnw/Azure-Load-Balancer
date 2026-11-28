@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-11 done)
+**Last updated:** 2026-11-28 (PB-12 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-12 (normal tier): re-estimate, actual vs estimate for PB-01..11 and revised Phase 1 estimates (AC-12). PB-13, PB-14 and PB-18 are also unblocked.
+**Next ready item:** PB-13 (learning tier, owner-led): k6 constant-arrival-rate script against the lab (AC-13). PB-14 and PB-18 are also unblocked.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -41,6 +41,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-09 done (AC-10, EV-36, EV-37).
 - 2026-11-28: PB-10 done (AC-11, EV-38, EV-39). Risky-tier run passed first time; OQ-22 and OQ-23 raised.
 - 2026-11-28: PB-11 done (AC-09, EV-40, EV-41). P1.1 exit met; review asked for one README fix, then PASS.
+- 2026-11-28: PB-12 done (AC-12, EV-42). P1.1 complete (PB-01 to PB-12). Estimates are reference only; progress is judged by output.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -72,3 +73,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-23 | An upstream that stalls mid-body keeps its active count raised for as long as the client stays connected; the server write timeout does not end it. Add an end-to-end request deadline (and what value)? | PB-14 | None; ask (EV-39) | open |
 | OQ-24 | How does the proxy run in the lab: on the host (as now) or as a Compose service (§06 pins a proxy container for evaluation runs)? | PB-11 | None; ask | answered: Compose service, container port 8080, published 127.0.0.1:18080, own config with service names (EV-40) |
 | OQ-25 | What request rate is AC-09 "light load", and how long does the test keep sending after the stop? | PB-11 | None; ask | answered: 20 requests/s to /light (one every 50 ms) until 10 s after the stop (EV-40) |
+| OQ-26 | How are the remaining Phase 1 estimates revised, given that recorded actuals are agent session wall-clock (stated from PB-05 on only)? | PB-12 | None; ask | answered: time is reference only, output and progress matter; agent's reading: no estimate changed (EV-42) |
+| OQ-27 | Do later items record the owner's own hours as well as agent wall-clock? | PB-12 | None; ask | answered: no (EV-42) |

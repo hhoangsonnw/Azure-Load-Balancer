@@ -6,8 +6,12 @@ names another. Estimates are hours (one or two evenings). Status: `todo` · `doi
 Record actual hours when an item is done.
 
 > Estimate note: P1.1 items add up to 34 h against the blueprint's 24 h, because tool learning
-> (PB-01, PB-03) is now explicit. Phase 1 totals 100 h (blueprint: 90 h); the Phase 2 outline
-> totals 51 h (blueprint: 60 h, the rest is buffer). PB-12 re-estimates Phase 1 from real hours.
+> (PB-01, PB-03) is now explicit. Phase 1 totals 102 h with PB-47 (blueprint: 90 h); the Phase 2
+> outline totals 51 h (blueprint: 60 h, the rest is buffer).
+> Owner (PB-12, EV-42): estimates are reference only. The work is self-paced and progress is judged
+> by finished items and their acceptance checks. PB-12 changed no estimate. "Actual" is agent
+> session wall-clock from PB-05 on (no basis is recorded for PB-01 to PB-04). The owner's own
+> hours will not be recorded.
 
 ## Phase 1: local (Gate 1: no Azure spend)
 | ID | Epic | Item | Est | Status | AC | Depends on | Actual |
@@ -23,7 +27,7 @@ Record actual hours when an item is done.
 | PB-09 | EP-02 | Proxy request path: per-backend transport (idle connections per backend from config, OQ-17), Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | done | AC-10 | PB-07 | 0.8 |
 | PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | done | AC-11 | PB-03, PB-09 | 0.6 |
 | PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | done | AC-09 | PB-06, PB-08, PB-10 | 0.6 |
-| PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | todo | AC-12 | PB-11 | |
+| PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | done | AC-12 | PB-11 | 0.1 |
 | PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | todo | AC-13 | PB-11 | |
 | PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | todo | AC-14 | PB-11 | |
 | PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | todo | AC-15 | PB-14 | |
@@ -63,3 +67,21 @@ Record actual hours when an item is done.
 | PB-44 | EP-08 | Azure analysis added to notebook | 4 | outline | AC-31 | PB-42, PB-43 | |
 | PB-45 | EP-08 | v0.2 write-up and release | 4 | outline | AC-41 | PB-44 | |
 | PB-46 | EP-08 | Teardown verification and final cost review | 2 | outline | AC-38 | PB-45 | |
+
+## P1.1: estimate vs actual (PB-12, EV-42)
+Basis of "Actual": PB-05 to PB-11 agent session wall-clock; PB-01 to PB-04 not recorded.
+
+| Item | Estimate (h) | Actual (h) |
+|---|---|---|
+| PB-01 (learning) | 2 | 0.5 |
+| PB-02 (normal) | 2 | 0.5 |
+| PB-03 (learning) | 3 | 1.0 |
+| PB-04 (normal) | 3 | 0.5 |
+| PB-05 (normal) | 3 | 0.4 |
+| PB-06 (normal) | 3 | 0.3 |
+| PB-07 (normal) | 3 | 0.3 |
+| PB-08 (risky) | 4 | 1.0 |
+| PB-09 (normal) | 4 | 0.8 |
+| PB-10 (risky) | 3 | 0.6 |
+| PB-11 (normal) | 3 | 0.6 |
+| Total, 11 items | 33 | 6.5 |
