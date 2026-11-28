@@ -139,6 +139,35 @@ func TestIOCancellation(t *testing.T) {
 	})
 }
 
+func TestIOCompletesAtConfiguredDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := defaultConfig()
+		cfg.IOWaitMS++
+		delay := time.Duration(cfg.IOWaitMS) * time.Millisecond
+		handler := newMux(cfg, new(atomic.Bool))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			request(handler, http.MethodGet, "/io", "", false)
+		}()
+		synctest.Wait()
+		time.Sleep(delay - time.Nanosecond)
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("/io completed before the configured delay")
+		default:
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("/io did not complete at the configured delay")
+		}
+	})
+}
+
 func TestHealthz(t *testing.T) {
 	var fault atomic.Bool
 	handler := newMux(defaultConfig(), &fault)

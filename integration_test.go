@@ -19,11 +19,8 @@ import (
 )
 
 const (
-	lightURL          = "http://127.0.0.1:18080/light"
-	lightInterval     = 50 * time.Millisecond
-	exclusionLimit    = 5 * time.Second
-	observationWindow = 10 * time.Second
-	rotationTimeout   = 30 * time.Second // The health recovery window.
+	lightURL        = "http://127.0.0.1:18080/light"
+	rotationTimeout = 30 * time.Second // The health recovery window.
 )
 
 func TestStoppedWorkerExcluded(t *testing.T) {
@@ -68,7 +65,12 @@ func TestStoppedWorkerExcluded(t *testing.T) {
 	stopDuration := time.Since(t0)
 
 	requests := <-results
-	checkLightOutcomes(t, requests, t0, stopDuration, len(before))
+	stats, problems := lightVerdict(requests, t0)
+	t.Logf("last post-stop failure sent %.3fs after t0 (if any); stop command %.3fs; requests=%d (before stop=%d, after stop=%d, at/after 5s=%d); failures=%d (after stop=%d); allowed in-flight losses=%d",
+		stats.lastFailure.Seconds(), stopDuration.Seconds(), len(requests), stats.beforeStop, stats.afterStop, stats.afterLimit, stats.failures, stats.stopFailures, stats.inFlightLosses)
+	for _, problem := range problems {
+		t.Error(problem)
+	}
 	if stopErr != nil {
 		t.Fatal(stopErr)
 	}
@@ -183,16 +185,6 @@ func lightCounter(ctx context.Context, client *http.Client, endpoint string) (fl
 	return count, scanner.Err()
 }
 
-type lightResult struct {
-	sent   time.Time
-	status int
-	err    error
-}
-
-func (r lightResult) succeeded() bool {
-	return r.err == nil && r.status == http.StatusOK
-}
-
 func sendLightLoad(ctx context.Context, client *http.Client) <-chan []*lightResult {
 	done := make(chan []*lightResult, 1)
 	go func() {
@@ -215,6 +207,7 @@ func sendLightLoad(ctx context.Context, client *http.Client) <-chan []*lightResu
 				requests = append(requests, result)
 				inFlight.Go(func() {
 					result.sent = time.Now()
+					defer func() { result.completed = time.Now() }()
 					resp, err := client.Get(lightURL)
 					if err != nil {
 						result.err = err
@@ -228,44 +221,4 @@ func sendLightLoad(ctx context.Context, client *http.Client) <-chan []*lightResu
 		}
 	}()
 	return done
-}
-
-func checkLightOutcomes(t *testing.T, requests []*lightResult, t0 time.Time, stopDuration time.Duration, workers int) {
-	t.Helper()
-	var beforeStop, afterStop, afterLimit, failures, stopFailures int
-	var lastFailure time.Duration
-	for _, result := range requests {
-		elapsed := result.sent.Sub(t0)
-		if elapsed < 0 {
-			beforeStop++
-		} else {
-			afterStop++
-		}
-		if elapsed >= exclusionLimit {
-			afterLimit++
-		}
-		if result.succeeded() {
-			continue
-		}
-		failures++
-		if elapsed >= 0 {
-			stopFailures++
-			lastFailure = max(lastFailure, elapsed)
-		}
-		if elapsed < 0 || elapsed >= exclusionLimit {
-			t.Errorf("/light sent at t0%+.3fs failed: HTTP %d, error %v", elapsed.Seconds(), result.status, result.err)
-		}
-	}
-
-	t.Logf("last post-stop failure sent %.3fs after t0 (if any); stop command %.3fs; requests=%d (before stop=%d, after stop=%d, at/after 5s=%d); failures=%d (after stop=%d)",
-		lastFailure.Seconds(), stopDuration.Seconds(), len(requests), beforeStop, afterStop, afterLimit, failures, stopFailures)
-	if stopFailures == 0 {
-		t.Error("no request sent after t0 failed; stopping worker2 did not visibly affect routing")
-	}
-	if lastFailure > exclusionLimit {
-		t.Errorf("last failure was sent %.3fs after t0, beyond %s", lastFailure.Seconds(), exclusionLimit)
-	}
-	if afterLimit < workers {
-		t.Errorf("only %d requests sent at or after %s; need at least %d for a full round-robin cycle", afterLimit, exclusionLimit, workers)
-	}
 }
