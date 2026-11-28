@@ -21,7 +21,7 @@ Do not change a value here without the owner's approval and an EV entry.
 |---|---|---|---|---|
 | NFR-09 | Fast failure detection | Proxy probes /readyz every 2 s, 1 s timeout, unhealthy after 2 consecutive failures; detection ≤ 5 s | AC-08, AC-09 | §05 |
 | NFR-10 | Failover keeps service | Offered load below surviving capacity: ≥ 99% successful requests over the measurement window; transient loss reported separately | AC-30 | §05 |
-| NFR-11 | Safe request handling | No automatic retries; no eligible worker → HTTP 503 for a request that reaches backend selection (404, 400 and 413 are decided first); explicit timeouts and request-size limits | AC-10 | §03, §04 |
+| NFR-11 | Safe request handling | No automatic retries; no eligible worker → HTTP 503 for a request that reaches backend selection (unmapped 404, oversize 413 and an unreadable chunked body 400 are decided first); explicit timeouts and request-size limits | AC-10 | §03, §04 |
 | NFR-12 | Liveness means process alive | /healthz fails only when the process cannot serve; never because CPU is high. /readyz alone controls routing eligibility | AC-05 | §03 |
 | NFR-13 | Gentle rejoin | Recovered or new worker needs 2 successful readiness checks, then ramps traffic over ~30 s (pilot setting) | AC-25 | §04, §05 |
 | NFR-14 | Correct active-work accounting | Reserved just before ReverseProxy.ServeHTTP, released in a deferred call after it returns, on success, error and cancel paths | AC-11 | §03 |

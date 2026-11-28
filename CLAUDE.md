@@ -48,9 +48,10 @@ its `depends on` items must be `done`) → set it to `doing` → state a short p
 1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
 2. Every AC of the item is verified by the method it names.
 3. Append an EV entry: date, PB, ACs verified, command(s) run, short result.
-4. Backlog: status `done`, actual hours. Current State: what now exists, next ready item, new OQs.
+4. Backlog: status `done`, actual hours. Traceability: add the EV to the PB's rows. Current State: what
+   now exists, next ready item, new OQs.
 5. Run `python3 scripts/check_trace.py`; it must print `OK`.
-6. Ask the owner to review and merge. Never merge or push without the owner's instruction.
+6. Ask the owner to review and merge. Never merge into `main` or push without the owner's instruction.
 
 **Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
 

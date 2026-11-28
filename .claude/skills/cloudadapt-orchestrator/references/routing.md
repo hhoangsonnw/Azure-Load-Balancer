@@ -27,6 +27,9 @@ Gemini Flash is fast but weaker at multi-step reasoning. Never licence or other 
 standard texts: Gemini's content filter blocks them as "copyrighted" (EV-21). Fetch those
 deterministically (e.g. `api.github.com/licenses/mit`) instead.
 
+Antigravity's launch receipt reports no model: read its terminal footer, record the model, and stop
+the worker if it is not Gemini 3.8 Flash (EV-16).
+
 ## Why these models
 - `gpt-6.2-sol`: listed as "fast, go-to model for coding".
 - `gpt-6-luna`: "fast and affordable for easier tasks". QA verify is mechanical and needs thoroughness, so effort is high.

@@ -35,6 +35,10 @@ These items exist so the owner learns the tool. Dispatch no workers.
 3. When the owner reports done, verify the AC by its named method (including the AC-19 dashboard
    check), then run the Done steps (Phase 6). Learning items need no reviewer (EV-44).
 
+## Documents-only items
+Every deliverable is yours (`docs/agent/`, rule files): no Execute or QA workers. Write it, run the
+trace check, have `pb-reviewer` review it, then the Done steps (OR-06).
+
 ## Phase 1: start (CLAUDE.md session protocol)
 1. `git switch -c pb-NN-short-name` from up-to-date `main`.
 2. Backlog status `doing`; one-line plan naming PB, AC and NFR IDs.
@@ -47,7 +51,7 @@ Write, in the session (not to disk):
 - **Must-be-proven list**: each AC's verify method, plus (risky tier) the failure modes to attack:
   cancel paths, races, clock edges, empty pool, stale data.
 - One spec per sub-task from `references/task-spec.md`. Specs are self-contained: workers do not
-  read `docs/agent/`.
+  read `docs/agent/` unless the spec names it as an input.
 Missing value (port, threshold, path) with no stated default → add an OQ, ask the owner, stop.
 
 ## Phases 3–5: run the stages through Orca
@@ -93,10 +97,12 @@ Then, sequentially in the PB worktree (`--worktree current`):
    Documents-only items need the trace check and a review instead (OR-06).
 2. Every AC verified by its named method; the reviewer verdict is `PASS` (learning items: no reviewer).
 3. Append EV entry: date, PB, ACs, commands, short result, plus agents/models used.
-4. Backlog `done` + actual hours; Current State updated (what exists, next ready item, new OQs).
+4. Backlog `done` + actual hours; add the PB's EV to its rows in `05_Traceability.md`; Current State
+   updated (what exists, next ready item, new OQs).
 5. `python3 scripts/check_trace.py` prints `OK`; `trail build`.
 6. Commit on the PB branch (Conventional Commit with the PB ID). Ask the owner to review and merge.
-   Push or merge only when the owner says so.
+   Check `git branch --show-current` first. Push, or merge into `main`, only when the owner says so
+   (merging an accepted child branch into the PB branch is Phases 3–5 and needs no instruction).
 
 ## Resume
 Read the PB branch log and `orca orchestration worker-list --json` for the bound Run. Skip stages

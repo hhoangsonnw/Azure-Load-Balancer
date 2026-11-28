@@ -1,7 +1,7 @@
 # Task spec template
 
 Every Orca spec = the fixed header + one role variant. Fill every `<…>`; leave nothing implied.
-Specs are self-contained: the worker does not read `docs/agent/`.
+Specs are self-contained: the worker does not read `docs/agent/` unless the spec names it as an input.
 
 ## Fixed header (copy verbatim)
 ```text
@@ -15,8 +15,9 @@ If not, follow these rules for the whole task:
 
 PROJECT RULES (CloudAdapt, see AGENTS.md):
 - Go standard library + github.com/prometheus/client_golang only; anything else: stop and ask.
-- English only in code, comments, commits. Conventional Commits with the PB ID, e.g.
-  `feat(router): add round robin [PB-09]`.
+- English only in code, comments, commits. Conventional Commits with the PB ID in the subject, e.g.
+  `feat(router): add round robin [PB-09]`, and the AC/NFR IDs in the body.
+- Check `git branch --show-current` is your task's branch right before committing.
 - Never read or commit secrets, .env, *.tfvars, Terraform state. Never push. Never touch main.
 - No Azure changes (terraform apply/destroy, az ... create/delete/update).
 - Do not edit docs/agent/, CLAUDE.md or AGENTS.md. Do not run `k6 cloud`.

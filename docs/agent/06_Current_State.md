@@ -81,3 +81,6 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-29 | Audit F-03, F-06, F-07, F-17, F-18: clarify the done rule for items without code, approval of a module's dependencies, the harness review routes, and the push-prompt text? | PB-13 | None; ask (EV-43) | answered: all four approved (EV-44) |
 | OQ-30 | Audit F-01, F-08: is the AC-09 test tightened only, or must the proxy record each request's backend assignment now? | Audit fixes | None; ask (EV-43) | answered: tighten the test now; assignment recording in PB-18 (EV-44) |
 | OQ-31 | Audit F-21, F-29: edit the blueprint drill text and the non-English subtitle? | Audit fixes | None; ask (EV-43) | answered: fix both (EV-44) |
+| OQ-32 | Verification N-02: how must the AC-09 test check that the load was spread through t0 + 10 s, not just counted per 5 s window? | Audit fixes | None; ask (EV-47) | answered: at least 19 requests in every 1 s slot from the stop to 10 s (EV-48) |
+| OQ-33 | Verification N-03: add the deferred backend-assignment evidence to AC-19 (PB-18)? | PB-18 | None; ask (EV-47) | answered: added to AC-19 (EV-48) |
+| OQ-34 | Verification F-17: commit the owner's `.claude/settings.json` change (push and merge prompts removed)? | Audit fixes | None; ask (EV-47) | answered: commit it (EV-48) |
