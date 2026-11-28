@@ -71,8 +71,9 @@ Then, sequentially in the PB worktree (`--worktree current`):
   command with its output.
 - **Adversarial tests** (risky tier only): codex `gpt-6.2-sol` effort `xhigh`, spec variant "adversarial",
   given the must-be-proven list.
-- **Risk review**: spawn the `pb-reviewer` agent (effort `medium` normal, `high` risky) with the PB
-  ID, the must-be-proven list, the diff range and the QA report. Do not paste whole files into it.
+- **Risk review**: spawn the `pb-reviewer` agent with the PB ID, the must-be-proven list, the diff
+  range and the QA report. Do not paste whole files into it. Normal tier: `model: sonnet`, effort
+  `medium`. Risky tier: session model (no override), effort `high`.
 
 ## Failure and fallback
 - A worker reports `failed` or QA fails → retry once with the same tier and the failure output.
@@ -99,10 +100,13 @@ whose output is merged and accepted; restart from the first missing one with a f
 - Read docs by ID with `grep`, not whole files. Use trail (`trail ask`, `trail skeleton`) for code.
 - Specs carry exactly what a worker needs; never paste the blueprint.
 - Review diffs, not trees; the reviewer reads full files only on the risky tier.
+- Never print raw Orca JSON. Pipe every `orca … --json` through a short python/jq filter that keeps
+  only the fields you act on (ids, state, `launch`, message type/subject/body, outcome). `check
+  --wait` streams keepalive lines first: keep only the final JSON object (`sed -n '/^{$/,$p'`).
 
 ## Test scenarios
 - "what is HALB?" → direct answer, no Orca calls.
 - "do PB-01" → owner-led path, no worker-start.
-- "do PB-04" (normal) → plan, Execute (Sol medium), QA (Luna high), review (medium).
+- "do PB-04" (normal) → plan, Execute (Sol medium), QA (Luna high), review (Sonnet, medium).
 - "do PB-10" (risky) → adds Sol high execute, adversarial (Sol xhigh), review (high).
 - Execute fails twice → fallback (Sol xhigh), then blocked + ask owner.

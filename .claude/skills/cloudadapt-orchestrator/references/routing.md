@@ -19,7 +19,7 @@ Phase 2 items are `outline` and get tiered when refined. Azure changes always ne
 | 2b | Assist (parallel with 2) | antigravity · no `--model` (inherits Gemini 3.8 Flash) | boilerplate only | boilerplate only |
 | 3 | QA verify | codex · `gpt-6-luna` | `--effort high` | `--effort high` |
 | 3b | Adversarial tests | codex · `gpt-6.2-sol` | skipped | `--effort xhigh` |
-| 4 | Risk review | Claude `pb-reviewer` subagent | effort medium | effort high |
+| 4 | Risk review | Claude `pb-reviewer` subagent | `sonnet`, effort medium | session model, effort high |
 | F | Fallback | codex · `gpt-6.2-sol` | `--effort xhigh` | `--effort xhigh` |
 | V | Visual check (AC-19 only) | codex · `gpt-6.1-terra` | `--effort low` | — |
 

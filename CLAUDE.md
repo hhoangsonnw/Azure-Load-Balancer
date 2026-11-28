@@ -70,6 +70,7 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-11-28 | Harness created | orchestrator skill, pb-reviewer, AGENTS.md, 5 skills, settings | Owner request, interview 2026-11-27/28 (EV-16) |
 | 2026-11-28 | No licence/standard texts to Antigravity | routing.md | Gemini filter blocked MIT text in PB-02 (EV-21) |
 | 2026-11-28 | graft 0.21.1 → trail 0.30.5 (just-me) | orchestrator, task-spec, tools, pb-reviewer, AGENTS.md, settings | Owner request after audit (EV-23) |
+| 2026-11-28 | Normal-tier review on Sonnet; filter Orca JSON | orchestrator SKILL.md, routing.md | /doctor: orchestrator was 10% of usage; owner approved |
 
 ## Commands (once they exist)
 `make check` (fmt, vet, test, trace check) · `make lab` (local Compose lab) · `go test ./...` ·
