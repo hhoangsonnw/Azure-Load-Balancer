@@ -7,6 +7,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"sync/atomic"
+	"syscall"
 )
 
 const listenRequired = "listen address required (-listen or config listen); ports are decided in PB-06 (OQ-02)"
@@ -50,8 +53,31 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg)}
+	var fault atomic.Bool
+	stop := watchFaultSignals(&fault)
+	defer stop()
+	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &fault)}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+func watchFaultSignals(fault *atomic.Bool) func() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGUSR1, syscall.SIGUSR2)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for sig := range signals {
+			set := sig == syscall.SIGUSR1
+			if fault.Swap(set) != set {
+				log.Printf("readiness fault set=%t", set)
+			}
+		}
+	}()
+	return func() {
+		signal.Stop(signals)
+		close(signals)
+		<-stopped
 	}
 }

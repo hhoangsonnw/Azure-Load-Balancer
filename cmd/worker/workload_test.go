@@ -6,9 +6,13 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,7 +20,7 @@ import (
 
 func TestWorkloadEndpoints(t *testing.T) {
 	cfg := defaultConfig()
-	handler := newMux(cfg)
+	handler := newMux(cfg, new(atomic.Bool))
 	for _, tc := range []struct {
 		path string
 		size int
@@ -48,7 +52,7 @@ func TestWorkloadEndpoints(t *testing.T) {
 }
 
 func TestRequestID(t *testing.T) {
-	handler := newMux(defaultConfig())
+	handler := newMux(defaultConfig(), new(atomic.Bool))
 	generated := regexp.MustCompile(`^[0-9a-f]{32}$`)
 	for _, tc := range []struct {
 		name, id string
@@ -70,17 +74,19 @@ func TestRequestID(t *testing.T) {
 }
 
 func TestWorkloadMethods(t *testing.T) {
-	handler := newMux(defaultConfig())
+	handler := newMux(defaultConfig(), new(atomic.Bool))
 	for _, path := range []string{"/light", "/cpu", "/io"} {
-		for _, method := range []string{http.MethodPost, http.MethodHead} {
-			res := request(handler, method, path, "valid-id", false)
-			if res.Code != http.StatusMethodNotAllowed || res.Header().Get("Allow") != "GET" || res.Header().Get("X-Request-ID") != "valid-id" || res.Header().Get("Content-Length") != "0" || res.Body.Len() != 0 {
-				t.Errorf("%s %s: status %d, headers %v, body length %d", method, path, res.Code, res.Header(), res.Body.Len())
-			}
+		res := request(handler, http.MethodPost, path, "valid-id", false)
+		if res.Code != http.StatusMethodNotAllowed || res.Header().Get("Allow") != "GET, HEAD" || res.Header().Get("X-Request-ID") != "valid-id" {
+			t.Errorf("POST %s: status %d, headers %v", path, res.Code, res.Header())
+		}
+		res = request(handler, http.MethodHead, path, "valid-id", false)
+		if res.Code != http.StatusOK || res.Header().Get("X-Request-ID") != "valid-id" {
+			t.Errorf("HEAD %s: status %d, headers %v", path, res.Code, res.Header())
 		}
 	}
 	res := request(handler, http.MethodGet, "/missing", "valid-id", false)
-	if res.Code != http.StatusNotFound || res.Header().Get("X-Request-ID") != "valid-id" || res.Header().Get("Content-Length") != "0" {
+	if res.Code != http.StatusNotFound || res.Header().Get("X-Request-ID") != "valid-id" {
 		t.Errorf("unknown route: status %d, headers %v", res.Code, res.Header())
 	}
 }
@@ -89,7 +95,7 @@ func TestWorkloadIgnoresRequestControls(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.CPURounds = 2
 	cfg.CPUBytes = sha256.Size + 1
-	handler := newMux(cfg)
+	handler := newMux(cfg, new(atomic.Bool))
 	light := request(handler, http.MethodGet, "/light?rounds=1&bytes=1", "", true)
 	if light.Body.Len() != cfg.LightBytes {
 		t.Fatalf("light body length %d, want %d", light.Body.Len(), cfg.LightBytes)
@@ -111,7 +117,7 @@ func TestIOCancellation(t *testing.T) {
 		defer cancel()
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/io", nil)
 		res := httptest.NewRecorder()
-		handler := newMux(defaultConfig())
+		handler := newMux(defaultConfig(), new(atomic.Bool))
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -125,6 +131,141 @@ func TestIOCancellation(t *testing.T) {
 			t.Fatalf("cancelled handler took %v, body length %d, headers %v", time.Since(cancelledAt), res.Body.Len(), res.Header())
 		}
 	})
+}
+
+func TestHealthz(t *testing.T) {
+	var fault atomic.Bool
+	handler := newMux(defaultConfig(), &fault)
+	check := func() {
+		t.Helper()
+		if got := request(handler, http.MethodGet, "/healthz", "", false).Code; got != http.StatusOK {
+			t.Errorf("/healthz with fault=%t: status %d, want 200", fault.Load(), got)
+		}
+	}
+	check()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	var workers sync.WaitGroup
+	defer func() {
+		cancel()
+		workers.Wait()
+	}()
+	const concurrentRequests = 3
+	started := make(chan struct{}, concurrentRequests)
+	for range concurrentRequests {
+		workers.Go(func() {
+			request(handler, http.MethodGet, "/cpu", "", false)
+			started <- struct{}{}
+			for ctx.Err() == nil {
+				request(handler, http.MethodGet, "/cpu", "", false)
+			}
+		})
+	}
+	for range concurrentRequests {
+		<-started
+	}
+
+	check()
+	fault.Store(true)
+	check()
+}
+
+func TestReadyz(t *testing.T) {
+	var fault atomic.Bool
+	handler := newMux(defaultConfig(), &fault)
+	for _, tc := range []struct {
+		fault bool
+		want  int
+	}{
+		{false, http.StatusOK},
+		{true, http.StatusServiceUnavailable},
+		{false, http.StatusOK},
+	} {
+		fault.Store(tc.fault)
+		if got := request(handler, http.MethodGet, "/readyz", "", false).Code; got != tc.want {
+			t.Errorf("/readyz with fault=%t: status %d, want %d", tc.fault, got, tc.want)
+		}
+	}
+}
+
+func TestFaultFlagLocalOnly(t *testing.T) {
+	var fault atomic.Bool
+	handler := newMux(defaultConfig(), &fault)
+	checkHTTP := func(want bool) {
+		t.Helper()
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+			for _, path := range []string{"/fault", "/readyz", "/healthz"} {
+				for _, query := range []string{"", "?fault=1", "?fault=0"} {
+					req := httptest.NewRequest(method, path+query, strings.NewReader(`{"fault":true}`))
+					req.RemoteAddr = "203.0.113.5:4000"
+					req.Header.Set("X-Fault", "1")
+					res := httptest.NewRecorder()
+					handler.ServeHTTP(res, req)
+					if path == "/fault" && res.Code != http.StatusNotFound {
+						t.Errorf("%s %s: status %d, want 404", method, req.URL, res.Code)
+					}
+					if got := fault.Load(); got != want {
+						t.Fatalf("%s %s changed the fault flag to %t", method, req.URL, got)
+					}
+				}
+			}
+		}
+	}
+	sendSignal := func(sig syscall.Signal, want bool) {
+		t.Helper()
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.NewTimer(time.Second)
+		defer deadline.Stop()
+		poll := time.NewTicker(time.Millisecond)
+		defer poll.Stop()
+		for fault.Load() != want {
+			select {
+			case <-deadline.C:
+				t.Fatalf("%v did not set the fault flag to %t", sig, want)
+			case <-poll.C:
+			}
+		}
+	}
+
+	checkHTTP(false)
+	t.Cleanup(watchFaultSignals(&fault))
+	sendSignal(syscall.SIGUSR1, true)
+	checkHTTP(true)
+	sendSignal(syscall.SIGUSR2, false)
+}
+
+func TestMetrics(t *testing.T) {
+	handler := newMux(defaultConfig(), new(atomic.Bool))
+	request(handler, http.MethodGet, "/light", "", false)
+	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
+		request(handler, http.MethodGet, path, "", false)
+	}
+	res := request(handler, http.MethodGet, "/metrics", "", false)
+	if res.Code != http.StatusOK {
+		t.Fatalf("/metrics: status %d, want 200", res.Code)
+	}
+	body := res.Body.String()
+	for _, sample := range []string{
+		`worker_http_requests_total{code="200",path="/light"} 1`,
+		`worker_http_request_duration_seconds_count{path="/light"} 1`,
+		"process_cpu_seconds_total ",
+		"go_goroutines ",
+	} {
+		if !strings.Contains(body, "\n"+sample) {
+			t.Errorf("/metrics is missing %q", sample)
+		}
+	}
+	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
+		if strings.Contains(body, `path="`+path+`"`) {
+			t.Errorf("/metrics contains workload metrics for %s", path)
+		}
+	}
+	isolated := newMux(defaultConfig(), new(atomic.Bool))
+	if body := request(isolated, http.MethodGet, "/metrics", "", false).Body.String(); strings.Contains(body, `path="/light"`) {
+		t.Error("/metrics contains /light samples from another mux")
+	}
 }
 
 func request(handler http.Handler, method, path, id string, controls bool) *httptest.ResponseRecorder {

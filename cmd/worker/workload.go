@@ -13,7 +13,12 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"sync/atomic"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Config struct {
@@ -84,7 +89,62 @@ const cpuSeed = "CloudAdapt"
 
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func newMux(cfg Config) http.Handler {
+func newMux(cfg Config, fault *atomic.Bool) http.Handler {
+	mux := http.NewServeMux()
+	registry := prometheus.NewRegistry()
+	requests := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "worker_http_requests_total",
+		Help: "Total HTTP requests to worker workload routes.",
+	}, []string{"path", "code"})
+	duration := prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "worker_http_request_duration_seconds",
+		Help:    "HTTP request duration for worker workload routes in seconds.",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"path"})
+	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), collectors.NewGoCollector(), requests, duration)
+
+	workload := func(path string, handler http.HandlerFunc) {
+		labels := prometheus.Labels{"path": path}
+		mux.Handle("GET "+path, promhttp.InstrumentHandlerDuration(duration.MustCurryWith(labels),
+			promhttp.InstrumentHandlerCounter(requests.MustCurryWith(labels), handler)))
+	}
+	workload("/light", func(w http.ResponseWriter, r *http.Request) {
+		writeWorkload(w, make([]byte, cfg.LightBytes))
+	})
+	workload("/cpu", func(w http.ResponseWriter, r *http.Request) {
+		digest := sha256.Sum256([]byte(cpuSeed))
+		for round := 1; round < cfg.CPURounds; round++ {
+			digest = sha256.Sum256(digest[:])
+		}
+		writeWorkload(w, bytes.Repeat(digest[:], 1+(cfg.CPUBytes-1)/len(digest))[:cfg.CPUBytes])
+	})
+	workload("/io", func(w http.ResponseWriter, r *http.Request) {
+		timer := time.NewTimer(time.Duration(cfg.IOWaitMS) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-r.Context().Done():
+		case <-timer.C:
+		}
+		if r.Context().Err() != nil {
+			w.Header().Set("Content-Length", "0")
+			return
+		}
+		writeWorkload(w, make([]byte, cfg.IOBytes))
+	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "0")
+		if fault.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-ID")
 		if !validRequestID.MatchString(id) {
@@ -93,43 +153,11 @@ func newMux(cfg Config) http.Handler {
 			id = hex.EncodeToString(random[:])
 		}
 		w.Header().Set("X-Request-ID", id)
-		w.Header().Set("Content-Length", "0")
-
-		path := r.URL.Path
-		if path != "/light" && path != "/cpu" && path != "/io" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-
-		var body []byte
-		switch path {
-		case "/light":
-			body = make([]byte, cfg.LightBytes)
-		case "/cpu":
-			digest := sha256.Sum256([]byte(cpuSeed))
-			for round := 1; round < cfg.CPURounds; round++ {
-				digest = sha256.Sum256(digest[:])
-			}
-			body = bytes.Repeat(digest[:], 1+(cfg.CPUBytes-1)/len(digest))[:cfg.CPUBytes]
-		case "/io":
-			timer := time.NewTimer(time.Duration(cfg.IOWaitMS) * time.Millisecond)
-			defer timer.Stop()
-			select {
-			case <-r.Context().Done():
-				return
-			case <-timer.C:
-				if r.Context().Err() != nil {
-					return
-				}
-			}
-			body = make([]byte, cfg.IOBytes)
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		_, _ = w.Write(body)
+		mux.ServeHTTP(w, r)
 	})
+}
+
+func writeWorkload(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
 }
