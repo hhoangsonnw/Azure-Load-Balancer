@@ -57,5 +57,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-24 | None; ask (EV-25) | open |
 | OQ-15 | What does the proxy return for a request whose route is not in the route-to-class mapping (404, or a default class)? | PB-09 | None; ask. PB-07 `Classify` only reports not-mapped | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
 | OQ-16 | Initial eligibility of a configured backend before its first readiness probe (eligible, or not until 2 successes)? | PB-08 | None; ask. PB-07 registry starts not eligible (fail closed) until the caller sets it | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
-| OQ-17 | Idle connections per backend in the proxy transport (config value; Go's default is 2 per host) | PB-09 | None; ask (EV-33) | open |
+| OQ-17 | Idle connections per backend in the proxy transport (config value; Go's default is 2 per host) | PB-09 | None; ask (EV-33) | answered: 100 idle connections per backend (EV-36) |
 | OQ-18 | Keep the §04 weighted-sum HALB, or switch to a two-step rule (hot/cold on cost-weighted active work, then latency) with CPU as an RQ2 ablation? Decide before any evaluation run | PB-20 | Keep the §04 weighted sum (EV-33) | open |
+| OQ-19 | Proxy server and transport timeout values | PB-09 | None; ask | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
+| OQ-20 | Largest request body the proxy accepts | PB-09 | None; ask | answered: 1 MiB, then 413 (EV-36) |
