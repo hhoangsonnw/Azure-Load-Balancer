@@ -14,6 +14,7 @@ const (
 	exclusionLimit    = 5 * time.Second
 	observationWindow = 10 * time.Second
 	minWindowRequests = int(exclusionLimit/lightInterval) - 1
+	minSlotRequests   = int(time.Second/lightInterval) - 1
 )
 
 type lightResult struct {
@@ -38,14 +39,18 @@ func lightVerdict(requests []*lightResult, t0 time.Time) (lightStats, []error) {
 	var stats lightStats
 	var problems []error
 	var firstWindow, secondWindow int
+	var slots [observationWindow / time.Second]int
 	sendOffsets := make([]time.Duration, 0, len(requests))
 	for _, result := range requests {
 		elapsed := result.sent.Sub(t0)
 		if elapsed < 0 {
 			stats.beforeStop++
 		} else {
-			sendOffsets = append(sendOffsets, elapsed)
 			stats.afterStop++
+			if elapsed < observationWindow {
+				sendOffsets = append(sendOffsets, elapsed)
+				slots[elapsed/time.Second]++
+			}
 			switch {
 			case elapsed < exclusionLimit:
 				firstWindow++
@@ -73,11 +78,13 @@ func lightVerdict(requests []*lightResult, t0 time.Time) (lightStats, []error) {
 		}
 	}
 	slices.Sort(sendOffsets)
-	for i := 1; i < len(sendOffsets); i++ {
-		if gap := sendOffsets[i] - sendOffsets[i-1]; gap > stats.largestSendGap {
+	var previous time.Duration
+	for _, elapsed := range append(sendOffsets, observationWindow) {
+		if gap := elapsed - previous; gap > stats.largestSendGap {
 			stats.largestSendGap = gap
-			stats.largestSendGapEnd = sendOffsets[i]
+			stats.largestSendGapEnd = elapsed
 		}
+		previous = elapsed
 	}
 	if stats.stopFailures == 0 {
 		problems = append(problems, fmt.Errorf("no request sent at or after t0 failed"))
@@ -89,6 +96,12 @@ func lightVerdict(requests []*lightResult, t0 time.Time) (lightStats, []error) {
 	if secondWindow < minWindowRequests {
 		problems = append(problems, fmt.Errorf(shortfall, "[5s, 10s)", secondWindow, minWindowRequests, stats.largestSendGap, stats.largestSendGapEnd))
 	}
+	for slot, count := range slots {
+		if count < minSlotRequests {
+			window := fmt.Sprintf("[%ds, %ds)", slot, slot+1)
+			problems = append(problems, fmt.Errorf(shortfall, window, count, minSlotRequests, stats.largestSendGap, stats.largestSendGapEnd))
+		}
+	}
 	return stats, problems
 }
 
@@ -97,7 +110,7 @@ func TestLightVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		change         func([]*lightResult) []*lightResult
-		wantProblem    string
+		wantProblems   []string
 		inFlightLosses int
 		wantGap        time.Duration
 		wantGapEnd     time.Duration
@@ -122,7 +135,7 @@ func TestLightVerdict(t *testing.T) {
 			change: func(requests []*lightResult) []*lightResult {
 				return append(requests, &lightResult{sent: t0.Add(-lightInterval), completed: t0.Add(-time.Nanosecond)})
 			},
-			wantProblem: "t0-0.050s failed",
+			wantProblems: []string{"t0-0.050s failed"},
 		},
 		{
 			name: "failure at exclusion limit",
@@ -130,14 +143,14 @@ func TestLightVerdict(t *testing.T) {
 				requests[minWindowRequests].status = http.StatusBadGateway
 				return requests
 			},
-			wantProblem: "t0+5.000s failed",
+			wantProblems: []string{"t0+5.000s failed"},
 		},
 		{
 			name: "failure after observation window",
 			change: func(requests []*lightResult) []*lightResult {
 				return append(requests, &lightResult{sent: t0.Add(observationWindow), completed: t0.Add(observationWindow)})
 			},
-			wantProblem: "t0+10.000s failed",
+			wantProblems: []string{"t0+10.000s failed"},
 		},
 		{
 			name: "no loss at or after t0",
@@ -145,7 +158,7 @@ func TestLightVerdict(t *testing.T) {
 				requests[0].status = http.StatusOK
 				return append(requests, &lightResult{sent: t0.Add(-time.Nanosecond), completed: t0})
 			},
-			wantProblem:    "no request sent at or after t0 failed",
+			wantProblems:   []string{"no request sent at or after t0 failed"},
 			inFlightLosses: 1,
 		},
 		{
@@ -155,9 +168,12 @@ func TestLightVerdict(t *testing.T) {
 				requests[0], requests[len(requests)-1] = requests[len(requests)-1], requests[0]
 				return append(requests, &lightResult{sent: t0.Add(-time.Second), status: http.StatusOK})
 			},
-			wantProblem: "load generator fell short in [0s, 5s): sent 97 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+150ms",
-			wantGap:     150 * time.Millisecond,
-			wantGapEnd:  150 * time.Millisecond,
+			wantProblems: []string{
+				"load generator fell short in [0s, 5s): sent 97 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+150ms",
+				"load generator fell short in [0s, 1s): sent 18 requests, need at least 19",
+			},
+			wantGap:    150 * time.Millisecond,
+			wantGapEnd: 150 * time.Millisecond,
 		},
 		{
 			name: "request at ten seconds cannot fill second window",
@@ -165,9 +181,43 @@ func TestLightVerdict(t *testing.T) {
 				requests[len(requests)-1].sent = t0.Add(observationWindow)
 				return requests
 			},
-			wantProblem: "load generator fell short in [5s, 10s): sent 98 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+10s",
-			wantGap:     150 * time.Millisecond,
-			wantGapEnd:  10 * time.Second,
+			wantProblems: []string{
+				"load generator fell short in [5s, 10s): sent 98 requests, need at least 99; run invalid, no routing result; largest send gap 150ms ending at t0+10s",
+				"load generator fell short in [9s, 10s): sent 18 requests, need at least 19",
+			},
+			wantGap:    150 * time.Millisecond,
+			wantGapEnd: 10 * time.Second,
+		},
+		{
+			name: "bunched sends satisfy both windows but miss a slot",
+			change: func(requests []*lightResult) []*lightResult {
+				for _, request := range requests[20:40] {
+					request.sent = request.sent.Add(-time.Second)
+				}
+				return requests
+			},
+			wantProblems: []string{"load generator fell short in [1s, 2s): sent 0 requests, need at least 19; run invalid, no routing result; largest send gap 1.05s ending at t0+2s"},
+		},
+		{
+			name: "largest gap is from t0 to the first send",
+			change: func(requests []*lightResult) []*lightResult {
+				for _, request := range requests[:3] {
+					request.sent = t0.Add(150 * time.Millisecond)
+				}
+				return requests
+			},
+			wantGap:    150 * time.Millisecond,
+			wantGapEnd: 150 * time.Millisecond,
+		},
+		{
+			name: "largest gap is from the last send to the end of observation",
+			change: func(requests []*lightResult) []*lightResult {
+				requests[len(requests)-1].sent = t0.Add(observationWindow - 200*time.Millisecond)
+				requests[len(requests)-2].sent = requests[len(requests)-1].sent
+				return requests
+			},
+			wantGap:    200 * time.Millisecond,
+			wantGapEnd: observationWindow,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,12 +233,13 @@ func TestLightVerdict(t *testing.T) {
 				requests = tc.change(requests)
 			}
 			stats, problems := lightVerdict(requests, t0)
-			if tc.wantProblem == "" {
-				if len(problems) != 0 {
-					t.Fatalf("unexpected problems: %v", problems)
+			if len(problems) != len(tc.wantProblems) {
+				t.Fatalf("got problems %v, want %q", problems, tc.wantProblems)
+			}
+			for i, want := range tc.wantProblems {
+				if !strings.Contains(problems[i].Error(), want) {
+					t.Errorf("got problem %q, want it to contain %q", problems[i], want)
 				}
-			} else if len(problems) != 1 || !strings.Contains(problems[0].Error(), tc.wantProblem) {
-				t.Errorf("got problems %v, want one containing %q", problems, tc.wantProblem)
 			}
 			if stats.inFlightLosses != tc.inFlightLosses {
 				t.Errorf("got %d allowed in-flight losses, want %d", stats.inFlightLosses, tc.inFlightLosses)

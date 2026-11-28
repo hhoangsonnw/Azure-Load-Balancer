@@ -10,6 +10,7 @@ Checks:
   5. Consistency: each NFR listed on an AC row lists that AC in traceability table B.
   R1-R4. Table widths, trace coverage, completion records, and evidence for done items.
 """
+import math
 import re
 import sys
 from pathlib import Path
@@ -25,7 +26,9 @@ ID_RE = re.compile(r"\b(EP|NFR|AC|PB|EV|OQ|OR)-(\d{2,3})\b")
 STATUSES = {"todo", "doing", "done", "blocked", "outline", "retired"}
 PIPE_RE = re.compile(r"\\.|(\|)")
 SEPARATOR_RE = re.compile(r":?-+:?")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 NUMBER_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+DEPENDENCIES_RE = re.compile(r"PB-[0-9]{2}(?:\s*,\s*PB-[0-9]{2})*")
 problems = []
 
 
@@ -45,27 +48,41 @@ def separator(row):
     return row and all(SEPARATOR_RE.fullmatch(cell) for cell in row)
 
 
-def rows(text):
-    """Yield table rows (list of stripped cells), skipping header separators."""
+def unfenced_lines(text):
+    """Preserve line numbers and break table continuity at fenced blocks."""
+    fence = ""
     for line in text.splitlines():
-        row = cells(line)
-        if row and not separator(row):
-            yield row
+        match = FENCE_RE.match(line)
+        if fence:
+            if match and match[1].startswith(fence) and not match[2].strip():
+                fence = ""
+            yield ""
+        elif match and (match[1][0] == "~" or "`" not in match[2]):
+            fence = match[1]
+            yield ""
+        else:
+            yield line
 
 
-def tables(text):
-    """Yield each header and its numbered rows, including the separator row."""
-    lines = [cells(line) for line in text.splitlines()]
-    index = 1
+def tables(lines, fname):
+    """Yield each header, numbered separator, and numbered data rows."""
+    parsed = [cells(line) for line in lines]
+    index = 0
     while index < len(lines):
-        if lines[index - 1] and separator(lines[index]):
-            header = lines[index - 1]
+        row = parsed[index]
+        if row and not separator(row) and index + 1 < len(lines) and separator(parsed[index + 1]):
+            header = row
+            divider = (index + 2, parsed[index + 1])
+            index += 2
             body = []
-            while index < len(lines) and lines[index]:
-                body.append((index + 1, lines[index]))
+            while index < len(lines) and parsed[index]:
+                body.append((index + 1, parsed[index]))
                 index += 1
-            yield header, body
-        index += 1
+            yield header, divider, body
+        else:
+            if row and lines[index].lstrip().startswith("|") and ID_RE.fullmatch(row[0]):
+                problems.append(f"{fname}:{index + 1}: {row[0]} row is outside a table")
+            index += 1
 
 
 def ids_in(text):
@@ -77,27 +94,35 @@ claude_md = ROOT / "CLAUDE.md"
 if claude_md.exists():
     texts["CLAUDE.md"] = claude_md.read_text(encoding="utf-8")
 
+visible_lines = {fname: list(unfenced_lines(text)) for fname, text in texts.items()}
+document_tables = {fname: list(tables(lines, fname)) for fname, lines in visible_lines.items()}
+
 # R1. The evidence log is an append-only history with legacy rows.
-for fname, text in texts.items():
+for fname, file_tables in document_tables.items():
     if fname in {"07_Evidence_Log.md", "CLAUDE.md"}:
         continue
-    for header, body in tables(text):
-        for line, row in body:
+    for header, divider, body in file_tables:
+        for line, row in [divider, *body]:
             if len(row) != len(header):
                 problems.append(f"{fname}:{line}: table row has {len(row)} cells, expected {len(header)}")
 
 # 1. definitions: first cell of a table row in the home file
 defined = {}
+evidence_related = {}
 for prefix, fname in HOME.items():
     if fname not in texts:
         problems.append(f"missing file {fname}")
         continue
-    for r in rows(texts[fname]):
-        m = ID_RE.fullmatch(r[0]) if r else None
-        if m and m.group(1) == prefix:
-            if r[0] in defined:
-                problems.append(f"{r[0]} defined twice in {fname}")
-            defined[r[0]] = r
+    for header, _, body in document_tables[fname]:
+        for _, row in body:
+            identifier = row[0]
+            match = ID_RE.fullmatch(identifier)
+            if match and match[1] == prefix:
+                if identifier in defined:
+                    problems.append(f"{identifier} defined twice in {fname}")
+                defined[identifier] = row
+                if prefix == "EV" and "Related" in header and header.index("Related") < len(row):
+                    evidence_related[identifier] = ids_in(row[header.index("Related")])
 
 # 2. references
 for fname, text in texts.items():
@@ -106,9 +131,12 @@ for fname, text in texts.items():
             problems.append(f"{fname}: reference to undefined {ref}")
 
 # 3 and 5. traceability table B and AC usage
-trace = texts.get("05_Traceability.md", "")
-part_b = trace.split("## B.", 1)[1] if "## B." in trace else ""
-b_rows = {r[0]: r for r in rows(part_b) if r and r[0].startswith("NFR-")}
+trace_file = "05_Traceability.md"
+trace_tables = document_tables.get(trace_file, [])
+part_b = next((i for i, line in enumerate(visible_lines.get(trace_file, []), 1)
+               if line.startswith("## B.")), None)
+b_rows = {row[0]: row for _, _, body in trace_tables for line, row in body
+          if part_b is not None and line > part_b and row[0].startswith("NFR-")}
 for nfr in (k for k in defined if k.startswith("NFR-")):
     if nfr not in b_rows:
         problems.append(f"{nfr} has no row in traceability table B")
@@ -135,9 +163,13 @@ for pb, r in ((k, v) for k, v in defined.items() if k.startswith("PB-")):
             problems.append(f"{pb}: no AC")
         if not epic.startswith("EP-"):
             problems.append(f"{pb}: no epic")
-    if pb in done and (len(r) < 8 or not NUMBER_RE.fullmatch(r[7])):
-        problems.append(f"{pb}: done item requires a numeric Actual")
+    if pb in done and (len(r) < 8 or not NUMBER_RE.fullmatch(r[7])
+                       or not 0 <= float(r[7]) < math.inf):
+        problems.append(f"{pb}: done item requires a numeric Actual that is finite and non-negative")
     used_acs |= ids_in(acs)
+    if deps != "—" and not DEPENDENCIES_RE.fullmatch(deps):
+        problems.append(f"{pb}: invalid Depends-on '{deps}'; expected — or comma-separated PB-NN IDs")
+        continue
     for dep in sorted(ids_in(deps)):
         if dep not in order[:-1]:
             problems.append(f"{pb}: depends on {dep}, which is not an earlier backlog item")
@@ -149,15 +181,19 @@ for ac in (k for k in defined if k.startswith("AC-")):
 
 # R2 and R4. Count IDs in their traceability columns and require evidence for done items.
 traced = set()
-for header, body in tables(trace):
-    for line, row in body[1:]:
+for header, _, body in trace_tables:
+    evidence_index = header.index("Evidence") if "Evidence" in header else len(header)
+    for line, row in body:
         for column in ("AC", "PB"):
             if column not in header or header.index(column) >= len(row):
                 continue
             refs = {ref for ref in ids_in(row[header.index(column)]) if ref.startswith(column + "-")}
             traced.update(refs)
-            if column == "PB" and refs & done and (len(row) < len(header) or not row[-1]):
-                problems.append(f"05_Traceability.md:{line}: missing Evidence for {', '.join(sorted(refs & done))}")
+            if column == "PB" and refs & done:
+                evidence = ids_in(row[evidence_index]) if evidence_index < len(row) else set()
+                for pb in sorted(refs & done):
+                    if not any(pb in evidence_related.get(ev, ()) for ev in evidence):
+                        problems.append(f"{trace_file}:{line}: missing Evidence for {pb} (requires a defined EV whose Related column lists {pb})")
 for item, row in defined.items():
     if item.startswith("AC-") or (item.startswith("PB-") and len(row) > 4 and row[4] != "retired"):
         if item not in traced:
