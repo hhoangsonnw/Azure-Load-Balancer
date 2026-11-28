@@ -75,19 +75,25 @@ func TestRequestID(t *testing.T) {
 
 func TestWorkloadMethods(t *testing.T) {
 	handler := newMux(defaultConfig(), new(atomic.Bool))
-	for _, path := range []string{"/light", "/cpu", "/io"} {
-		res := request(handler, http.MethodPost, path, "valid-id", false)
-		if res.Code != http.StatusMethodNotAllowed || res.Header().Get("Allow") != "GET, HEAD" || res.Header().Get("X-Request-ID") != "valid-id" {
-			t.Errorf("POST %s: status %d, headers %v", path, res.Code, res.Header())
-		}
-		res = request(handler, http.MethodHead, path, "valid-id", false)
-		if res.Code != http.StatusOK || res.Header().Get("X-Request-ID") != "valid-id" {
-			t.Errorf("HEAD %s: status %d, headers %v", path, res.Code, res.Header())
+	check := func(method, path string, status int, allow string) {
+		t.Helper()
+		res := request(handler, method, path, "valid-id", false)
+		headers := res.Result().Header
+		if res.Code != status || headers.Get("Allow") != allow || headers.Get("X-Request-ID") != "valid-id" ||
+			headers.Get("Content-Length") != "0" || res.Body.Len() != 0 ||
+			headers.Get("Content-Type") != "" || headers.Get("X-Content-Type-Options") != "" {
+			t.Errorf("%s %s: status %d, headers %v, body length %d", method, path, res.Code, headers, res.Body.Len())
 		}
 	}
-	res := request(handler, http.MethodGet, "/missing", "valid-id", false)
-	if res.Code != http.StatusNotFound || res.Header().Get("X-Request-ID") != "valid-id" {
-		t.Errorf("unknown route: status %d, headers %v", res.Code, res.Header())
+	for _, method := range []string{http.MethodPost, http.MethodHead} {
+		for _, path := range []string{"/light", "/cpu", "/io", "/healthz", "/readyz", "/metrics"} {
+			check(method, path, http.StatusMethodNotAllowed, "GET")
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodHead} {
+		for _, path := range []string{"/missing", "/light/", "/missing/../light"} {
+			check(method, path, http.StatusNotFound, "")
+		}
 	}
 }
 
