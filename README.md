@@ -29,7 +29,6 @@ capacity? A null or negative result will be reported too.
 | Repo skeleton, `make check` | done |
 | Verified that `ReverseProxy.ServeHTTP` returns after the body is copied | done |
 | Worker workload API: `/light`, `/cpu`, `/io`, request IDs, JSON config | done |
-| Worker health, readiness and metrics endpoints | next |
 | Docker image and three-worker Compose lab | planned |
 | Proxy core: registry, health checks, Round Robin, active-work accounting | planned |
 | Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
@@ -58,6 +57,20 @@ curl -i http://127.0.0.1:18080/io      # fixed 20 ms wait, 512-byte body
 
 The sizes, CPU rounds and wait time are starting values in `config/worker.json`; they are
 calibrated in pilot runs before any evaluation.
+
+With the worker running, check liveness, routing readiness, and Prometheus metrics.
+Set `pid` to the worker process ID or `container` to its Docker name before sending signals.
+
+```sh
+curl -i http://127.0.0.1:18080/healthz
+curl -i http://127.0.0.1:18080/readyz
+curl http://127.0.0.1:18080/metrics
+
+kill -USR1 "$pid"                   # make /readyz return 503
+kill -USR2 "$pid"                   # restore /readyz to 200
+docker kill -s USR1 "$container"     # set the fault in Docker
+docker kill -s USR2 "$container"     # clear it in Docker
+```
 
 ## Development
 
