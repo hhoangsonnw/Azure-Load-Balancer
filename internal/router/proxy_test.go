@@ -124,6 +124,8 @@ func TestNoRetry(t *testing.T) {
 		{name: "HEAD", method: http.MethodHead},
 		{name: "empty POST", method: http.MethodPost},
 		{name: "non-empty POST", method: http.MethodPost, body: "payload"},
+		{name: "PUT", method: http.MethodPut},
+		{name: "DELETE", method: http.MethodDelete},
 		{name: "GET with Idempotency-Key", method: http.MethodGet, key: "key"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -147,7 +149,7 @@ func TestNoRetry(t *testing.T) {
 					t.Errorf("upstream received body %q (%v), key %q", body, err, r.Header.Get("Idempotency-Key"))
 				}
 				if test.body == "" {
-					wantChunked := test.method == http.MethodPost
+					wantChunked := test.method == http.MethodPost || test.method == http.MethodPut
 					if got := slices.Contains(r.TransferEncoding, "chunked"); got != wantChunked || r.Header.Get("Content-Length") != "" {
 						t.Errorf("empty %s sent Transfer-Encoding %v, Content-Length %q", test.method, r.TransferEncoding, r.Header.Get("Content-Length"))
 					}
