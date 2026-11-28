@@ -28,7 +28,10 @@ capacity? A null or negative result will be reported too.
 | Toolchain recorded (Go, Docker, Compose, k6) | done |
 | Repo skeleton, `make check` | done |
 | Verified that `ReverseProxy.ServeHTTP` returns after the body is copied | done |
-| Worker API, proxy core, health checks, Round Robin | next |
+| Worker workload API: `/light`, `/cpu`, `/io`, request IDs, JSON config | done |
+| Worker health, readiness and metrics endpoints | next |
+| Docker image and three-worker Compose lab | planned |
+| Proxy core: registry, health checks, Round Robin, active-work accounting | planned |
 | Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
 | Azure VM Scale Set validation | planned (v0.2) |
 
@@ -42,6 +45,19 @@ capacity? A null or negative result will be reported too.
 ## Quick start
 
 Coming in v0.1: `make lab` will start the proxy, three workers, Prometheus and Grafana.
+
+Until then you can run one worker on its own. The port below is only an example; the lab's
+ports are not decided yet.
+
+```sh
+go run ./cmd/worker -config config/worker.json -listen 127.0.0.1:18080
+curl -i http://127.0.0.1:18080/light   # 256-byte body, X-Request-ID header
+curl -i http://127.0.0.1:18080/cpu     # fixed CPU work, same 1 KiB body every time
+curl -i http://127.0.0.1:18080/io      # fixed 20 ms wait, 512-byte body
+```
+
+The sizes, CPU rounds and wait time are starting values in `config/worker.json`; they are
+calibrated in pilot runs before any evaluation.
 
 ## Development
 
