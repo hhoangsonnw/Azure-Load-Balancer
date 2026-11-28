@@ -44,10 +44,16 @@ capacity? A null or negative result will be reported too.
 
 ## Quick start
 
-Start the three lab workers and run the proxy on the host:
+Start the proxy and the three lab workers:
 
 ```sh
 docker compose -f deploy/compose.yaml up -d --build
+```
+
+To run the proxy on the host instead, stop the Compose proxy first (both use `127.0.0.1:18080`):
+
+```sh
+docker compose -f deploy/compose.yaml stop proxy
 go run ./cmd/proxy -config config/proxy.json
 ```
 
@@ -93,7 +99,7 @@ docker kill -s USR2 "$container"     # clear it in Docker
 
 The ports are fixed: proxy 18080, workers 18081–18083, Prometheus 19090 and Grafana 13000, all on 127.0.0.1.
 
-Run the lab workers:
+Run the lab:
 
 ```sh
 docker compose -f deploy/compose.yaml up -d --build

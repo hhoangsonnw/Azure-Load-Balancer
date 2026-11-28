@@ -5,6 +5,12 @@ x-worker: &worker
   image: cloudadapt-worker:local
 
 services:
+  proxy:
+    build: {context: .., dockerfile: deploy/proxy.Dockerfile}
+    image: cloudadapt-proxy:local
+    ports:
+      - "127.0.0.1:18080:8080"
+
   worker1:
     <<: *worker
     ports:
