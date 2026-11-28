@@ -99,6 +99,47 @@ func TestRoundRobin(t *testing.T) {
 	}
 }
 
+type readerFunc func([]byte) (int, error)
+
+func (read readerFunc) Read(p []byte) (int, error) { return read(p) }
+
+func TestRoundRobinRejectsBeforePick(t *testing.T) {
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "first")
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "second")
+	}))
+	defer second.Close()
+	cfg := proxyTestConfig(t, first.URL, second.URL)
+	const oversized = "too large"
+	cfg.Server.MaxRequestBytes = int64(len(oversized) - 1)
+	for _, test := range []struct {
+		name   string
+		body   io.Reader
+		status int
+	}{
+		{"declared oversize", strings.NewReader(oversized), http.StatusRequestEntityTooLarge},
+		{"chunked oversize", io.NopCloser(strings.NewReader(oversized)), http.StatusRequestEntityTooLarge},
+		{"chunked read error", readerFunc(func([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }), http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry := NewRegistry(cfg.Backends)
+			for _, backend := range cfg.Backends {
+				setEligible(t, registry, backend, true)
+			}
+			proxy := NewProxy(cfg, registry, new(RoundRobin))
+			req := httptest.NewRequest(http.MethodPost, "/light", test.body)
+			if req.ContentLength < 0 {
+				req.TransferEncoding = []string{"chunked"}
+			}
+			serve(t, proxy, req, test.status, "")
+			serve(t, proxy, httptest.NewRequest(http.MethodGet, "/light", nil), http.StatusOK, "first")
+		})
+	}
+}
+
 func TestEmptyPool503(t *testing.T) {
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -109,10 +150,35 @@ func TestEmptyPool503(t *testing.T) {
 	registry := NewRegistry(cfg.Backends)
 	proxy := NewProxy(cfg, registry, new(RoundRobin))
 	serve(t, proxy, httptest.NewRequest(http.MethodGet, "/light", nil), http.StatusServiceUnavailable, "")
+	oversized := httptest.NewRequest(http.MethodPost, "/light", nil)
+	oversized.ContentLength = cfg.Server.MaxRequestBytes + 1
+	serve(t, proxy, oversized, http.StatusRequestEntityTooLarge, "")
 	setEligible(t, registry, cfg.Backends[0], true)
 	rec := serve(t, proxy, httptest.NewRequest(http.MethodGet, "/nope", nil), http.StatusNotFound, "")
 	if rec.Header().Get("Content-Length") != "0" || hits.Load() != 0 {
 		t.Fatalf("404 Content-Length = %q, upstream hits = %d", rec.Header().Get("Content-Length"), hits.Load())
+	}
+}
+
+func TestEmptyPool503AfterChunkedUploadDemotion(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		hits.Add(1)
+	}))
+	defer upstream.Close()
+	cfg := proxyTestConfig(t, upstream.URL)
+	registry := NewRegistry(cfg.Backends)
+	setEligible(t, registry, cfg.Backends[0], true)
+	rest := strings.NewReader("second chunk")
+	body := io.MultiReader(strings.NewReader("first chunk"), readerFunc(func(p []byte) (int, error) {
+		setEligible(t, registry, cfg.Backends[0], false)
+		return rest.Read(p)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/light", body)
+	req.TransferEncoding = []string{"chunked"}
+	serve(t, NewProxy(cfg, registry, new(RoundRobin)), req, http.StatusServiceUnavailable, "")
+	if got := hits.Load(); got != 0 {
+		t.Errorf("demoted upstream received %d requests, want 0", got)
 	}
 }
 
@@ -187,6 +253,43 @@ func TestNoRetry(t *testing.T) {
 	}
 }
 
+func TestLimitsRejectsUpgrade(t *testing.T) {
+	for _, protocol := range []string{"websocket", ""} {
+		t.Run("protocol="+protocol, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if upgrade, connection := r.Header.Get("Upgrade"), r.Header.Get("Connection"); upgrade != "" || connection != "" {
+					t.Errorf("upstream received Upgrade %q and Connection %q, want neither header", upgrade, connection)
+				}
+				if protocol != "" {
+					w.Header().Set("Connection", "Upgrade")
+					w.Header().Set("Upgrade", protocol)
+				}
+				w.WriteHeader(http.StatusSwitchingProtocols)
+			}))
+			defer upstream.Close()
+			cfg := proxyTestConfig(t, upstream.URL)
+			registry := NewRegistry(cfg.Backends)
+			setEligible(t, registry, cfg.Backends[0], true)
+			proxy := httptest.NewServer(NewProxy(cfg, registry, new(RoundRobin)))
+			defer proxy.Close()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL+"/light", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			resp, err := proxy.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusBadGateway {
+				t.Errorf("status = %d, want 502", resp.StatusCode)
+			}
+		})
+	}
+}
+
 func TestLimits(t *testing.T) {
 	var hits, connections atomic.Int32
 	payload := "payload"
@@ -220,20 +323,34 @@ func TestLimits(t *testing.T) {
 
 	cfg := proxyTestConfig(t, upstream.URL)
 	cfg.Listen = upstream.Listener.Addr().String()
-	cfg.Server.MaxRequestBytes = int64(len(payload))
-	cfg.Transport.ResponseHeaderTimeoutMS = 100
+	cfg.Server = ServerConfig{
+		ReadHeaderTimeoutMS: 501,
+		ReadTimeoutMS:       602,
+		WriteTimeoutMS:      703,
+		IdleTimeoutMS:       804,
+		MaxRequestBytes:     int64(len(payload)),
+	}
+	cfg.Transport = TransportConfig{
+		DialTimeoutMS:           905,
+		ResponseHeaderTimeoutMS: 106,
+		IdleConnTimeoutMS:       207,
+		MaxIdleConnsPerHost:     13,
+	}
 	registry := NewRegistry(cfg.Backends)
 	setEligible(t, registry, cfg.Backends[0], true)
 	proxy := NewProxy(cfg, registry, new(RoundRobin))
 	server := NewServer(cfg, proxy)
-	if server.Addr != cfg.Listen || server.ReadHeaderTimeout != 5*time.Second ||
-		server.ReadTimeout != 10*time.Second || server.WriteTimeout != 30*time.Second || server.IdleTimeout != time.Minute {
+	if server.Addr != cfg.Listen || server.ReadHeaderTimeout != 501*time.Millisecond ||
+		server.ReadTimeout != 602*time.Millisecond || server.WriteTimeout != 703*time.Millisecond || server.IdleTimeout != 804*time.Millisecond {
 		t.Errorf("server settings: %+v", server)
 	}
+	if dialer := newDialer(cfg.Transport); dialer.Timeout != 905*time.Millisecond {
+		t.Errorf("dial timeout = %v, want 905ms", dialer.Timeout)
+	}
 	transport := newTransport(cfg.Transport)
-	if transport.Proxy != nil || transport.DialContext == nil || transport.TLSHandshakeTimeout != time.Second ||
-		transport.ResponseHeaderTimeout != 100*time.Millisecond || transport.IdleConnTimeout != 30*time.Second ||
-		transport.MaxIdleConnsPerHost != 100 || transport.MaxIdleConns != 0 ||
+	if transport.Proxy != nil || transport.DialContext == nil || transport.TLSHandshakeTimeout != 905*time.Millisecond ||
+		transport.ResponseHeaderTimeout != 106*time.Millisecond || transport.IdleConnTimeout != 207*time.Millisecond ||
+		transport.MaxIdleConnsPerHost != 13 || transport.MaxIdleConns != 0 ||
 		!transport.DisableCompression || transport.DisableKeepAlives || !transport.Protocols.HTTP1() || transport.Protocols.HTTP2() {
 		t.Errorf("transport settings: %+v", transport)
 	}

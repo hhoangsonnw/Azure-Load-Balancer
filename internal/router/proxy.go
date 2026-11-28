@@ -19,6 +19,8 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			Rewrite: func(req *httputil.ProxyRequest) {
 				req.SetURL(backend.URL)
 				req.SetXForwarded()
+				req.Out.Header.Del("Upgrade")
+				req.Out.Header.Del("Connection")
 				// Transport retries replayable or zero-length requests on reused
 				// connections. Give empty requests an EOF reader with unknown
 				// length, and never give Transport a way to rewind any body.
@@ -28,6 +30,12 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 					req.Out.ContentLength = -1
 				}
 			},
+			ModifyResponse: func(resp *http.Response) error {
+				if resp.StatusCode == http.StatusSwitchingProtocols {
+					return errors.New("upstream protocol upgrades are disabled")
+				}
+				return nil
+			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				log.Printf("backend %s: %q", backend.Name, err)
 				writeEmpty(w, http.StatusBadGateway)
@@ -35,17 +43,8 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		backend, _, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
-		switch {
-		case err == ErrUnmappedRoute:
+		if _, ok := cfg.Routes.Classify(r.URL.Path); !ok {
 			writeEmpty(w, http.StatusNotFound)
-			return
-		case err == ErrNoEligible:
-			writeEmpty(w, http.StatusServiceUnavailable)
-			return
-		case err != nil:
-			log.Printf("select backend: %q", err)
-			writeEmpty(w, http.StatusBadGateway)
 			return
 		}
 
@@ -72,19 +71,35 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(data))
 		}
 
+		backend, _, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
+		switch {
+		case err == ErrUnmappedRoute:
+			writeEmpty(w, http.StatusNotFound)
+			return
+		case err == ErrNoEligible:
+			writeEmpty(w, http.StatusServiceUnavailable)
+			return
+		case err != nil:
+			log.Printf("select backend: %q", err)
+			writeEmpty(w, http.StatusBadGateway)
+			return
+		}
 		proxies[backend].ServeHTTP(w, r)
 	})
 }
 
+func newDialer(cfg TransportConfig) *net.Dialer {
+	return &net.Dialer{Timeout: time.Duration(cfg.DialTimeoutMS) * time.Millisecond}
+}
+
 func newTransport(cfg TransportConfig) *http.Transport {
-	dialTimeout := time.Duration(cfg.DialTimeoutMS) * time.Millisecond
-	dialer := &net.Dialer{Timeout: dialTimeout}
+	dialer := newDialer(cfg)
 	// HTTP/2 has separate retry behavior. Use HTTP/1.1 for all upstreams.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	return &http.Transport{
 		DialContext:           dialer.DialContext,
-		TLSHandshakeTimeout:   dialTimeout,
+		TLSHandshakeTimeout:   dialer.Timeout,
 		ResponseHeaderTimeout: time.Duration(cfg.ResponseHeaderTimeoutMS) * time.Millisecond,
 		IdleConnTimeout:       time.Duration(cfg.IdleConnTimeoutMS) * time.Millisecond,
 		MaxIdleConnsPerHost:   cfg.MaxIdleConnsPerHost,
