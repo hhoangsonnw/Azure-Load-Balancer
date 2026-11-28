@@ -182,6 +182,29 @@ func TestEmptyPool503AfterChunkedUploadDemotion(t *testing.T) {
 	}
 }
 
+func TestEmptyPool503BodyReadErrorPrecedence(t *testing.T) {
+	cfg := proxyTestConfig(t)
+	proxy := NewProxy(cfg, NewRegistry(cfg.Backends), new(RoundRobin))
+	for _, test := range []struct {
+		name          string
+		contentLength int64
+		status        int
+	}{
+		{"chunked", -1, http.StatusBadRequest},
+		{"declared", 1, http.StatusServiceUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := readerFunc(func([]byte) (int, error) { return 0, io.ErrUnexpectedEOF })
+			req := httptest.NewRequest(http.MethodPost, "/light", body)
+			req.ContentLength = test.contentLength
+			if req.ContentLength < 0 {
+				req.TransferEncoding = []string{"chunked"}
+			}
+			serve(t, proxy, req, test.status, "")
+		})
+	}
+}
+
 func TestNoRetry(t *testing.T) {
 	for _, test := range []struct {
 		name, method, body, key string
