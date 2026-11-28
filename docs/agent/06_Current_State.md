@@ -50,3 +50,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
 | OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-24 | None; ask (EV-25) | open |
+| OQ-15 | What does the proxy return for a request whose route is not in the route-to-class mapping (404, or a default class)? | PB-09 | None; ask. PB-07 `Classify` only reports not-mapped | open |
+| OQ-16 | Initial eligibility of a configured backend before its first readiness probe (eligible, or not until 2 successes)? | PB-08 | None; ask. PB-07 registry starts not eligible (fail closed) until the caller sets it | open |
