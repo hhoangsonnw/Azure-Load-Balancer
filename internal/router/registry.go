@@ -1,0 +1,76 @@
+package router
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+)
+
+type Policy interface {
+	Pick(class Class, eligible []*Backend) (*Backend, error)
+}
+
+var (
+	ErrUnmappedRoute = errors.New("unmapped route")
+	ErrNoEligible    = errors.New("no eligible backend")
+)
+
+type Registry struct {
+	backends []*Backend
+	mu       sync.RWMutex
+	eligible map[string]bool
+}
+
+func NewRegistry(backends []*Backend) *Registry {
+	reg := &Registry{
+		backends: slices.Clone(backends),
+		eligible: make(map[string]bool, len(backends)),
+	}
+	for _, backend := range backends {
+		reg.eligible[backend.Name] = false
+	}
+	return reg
+}
+
+func (r *Registry) SetEligible(name string, eligible bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.eligible[name]; !exists {
+		return fmt.Errorf("unknown backend %q", name)
+	}
+	r.eligible[name] = eligible
+	return nil
+}
+
+func (r *Registry) Eligible() []*Backend {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	eligible := make([]*Backend, 0, len(r.backends))
+	for _, backend := range r.backends {
+		if r.eligible[backend.Name] {
+			eligible = append(eligible, backend)
+		}
+	}
+	return eligible
+}
+
+func Choose(reg *Registry, routes Routes, p Policy, path string) (*Backend, Class, error) {
+	class, ok := routes.Classify(path)
+	if !ok {
+		return nil, "", ErrUnmappedRoute
+	}
+	eligible := reg.Eligible()
+	if len(eligible) == 0 {
+		return nil, class, ErrNoEligible
+	}
+	// Preserve the original membership even if Pick edits its slice.
+	backend, err := p.Pick(class, slices.Clone(eligible))
+	if slices.Contains(eligible, backend) {
+		return backend, class, err
+	}
+	if err != nil {
+		return nil, class, err
+	}
+	return nil, class, errors.New("policy picked a backend outside the eligible set")
+}
