@@ -208,6 +208,7 @@ func TestProbeFailuresAndBodyCleanup(t *testing.T) {
 	}{
 		{name: "informational", code: http.StatusContinue},
 		{name: "other_2xx", code: http.StatusCreated},
+		{name: "no_content", code: http.StatusNoContent},
 		{name: "redirect", code: http.StatusFound},
 		{name: "not_found", code: http.StatusNotFound},
 		{name: "unavailable", code: http.StatusServiceUnavailable},
