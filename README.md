@@ -46,8 +46,8 @@ capacity? A null or negative result will be reported too.
 
 Coming in v0.1: `make lab` will start the proxy, three workers, Prometheus and Grafana.
 
-Until then you can run one worker on its own. The port below is only an example; the lab's
-ports are not decided yet.
+Until then you can run one worker on its own. The single-worker example uses 18080,
+which is the proxy's port in the lab.
 
 ```sh
 go run ./cmd/worker -config config/worker.json -listen 127.0.0.1:18080
@@ -71,6 +71,20 @@ kill -USR1 "$pid"                   # make /readyz return 503
 kill -USR2 "$pid"                   # restore /readyz to 200
 docker kill -s USR1 "$container"     # set the fault in Docker
 docker kill -s USR2 "$container"     # clear it in Docker
+```
+
+The ports are fixed: proxy 18080, workers 18081–18083, Prometheus 19090 and Grafana 13000, all on 127.0.0.1.
+
+Run the lab workers:
+
+```sh
+docker compose -f deploy/compose.yaml up -d --build
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18082/healthz
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18083/healthz
+
+docker kill -s USR1 cloudadapt-worker1-1    # fail /readyz on worker1
+docker compose -f deploy/compose.yaml down
 ```
 
 ## Development

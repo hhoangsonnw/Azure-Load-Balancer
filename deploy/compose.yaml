@@ -1,0 +1,21 @@
+name: cloudadapt
+
+x-worker: &worker
+  build: {context: .., dockerfile: deploy/worker.Dockerfile}
+  image: cloudadapt-worker:local
+
+services:
+  worker1:
+    <<: *worker
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  worker2:
+    <<: *worker
+    ports:
+      - "127.0.0.1:18082:8080"
+
+  worker3:
+    <<: *worker
+    ports:
+      - "127.0.0.1:18083:8080"
