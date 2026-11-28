@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-03 done)
+**Last updated:** 2026-11-28 (PB-04 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-04 (normal tier). PB-07 is also ready (normal tier).
+**Next ready item:** PB-05 (normal tier). PB-07 is also ready (normal tier).
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -13,7 +13,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Toolchain recorded (EV-18): Go 1.27.4, Docker 29.1.3 (8 CPUs / 8 GiB), Compose v2.40.3, git 2.54.0, k6 2.4.0.
 - Repo skeleton (EV-21): `go.mod` (module `github.com/hhoangsonnw/Azure-Load-Balancer`, go 1.27.4), `Makefile` (`check`, `fmt`, `vet`, `test`, `trace`, `lab` stub), `.gitignore`, MIT `LICENSE`, README stub, blueprint §03 dirs with `.gitkeep`, `repo_test.go` (TestGitignoreSecrets).
 - `internal/router/reverseproxy_test.go`: TestServeHTTPReturnsAfterBody (AC-03, EV-22): ServeHTTP returns after the body copy; release active work in a `defer` (PB-10).
-- No proxy or worker code, no Compose lab, no Azure resources.
+- Worker workload API (EV-25): `cmd/worker` serves GET /light, /cpu, /io (sizes and work from `config/worker.json`, EV-24), X-Request-ID echo/generate, `-config` and `-listen` flags (listen required). Handler is one `http.HandlerFunc` with a preset `Content-Length`: PB-05 should switch `newMux` to an `http.ServeMux` before adding /healthz, /readyz, /metrics.
+- No proxy code, no health/metrics endpoints, no Compose lab, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
 - Any non-test Go code under `cmd/` or `internal/`, `deploy/compose.yaml`, any results. `make lab` is a stub that exits 1.
@@ -24,6 +25,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-01 done (AC-01, EV-18).
 - 2026-11-28: PB-02 done (AC-02, EV-20, EV-21); first harness run.
 - 2026-11-28: PB-03 done (AC-03, EV-22), owner-led.
+- 2026-11-28: PB-04 done (AC-04, EV-24, EV-25). Codex needed a one-time hooks-trust approval after the trail install.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -43,3 +45,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-11 | Can the owner create a Reader-only service principal on this subscription? | PB-37 | None; owner tries | open |
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
+| OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-24 | None; ask (EV-25) | open |
