@@ -35,7 +35,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | ID | Question | Needed by | Default if unanswered | Status |
 |---|---|---|---|---|
 | OQ-01 | Real Go module path / GitHub repo name | PB-02 | None; ask (placeholder `github.com/OWNER/cloudadapt`, OR-01) | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
-| OQ-02 | Port numbers for proxy, workers, Prometheus, Grafana | PB-06 | Agent proposes in PB-06; owner confirms | open |
+| OQ-02 | Port numbers for proxy, workers, Prometheus, Grafana | PB-06 | Agent proposes in PB-06; owner confirms | answered: host 127.0.0.1 proxy 18080, workers 18081–18083 (container :8080), Prometheus 19090, Grafana 13000 (EV-28) |
 | OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | open |
 | OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |
 | OQ-05 | Remaining Azure credit and its expiry date | Before PB-33 | Assume $100 until checked | open |
