@@ -1,4 +1,4 @@
-.PHONY: fmt vet test trace check lab
+.PHONY: fmt vet test test-integration trace check lab
 
 fmt:
 	@files=$$(gofmt -l .) || exit 1; \
@@ -9,6 +9,9 @@ vet:
 
 test:
 	go test ./...
+
+test-integration:
+	go test -tags integration -count=1 -run TestStoppedWorkerExcluded -v .
 
 trace:
 	python3 scripts/check_trace.py
