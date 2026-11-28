@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-07 done)
+**Last updated:** 2026-11-28 (PB-08 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-09 (normal tier; ask OQ-15 first) or PB-08 (risky tier; ask OQ-16 first). Then PB-10 (risky), then PB-11 integration on the lab.
+**Next ready item:** PB-09 (normal tier; ask OQ-17 first, OQ-15 is answered). Then PB-10 (risky), then PB-11 integration on the lab.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -17,10 +17,11 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Worker health and metrics (EV-27): GET /healthz (always 200), /readyz (503 while the fault flag is set), /metrics (client_golang v1.25.0, per-mux registry: `worker_http_requests_total`, `worker_http_request_duration_seconds`, process and Go collectors). Routes on an `http.ServeMux` behind a wrapper: GET only; 404/405 have empty bodies. Fault flag: SIGUSR1 sets, SIGUSR2 clears, no HTTP surface (EV-26); `docker kill -s USR1 <container>` in the lab. It fails only /readyz; the Azure repair drill needs a /healthz failure (stop the process).
 - Worker image and lab (EV-29): `deploy/worker.Dockerfile` (multi-stage, cross-compiled static binary, `FROM scratch`, non-root, linux/amd64 + linux/arm64 via buildx), `.dockerignore`, `deploy/compose.yaml` (project `cloudadapt`, worker1–3 on 127.0.0.1:18081–18083 -> :8080; no healthcheck, no CPU limits yet). Ports fixed by EV-28: proxy 18080, Prometheus 19090, Grafana 13000. Containers are `cloudadapt-workerN-1`.
 - Proxy core types (EV-30), package `internal/router`: `LoadConfig` (JSON backends + routes), `Class` light/cpu/io, `Routes.Classify`, `Registry` (synchronized, backends start not eligible; `SetEligible`, `Eligible`), `Policy` interface `Pick(Class, []*Backend) (*Backend, error)`, and `Choose`, the only place a policy is called (returns `ErrUnmappedRoute` / `ErrNoEligible`). No policy implementation, no proxy binary, no `config/proxy.json` yet.
+- Health checker (EV-35), package `internal/health`: `NewChecker(backends, registry, transport)`, `Run(ctx)`, `Status(name) (state, since, ok)`; states unhealthy / recovering (eligible, 30 s) / healthy; probe 2 s, timeout 1 s, 2 failures or successes (constants). Default transport: no proxy, no keep-alives. Nothing calls it yet (PB-09 wires it in). PB-09 transports must set `Proxy = nil`; PB-22 reads state and since from one `Status` call.
 - No proxy code, no Prometheus/Grafana, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
-- Any policy implementation, health checker, the proxy binary (`cmd/proxy`), `config/proxy.json`, any results. `make lab` is a stub that exits 1.
+- Any policy implementation, the proxy binary (`cmd/proxy`), `config/proxy.json`, any results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -33,6 +34,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-06 done (AC-06, EV-28, EV-29). OQ-02 answered (high-range loopback ports).
 - 2026-11-28: PB-07 done (AC-07, EV-30). OQ-15 and OQ-16 added for PB-09 and PB-08. Codex's update banner can block a worker before the task is injected: retry with `--retry-of --task`.
 - 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24. EV-33: idle-connection limit added to PB-09 / AC-10 (OQ-17), Prequal cited in blueprint §04, two-step HALB deferred (OQ-18), Peak EWMA skipped until after PB-15.
+- 2026-11-28: PB-08 done (AC-08, EV-34, EV-35). Risky-tier run: review found a 101-reply hang and a proxy-env false positive that QA and adversarial tests missed.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
