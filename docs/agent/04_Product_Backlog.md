@@ -20,7 +20,7 @@ Record actual hours when an item is done.
 | PB-06 | EP-01 | Worker Dockerfile (static, multi-arch) and Compose with 3 workers; propose ports in config and confirm with owner (OQ-02) | 3 | done | AC-06 | PB-05 | 0.3 |
 | PB-07 | EP-02 | Proxy registry from JSON config (synchronized) and `Pick(requestClass, eligibleBackends)` interface; route-to-class mapping | 3 | done | AC-07 | PB-03 | 0.3 |
 | PB-08 | EP-02 | Health checker probing /readyz (2 s / 1 s / 2 failures) with state machine and fake clock | 4 | todo | AC-08 | PB-07 | |
-| PB-09 | EP-02 | Proxy request path: per-backend transport, Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | todo | AC-10 | PB-07 | |
+| PB-09 | EP-02 | Proxy request path: per-backend transport (idle connections per backend from config, OQ-17), Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | todo | AC-10 | PB-07 | |
 | PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | todo | AC-11 | PB-03, PB-09 | |
 | PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | todo | AC-09 | PB-06, PB-08, PB-10 | |
 | PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | todo | AC-12 | PB-11 | |

@@ -32,7 +32,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-05 done (AC-05, EV-26, EV-27). Owner picked signals for the fault flag and kept the empty 404/405 contract after review.
 - 2026-11-28: PB-06 done (AC-06, EV-28, EV-29). OQ-02 answered (high-range loopback ports).
 - 2026-11-28: PB-07 done (AC-07, EV-30). OQ-15 and OQ-16 added for PB-09 and PB-08. Codex's update banner can block a worker before the task is injected: retry with `--retry-of --task`.
-- 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24.
+- 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24. EV-33: idle-connection limit added to PB-09 / AC-10 (OQ-17), Prequal cited in blueprint §04, two-step HALB deferred (OQ-18), Peak EWMA skipped until after PB-15.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -55,3 +55,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-24 | None; ask (EV-25) | open |
 | OQ-15 | What does the proxy return for a request whose route is not in the route-to-class mapping (404, or a default class)? | PB-09 | None; ask. PB-07 `Classify` only reports not-mapped | open |
 | OQ-16 | Initial eligibility of a configured backend before its first readiness probe (eligible, or not until 2 successes)? | PB-08 | None; ask. PB-07 registry starts not eligible (fail closed) until the caller sets it | open |
+| OQ-17 | Idle connections per backend in the proxy transport (config value; Go's default is 2 per host) | PB-09 | None; ask (EV-33) | open |
+| OQ-18 | Keep the §04 weighted-sum HALB, or switch to a two-step rule (hot/cold on cost-weighted active work, then latency) with CPU as an RQ2 ablation? Decide before any evaluation run | PB-20 | Keep the §04 weighted sum (EV-33) | open |

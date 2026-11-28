@@ -166,6 +166,8 @@ Classify using a configured route-to-class mapping (no ML). Use initial relative
 
 RR cycles over eligible workers; smooth weighted RR uses fixed capacity weights; Least Requests picks the fewest in-flight requests (rotating ties); Least Response Time picks the lowest smoothed latency, active requests breaking ties; P2C samples two workers and picks the one with fewer in-flight requests, as Envoy’s least-request policy does (Envoy’s default is round robin) [7, 21]. All policies share health eligibility, connection settings and the same pilot tuning budget (e.g. LRT’s EWMA factor is swept on the pilots used for HALB).
 
+Prior work: Prequal selects servers on requests-in-flight and latency, not CPU, and in its testbed outperformed every linear combination of those two signals [23]. That setting (a large multi-tenant fleet with active probing) differs from this one, so it does not predict the H1 result, but a null H1 is plausible.
+
 ### Stability and fairness
 
 Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data is older than 6 s, fall back to Least Requests for that decision and count it. Overloaded workers report slowly, so fallbacks cluster when HALB matters most: report the fallback rate and flag runs above 5% of decisions. Rotate ties; ramp new or recovered workers over ~30 s. No retries of non-idempotent requests; disable automatic retries. No eligible worker → HTTP 503. RQ2 ablations: full HALB vs fixed weights, vs no request classes, vs minimum over all workers instead of P2C. [5, 7]
@@ -356,6 +358,7 @@ Gate 1: no Azure spend before the v0.1 local release (P0 is done). Gate 2: no Ph
 - [20] [Load Balancer pricing](https://azure.microsoft.com/pricing/details/load-balancer/)
 - [21] [Mitzenmacher, “The Power of Two Choices in Randomized Load Balancing” (IEEE TPDS, 2001)](https://doi.org/10.1109/71.963420)
 - [22] [Azure Retail Prices API (used for the 27 November 2026 prices)](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices)
+- [23] [Wydrowski et al., “Load is not what you should balance: Introducing Prequal” (NSDI 2024)](https://www.usenix.org/system/files/nsdi24-wydrowski.pdf)
 
 ### Additional research tasks
 
