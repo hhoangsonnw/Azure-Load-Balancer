@@ -22,7 +22,7 @@ Record actual hours when an item is done.
 | PB-08 | EP-02 | Health checker probing /readyz (2 s / 1 s / 2 failures) with state machine and fake clock | 4 | done | AC-08 | PB-07 | 1.0 |
 | PB-09 | EP-02 | Proxy request path: per-backend transport (idle connections per backend from config, OQ-17), Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | done | AC-10 | PB-07 | 0.8 |
 | PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | done | AC-11 | PB-03, PB-09 | 0.6 |
-| PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | doing | AC-09 | PB-06, PB-08, PB-10 | |
+| PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | done | AC-09 | PB-06, PB-08, PB-10 | 0.6 |
 | PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | todo | AC-12 | PB-11 | |
 | PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | todo | AC-13 | PB-11 | |
 | PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | todo | AC-14 | PB-11 | |

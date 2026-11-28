@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-10 done)
-**Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-11 (normal tier): integration test on the Compose lab, stopped worker excluded within 5 s (AC-09).
+**Last updated:** 2026-11-28 (PB-11 done)
+**Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
+**Next ready item:** PB-12 (normal tier): re-estimate, actual vs estimate for PB-01..11 and revised Phase 1 estimates (AC-12). PB-13, PB-14 and PB-18 are also unblocked.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -18,12 +18,13 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Worker image and lab (EV-29): `deploy/worker.Dockerfile` (multi-stage, cross-compiled static binary, `FROM scratch`, non-root, linux/amd64 + linux/arm64 via buildx), `.dockerignore`, `deploy/compose.yaml` (project `cloudadapt`, worker1–3 on 127.0.0.1:18081–18083 -> :8080; no healthcheck, no CPU limits yet). Ports fixed by EV-28: proxy 18080, Prometheus 19090, Grafana 13000. Containers are `cloudadapt-workerN-1`.
 - Proxy core types (EV-30), package `internal/router`: `LoadConfig` (JSON backends + routes), `Class` light/cpu/io, `Routes.Classify`, `Registry` (synchronized, backends start not eligible; `SetEligible`, `Eligible`), `Policy` interface `Pick(Class, []*Backend) (*Backend, error)`, and `Choose`, the only place a policy is called (returns `ErrUnmappedRoute` / `ErrNoEligible`). (State as of PB-07; the proxy itself is below.)
 - Health checker (EV-35), package `internal/health`: `NewChecker(backends, registry, transport)`, `Run(ctx)`, `Status(name) (state, since, ok)`; states unhealthy / recovering (eligible, 30 s) / healthy; probe 2 s, timeout 1 s, 2 failures or successes (constants). Default transport: no proxy, no keep-alives. `cmd/proxy` runs it. PB-09 transports must set `Proxy = nil`; PB-22 reads state and since from one `Status` call.
-- Proxy (EV-37): `go run ./cmd/proxy -config config/proxy.json` (on the host, 127.0.0.1:18080; lab workers via Compose); backends eligible about 2 s after start. `RoundRobin`, `NewProxy` (one transport per backend, no retries, 404/503/502/413), `NewServer`. PB-10 added active-work accounting at that single call (below). Open notes: client-caused errors are logged as backend 502 (PB-18/PB-20); keep `idle_conn_timeout_ms` below worker idle timeouts; PB-11 must decide how the proxy runs in the lab (no Compose service yet).
+- Proxy (EV-37): `go run ./cmd/proxy -config config/proxy.json` (on the host, 127.0.0.1:18080; lab workers via Compose); backends eligible about 2 s after start. `RoundRobin`, `NewProxy` (one transport per backend, no retries, 404/503/502/413), `NewServer`. PB-10 added active-work accounting at that single call (below). Open notes: client-caused errors are logged as backend 502 (PB-18/PB-20); keep `idle_conn_timeout_ms` below worker idle timeouts;
 - Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
+- Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - No Prometheus/Grafana, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
-- Policies other than Round Robin, metrics on the proxy, a proxy container or Compose service, any results. `make lab` is a stub that exits 1.
+- Policies other than Round Robin, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -39,6 +40,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-08 done (AC-08, EV-34, EV-35). Risky-tier run: review found a 101-reply hang and a proxy-env false positive that QA and adversarial tests missed.
 - 2026-11-28: PB-09 done (AC-10, EV-36, EV-37).
 - 2026-11-28: PB-10 done (AC-11, EV-38, EV-39). Risky-tier run passed first time; OQ-22 and OQ-23 raised.
+- 2026-11-28: PB-11 done (AC-09, EV-40, EV-41). P1.1 exit met; review asked for one README fix, then PASS.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
