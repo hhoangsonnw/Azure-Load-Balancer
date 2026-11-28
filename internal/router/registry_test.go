@@ -1,0 +1,170 @@
+package router
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestRegistryConcurrent(t *testing.T) {
+	cfg, err := LoadConfig(strings.NewReader(routerConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry(cfg.Backends)
+	if got := reg.Eligible(); len(got) != 0 {
+		t.Fatalf("initial eligible = %v, want empty", got)
+	}
+	if err := reg.SetEligible("unknown", true); err == nil {
+		t.Fatal("SetEligible accepted an unknown backend")
+	}
+
+	checkSnapshot := func(snapshot []*Backend) {
+		previous := -1
+		for _, backend := range snapshot {
+			index := slices.Index(cfg.Backends, backend)
+			if index <= previous {
+				t.Errorf("unknown, repeated or out-of-order backend in %v", snapshot)
+				return
+			}
+			previous = index
+		}
+	}
+
+	const iterations = 100
+	var workers sync.WaitGroup
+	start := make(chan struct{})
+	for range cfg.Backends {
+		workers.Go(func() {
+			<-start
+			for i := range iterations {
+				for _, backend := range cfg.Backends {
+					if err := reg.SetEligible(backend.Name, i%2 == 0); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}
+		})
+		workers.Go(func() {
+			<-start
+			policy := new(recordingPolicy)
+			for range iterations {
+				checkSnapshot(reg.Eligible())
+				b, class, err := Choose(reg, cfg.Routes, policy, "/cpu")
+				if err == ErrNoEligible {
+					continue
+				}
+				checkSnapshot(policy.eligible)
+				if err != nil || class != ClassCPU || !slices.Contains(policy.eligible, b) {
+					t.Errorf("Choose = %v, %q, %v with eligible %v", b, class, err, policy.eligible)
+				}
+			}
+		})
+	}
+	close(start)
+	workers.Wait()
+
+	for _, backend := range cfg.Backends {
+		if err := reg.SetEligible(backend.Name, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := reg.Eligible()
+	if !slices.Equal(snapshot, cfg.Backends) {
+		t.Fatalf("eligible = %v, want %v", snapshot, cfg.Backends)
+	}
+	snapshot[0] = nil
+	if got := reg.Eligible(); !slices.Equal(got, cfg.Backends) {
+		t.Errorf("eligible changed after caller modified its slice: %v", got)
+	}
+}
+
+type recordingPolicy struct {
+	calls    int
+	class    Class
+	eligible []*Backend
+	result   *Backend
+	err      error
+	replace  bool
+}
+
+var _ Policy = (*recordingPolicy)(nil)
+
+func (p *recordingPolicy) Pick(class Class, eligible []*Backend) (*Backend, error) {
+	p.calls++
+	p.class = class
+	p.eligible = eligible
+	if p.replace {
+		eligible[0] = p.result
+	}
+	if p.result != nil || p.err != nil {
+		return p.result, p.err
+	}
+	return eligible[0], nil
+}
+
+func TestPolicyInterface(t *testing.T) {
+	cfg, err := LoadConfig(strings.NewReader(routerConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry(cfg.Backends)
+	want := []*Backend{cfg.Backends[0], cfg.Backends[2]}
+	policy := &recordingPolicy{result: want[1]}
+
+	for _, path := range []string{"/unmapped", "/light/child", "/light?q=1"} {
+		if b, _, err := Choose(reg, cfg.Routes, policy, path); b != nil || err != ErrUnmappedRoute {
+			t.Errorf("Choose(%q) = %v, %v, want ErrUnmappedRoute", path, b, err)
+		}
+	}
+	if b, class, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || class != ClassLight || err != ErrNoEligible {
+		t.Errorf("Choose with empty registry = %v, %q, %v, want light and ErrNoEligible", b, class, err)
+	}
+	if policy.calls != 0 {
+		t.Errorf("Pick called %d times on unmapped or ineligible requests", policy.calls)
+	}
+
+	for _, backend := range want {
+		if err := reg.SetEligible(backend.Name, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, tt := range []struct {
+		path  string
+		class Class
+	}{
+		{"/light", ClassLight},
+		{"/cpu", ClassCPU},
+		{"/io", ClassIO},
+	} {
+		b, class, err := Choose(reg, cfg.Routes, policy, tt.path)
+		if err != nil || b != want[1] || class != tt.class {
+			t.Errorf("Choose(%q) = %p, %q, %v, want %p, %q, nil", tt.path, b, class, err, want[1], tt.class)
+		}
+		if policy.calls != i+1 || policy.class != tt.class || !slices.Equal(policy.eligible, want) {
+			t.Errorf("Pick calls = %d, class = %q, eligible = %v for %s", policy.calls, policy.class, policy.eligible, tt.path)
+		}
+	}
+
+	foreign := *want[0]
+	for _, backend := range []*Backend{cfg.Backends[1], &foreign} {
+		policy.result = backend
+		if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err == nil {
+			t.Errorf("Choose returned %v, %v for a backend outside its eligible slice", b, err)
+		}
+	}
+	policy.replace = true
+	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err == nil {
+		t.Errorf("Choose returned %v, %v after Pick inserted a foreign backend", b, err)
+	}
+	policy.replace = false
+	pickErr := errors.New("pick failed")
+	policy.result, policy.err = nil, pickErr
+	before := policy.calls
+	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err != pickErr || policy.calls != before+1 {
+		t.Errorf("Choose after Pick error = %v, %v with %d Pick calls, want original error and one call", b, err, policy.calls-before)
+	}
+}
