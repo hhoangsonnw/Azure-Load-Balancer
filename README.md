@@ -29,6 +29,7 @@ capacity? A null or negative result will be reported too.
 | Repo skeleton, `make check` | done |
 | Verified that `ReverseProxy.ServeHTTP` returns after the body is copied | done |
 | Worker workload API: `/light`, `/cpu`, `/io`, request IDs, JSON config | done |
+| Worker `/healthz`, `/readyz`, `/metrics`, signal-only fault flag | done |
 | Docker image and three-worker Compose lab | planned |
 | Proxy core: registry, health checks, Round Robin, active-work accounting | planned |
 | Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
