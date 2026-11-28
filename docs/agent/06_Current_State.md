@@ -63,3 +63,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-18 | Keep the §04 weighted-sum HALB, or switch to a two-step rule (hot/cold on cost-weighted active work, then latency) with CPU as an RQ2 ablation? Decide before any evaluation run | PB-20 | Keep the §04 weighted sum (EV-33) | open |
 | OQ-19 | Proxy server and transport timeout values | PB-09 | None; ask | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
 | OQ-20 | Largest request body the proxy accepts | PB-09 | None; ask | answered: 1 MiB, then 413 (EV-36) |
+| OQ-21 | What does PB-10 store per backend: in-flight request count (AC-11, AC-14, AC-15), or also §04 cost units (1/4/2 per class, used by HALB)? | PB-10 | None; ask | answered: in-flight request count only; PB-20 adds cost units (EV-38) |
