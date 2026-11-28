@@ -84,6 +84,7 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			writeEmpty(w, http.StatusBadGateway)
 			return
 		}
+		defer registry.Reserve(backend.Name)()
 		proxies[backend].ServeHTTP(w, r)
 	})
 }
