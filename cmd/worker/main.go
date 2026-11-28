@@ -45,6 +45,9 @@ func parseConfig(args []string) (Config, error) {
 }
 
 func main() {
+	var fault atomic.Bool
+	stop := watchFaultSignals(&fault)
+	defer stop()
 	log.SetFlags(0)
 	cfg, err := parseConfig(os.Args[1:])
 	if err == flag.ErrHelp {
@@ -53,9 +56,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var fault atomic.Bool
-	stop := watchFaultSignals(&fault)
-	defer stop()
 	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &fault)}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)

@@ -153,6 +153,22 @@ func newMux(cfg Config, fault *atomic.Bool) http.Handler {
 			id = hex.EncodeToString(random[:])
 		}
 		w.Header().Set("X-Request-ID", id)
+
+		// Look up the GET route for every method and exclude path-cleaning redirects.
+		lookup := *r
+		lookup.Method = http.MethodGet
+		_, pattern := mux.Handler(&lookup)
+		if pattern != "GET "+r.URL.Path {
+			w.Header().Set("Content-Length", "0")
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Content-Length", "0")
+			w.Header().Set("Allow", http.MethodGet)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
