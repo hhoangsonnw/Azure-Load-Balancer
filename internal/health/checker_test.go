@@ -3,11 +3,15 @@ package health
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -261,6 +265,121 @@ func TestProbeFailuresAndBodyCleanup(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestProbeRejectsSwitchingProtocols(t *testing.T) {
+	guard, stop := context.WithTimeout(t.Context(), probeInterval+probeTimeout)
+	defer stop()
+	upgraded := make(chan net.Conn)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n"); err != nil {
+			conn.Close()
+			t.Error(err)
+			return
+		}
+		if err := rw.Flush(); err != nil {
+			conn.Close()
+			t.Error(err)
+			return
+		}
+		select {
+		case upgraded <- conn:
+		case <-guard.Done():
+			conn.Close()
+		}
+	}))
+	defer server.Close()
+
+	backend := testBackend(server.Listener.Addr().String())
+	backends := []*router.Backend{backend}
+	checker := NewChecker(backends, router.NewRegistry(backends), nil)
+	// One failed probe should demote this recovering backend.
+	status := checker.backends[backend.Name]
+	checker.record(t.Context(), status, true, time.Now())
+	checker.record(t.Context(), status, true, time.Now())
+	checker.record(t.Context(), status, false, time.Now())
+	cancel, done := startChecker(t, checker)
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	select {
+	case conn := <-upgraded:
+		defer conn.Close() // Also unblocks a probe stuck draining the upgraded connection.
+		deadline, _ := guard.Deadline()
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Fatalf("upgraded connection read = %v, want EOF from probe closing it", err)
+		}
+	case <-guard.Done():
+		t.Fatal("probe did not receive the upgrade within the guard timeout")
+	}
+	waitForProbeState(t, guard, checker, backend.Name, Unhealthy)
+}
+
+func TestDefaultProbeTransport(t *testing.T) {
+	var proxyCalls, connections atomic.Int32
+	transport := http.DefaultTransport.(*http.Transport)
+	previous := transport.Proxy
+	transport.Proxy = func(*http.Request) (*url.URL, error) {
+		proxyCalls.Add(1)
+		return nil, nil
+	}
+	t.Cleanup(func() { transport.Proxy = previous })
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	backend := testBackend(server.Listener.Addr().String())
+	backends := []*router.Backend{backend}
+	checker := NewChecker(backends, router.NewRegistry(backends), nil)
+	cancel, done := startChecker(t, checker)
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	guard, stop := context.WithTimeout(t.Context(), probeInterval+probeTimeout)
+	defer stop()
+	waitForProbeState(t, guard, checker, backend.Name, Recovering)
+	if got := proxyCalls.Load(); got != 0 {
+		t.Errorf("default probe transport called Proxy %d times, want 0", got)
+	}
+	if got := connections.Load(); got != 2 {
+		t.Errorf("two probes opened %d connections, want 2", got)
+	}
+}
+
+func waitForProbeState(t *testing.T, guard context.Context, checker *Checker, name string, want State) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		state, _, _ := checker.Status(name)
+		if state == want {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-guard.Done():
+			t.Fatalf("backend %q state = %q, want %q within the guard timeout", name, state, want)
+		}
 	}
 }
 

@@ -44,9 +44,10 @@ type Checker struct {
 	backends  map[string]*backendStatus
 }
 
-// NewChecker starts all backends unhealthy. The registry must contain those
-// backends and start them ineligible. A supplied transport must honor the
-// request context through completion, including reads from the response body.
+// NewChecker starts all backends unhealthy. Backend names must be unique,
+// as enforced by router.LoadConfig. The registry must contain those backends
+// and start them ineligible. A supplied transport must honor the request
+// context through completion, including reads from the response body.
 func NewChecker(backends []*router.Backend, registry *router.Registry, transport http.RoundTripper) *Checker {
 	now := time.Now()
 	checker := &Checker{
@@ -72,11 +73,15 @@ func (c *Checker) Status(name string) (state State, since time.Time, ok bool) {
 }
 
 // Run probes each backend until ctx is cancelled, then waits for all probe
-// workers to exit. Call Run at most once at a time per Checker.
+// workers to exit. A probe completed before cancellation may still update
+// state before Run returns. No state changes from this run occur after it
+// returns. Call Run at most once at a time per Checker.
 func (c *Checker) Run(ctx context.Context) {
 	transport := c.transport
 	if transport == nil {
 		cloned := http.DefaultTransport.(*http.Transport).Clone()
+		cloned.Proxy = nil
+		cloned.DisableKeepAlives = true
 		defer cloned.CloseIdleConnections()
 		transport = cloned
 	}
@@ -116,7 +121,10 @@ func probe(ctx context.Context, transport http.RoundTripper, target string) (boo
 	resp, err := transport.RoundTrip(req)
 	var readErr error
 	if resp != nil && resp.Body != nil {
-		_, readErr = io.Copy(io.Discard, resp.Body)
+		// A protocol switch exposes a connection whose reads can outlive the probe context.
+		if resp.StatusCode != http.StatusSwitchingProtocols {
+			_, readErr = io.Copy(io.Discard, resp.Body)
+		}
 		resp.Body.Close()
 	}
 	completed := time.Now()
