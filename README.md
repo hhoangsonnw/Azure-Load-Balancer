@@ -32,7 +32,7 @@ capacity? A null or negative result will be reported too.
 | Worker `/healthz`, `/readyz`, `/metrics`, signal-only fault flag | done |
 | Docker image and three-worker Compose lab | done |
 | Proxy core: registry, health checks, Round Robin, active-work accounting | done |
-| Lab failover check: a stopped worker is excluded within 5 s (`make test-integration`, needs Docker) | done |
+| Lab failover check: after a worker is stopped, client requests stop failing within 5 s (`make test-integration`, needs Docker); which worker each request went to is recorded later, with monitoring | done |
 | Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
 | Azure VM Scale Set validation | planned (v0.2) |
 
