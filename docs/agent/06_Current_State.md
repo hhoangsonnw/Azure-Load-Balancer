@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-09 done)
+**Last updated:** 2026-11-28 (PB-10 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-10 (risky tier): active-work reserve/release around the proxy's single `ReverseProxy.ServeHTTP` call. Then PB-11 integration on the lab.
+**Next ready item:** PB-11 (normal tier): integration test on the Compose lab, stopped worker excluded within 5 s (AC-09).
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -18,11 +18,12 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Worker image and lab (EV-29): `deploy/worker.Dockerfile` (multi-stage, cross-compiled static binary, `FROM scratch`, non-root, linux/amd64 + linux/arm64 via buildx), `.dockerignore`, `deploy/compose.yaml` (project `cloudadapt`, worker1–3 on 127.0.0.1:18081–18083 -> :8080; no healthcheck, no CPU limits yet). Ports fixed by EV-28: proxy 18080, Prometheus 19090, Grafana 13000. Containers are `cloudadapt-workerN-1`.
 - Proxy core types (EV-30), package `internal/router`: `LoadConfig` (JSON backends + routes), `Class` light/cpu/io, `Routes.Classify`, `Registry` (synchronized, backends start not eligible; `SetEligible`, `Eligible`), `Policy` interface `Pick(Class, []*Backend) (*Backend, error)`, and `Choose`, the only place a policy is called (returns `ErrUnmappedRoute` / `ErrNoEligible`). (State as of PB-07; the proxy itself is below.)
 - Health checker (EV-35), package `internal/health`: `NewChecker(backends, registry, transport)`, `Run(ctx)`, `Status(name) (state, since, ok)`; states unhealthy / recovering (eligible, 30 s) / healthy; probe 2 s, timeout 1 s, 2 failures or successes (constants). Default transport: no proxy, no keep-alives. `cmd/proxy` runs it. PB-09 transports must set `Proxy = nil`; PB-22 reads state and since from one `Status` call.
-- Proxy (EV-37): `go run ./cmd/proxy -config config/proxy.json` (on the host, 127.0.0.1:18080; lab workers via Compose); backends eligible about 2 s after start. `RoundRobin`, `NewProxy` (one transport per backend, no retries, 404/503/502/413), `NewServer`. PB-10 wraps the single `proxies[backend].ServeHTTP` call and covers cancel and mid-body failure. Open notes: client-caused errors are logged as backend 502 (PB-18/PB-20); keep `idle_conn_timeout_ms` below worker idle timeouts; PB-11 must decide how the proxy runs in the lab (no Compose service yet).
+- Proxy (EV-37): `go run ./cmd/proxy -config config/proxy.json` (on the host, 127.0.0.1:18080; lab workers via Compose); backends eligible about 2 s after start. `RoundRobin`, `NewProxy` (one transport per backend, no retries, 404/503/502/413), `NewServer`. PB-10 added active-work accounting at that single call (below). Open notes: client-caused errors are logged as backend 502 (PB-18/PB-20); keep `idle_conn_timeout_ms` below worker idle timeouts; PB-11 must decide how the proxy runs in the lab (no Compose service yet).
+- Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
 - No Prometheus/Grafana, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
-- Policies other than Round Robin, active-work accounting, metrics on the proxy, a proxy container or Compose service, any results. `make lab` is a stub that exits 1.
+- Policies other than Round Robin, metrics on the proxy, a proxy container or Compose service, any results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -37,6 +38,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24. EV-33: idle-connection limit added to PB-09 / AC-10 (OQ-17), Prequal cited in blueprint §04, two-step HALB deferred (OQ-18), Peak EWMA skipped until after PB-15.
 - 2026-11-28: PB-08 done (AC-08, EV-34, EV-35). Risky-tier run: review found a 101-reply hang and a proxy-env false positive that QA and adversarial tests missed.
 - 2026-11-28: PB-09 done (AC-10, EV-36, EV-37).
+- 2026-11-28: PB-10 done (AC-11, EV-38, EV-39). Risky-tier run passed first time; OQ-22 and OQ-23 raised.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -64,3 +66,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-19 | Proxy server and transport timeout values | PB-09 | None; ask | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
 | OQ-20 | Largest request body the proxy accepts | PB-09 | None; ask | answered: 1 MiB, then 413 (EV-36) |
 | OQ-21 | What does PB-10 store per backend: in-flight request count (AC-11, AC-14, AC-15), or also §04 cost units (1/4/2 per class, used by HALB)? | PB-10 | None; ask | answered: in-flight request count only; PB-20 adds cost units (EV-38) |
+| OQ-22 | An early upstream reply (e.g. 413) stays buffered while a known-length upload is incomplete, until the upload ends or the server read timeout (10 s) passes (Go `ReverseProxy` body close; PB-09 path, no AC covers it). Fix, or accept? | PB-24 | None; ask (EV-39) | open |
+| OQ-23 | An upstream that stalls mid-body keeps its active count raised for as long as the client stays connected; the server write timeout does not end it. Add an end-to-end request deadline (and what value)? | PB-14 | None; ask (EV-39) | open |
