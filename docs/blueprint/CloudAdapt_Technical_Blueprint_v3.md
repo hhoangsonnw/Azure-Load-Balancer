@@ -2,8 +2,6 @@
 
 A Pluggable L7 Load-Balancing Testbed, Evaluated on Microsoft Azure.
 
-> Nền tảng thử nghiệm cân bằng tải tầng 7 dạng mô-đun, đánh giá trên nền tảng Microsoft Azure.
-
 ## 01  /  Project charter
 
 > SELF-DIRECTED, PHASED PROJECT  •  Phase 1 local ≈ 90 h  •  Phase 2 Azure ≈ 60 h  •  Phase 3 continues in later project courses
@@ -180,7 +178,7 @@ Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data 
 
 | Phase | Expected behaviour / validation |
 |---|---|
-| 1. Failure | Inject a bounded fault that makes /healthz fail: stop the worker process with systemd auto-restart disabled for the drill, or flip a private fault flag. A fault that fails only /readyz tests proxy isolation but will not trigger Azure repair. Log the UTC timestamp. |
+| 1. Failure | Inject a bounded fault that makes /healthz fail: stop the worker process with systemd auto-restart disabled for the drill. The worker's private fault flag fails only /readyz: it tests proxy isolation but will not trigger Azure repair. Log the UTC timestamp. |
 | 2. Detection | Proxy probes /readyz every 2 s, 1 s timeout, 2 consecutive failures. Target ≤5 s under normal probe scheduling. |
 | 3. Isolation | Exclude backend from new routing immediately; in-flight requests can still fail. Record last new assignment and first healthy response. |
 | 4. Repair | The Application Health Extension is the scale set’s single health source (the Standard LB keeps its own routing probe) and checks /healthz. Automatic repair applies the configured action: Replace (default), Reimage or Restart. It waits for the grace period (default 10 min, allowed 10–90 min), which also applies to new and replacement instances; below 20 instances it repairs one instance at a time. Repeated failed repairs suspend the policy, so check serviceState after every drill. [8–9] |

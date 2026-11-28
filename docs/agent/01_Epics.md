@@ -5,7 +5,7 @@ all its PB items are `done` and its exit criterion holds. Source: blueprint §03
 
 | ID | Epic | Phase step | Scope (in) | Exit criterion | Blueprint |
 |---|---|---|---|---|---|
-| EP-01 | Foundations and worker | P1.1 | Toolchain, repo skeleton, Go/ReverseProxy learning, worker workload API, /healthz /readyz /metrics, Docker + Compose with 3 workers | `docker compose up` runs 3 healthy workers; repo checks pass | §03, ADR-01, ADR-08 |
+| EP-01 | Foundations and worker | P1.1 | Toolchain, repo skeleton, Go/ReverseProxy learning, worker workload API, /healthz /readyz /metrics, Docker + Compose with 3 workers | `docker compose -f deploy/compose.yaml up -d --build` runs 3 healthy workers; repo checks pass | §03, ADR-01, ADR-08 |
 | EP-02 | Proxy core | P1.1 | Registry, policy interface, health checker, request path, Round Robin, active-work accounting, 503, integration test | Requests flow through the proxy and a stopped worker is excluded within 5 s | §03, §05 |
 | EP-03 | Baseline policies and k6 | P1.2 | k6 learning, smooth WRR, Least Requests, Least Response Time, P2C, CPU pinning, run record and config_hash | Repeatable pilot run with all five baselines and valid run records | §04, §06, §07 |
 | EP-04 | HALB and observability | P1.3 | Prometheus/Grafana, CPU sampling and metric age, HALB scoring, idle decay, fallback, degraded mode, slow start, fixed-seed benchmark | Six-policy fixed-seed benchmark runs; fallback rate visible in Grafana | §04, ADR-07 |

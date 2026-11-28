@@ -22,7 +22,8 @@ PB ID · its AC and NFR IDs · the must-be-proven list · the diff range (`main.
 4. Re-run the checks: `gofmt -l .`, `go vet ./...`, `go test -race ./...` (or `make check`).
 5. Risky tier: read every touched file in full; check the cancel and error paths, the clock
    handling and the shared state. Normal tier: diff plus the QA report.
-6. Project rules: only approved modules (`go list -m all`), no YAML config, no retries (NFR-11),
+6. Project rules: only approved direct modules and what they require (OR-02:
+   `go list -m -f '{{if not .Indirect}}{{.Path}}{{end}}' all`), no YAML config, no retries (NFR-11),
    no secrets, nothing from the non-goals list.
 
 ## Output (return only this)

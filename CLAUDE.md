@@ -33,23 +33,24 @@ an EV entry describing the conflict, and ask the owner.
   or test result recorded in `07_Evidence_Log.md`. Experiment results are never edited after the fact.
 - **IDs are stable.** Never renumber or delete an ID; mark retired items `retired` with a reason.
 - **No secrets.** Never read, print or commit credentials, `.env`, `*.tfvars` values or Terraform state.
-- `.claude/settings.json` asks before risky commands (push, merge, Azure changes, `go get`,
-  reading secrets); it is a backstop, not permission to try.
+- `.claude/settings.json` asks before Azure changes, `go get` and reading secrets; it is a backstop,
+  not permission to try. Push and merge have no prompt and still need the owner's instruction (OR-03).
 
 ## Session protocol
 **Start:** read Current State → pick the item it names as next ready (or the one the owner names;
 its `depends on` items must be `done`) → set it to `doing` → state a short plan citing IDs.
 
 **Work:** branch `pb-NN-short-name`; small commits, Conventional Commits with the PB ID, e.g.
-`feat(router): add round robin [PB-09]`. Tests come with the code, never later.
+`feat(router): add round robin [PB-09]`, with the AC and NFR IDs in the body
+(`AC-10, NFR-11`). Tests come with the code, never later.
 
-**Done (all required):**
+**Done (all required; documents-only items need only the trace check and a review for items 1, OR-06):**
 1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
 2. Every AC of the item is verified by the method it names.
 3. Append an EV entry: date, PB, ACs verified, command(s) run, short result.
 4. Backlog: status `done`, actual hours. Current State: what now exists, next ready item, new OQs.
 5. Run `python3 scripts/check_trace.py`; it must print `OK`.
-6. Ask the owner to review and merge. Never merge or push to `main` yourself.
+6. Ask the owner to review and merge. Never merge or push without the owner's instruction.
 
 **Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
 
@@ -71,7 +72,9 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-11-28 | No licence/standard texts to Antigravity | routing.md | Gemini filter blocked MIT text in PB-02 (EV-21) |
 | 2026-11-28 | graft 0.21.1 → trail 0.30.5 (just-me) | orchestrator, task-spec, tools, pb-reviewer, AGENTS.md, settings | Owner request after audit (EV-23) |
 | 2026-11-28 | Normal-tier review on Sonnet; filter Orca JSON | orchestrator SKILL.md, routing.md | /doctor: orchestrator was 10% of usage; owner approved |
+| 2026-11-28 | Learning items need no reviewer; FIX/BLOCK routes; Assist commits; worker restrictions in the spec header; push prompt text | orchestrator, routing, task-spec, tools, pb-reviewer, AGENTS.md | P1.1 audit, owner approved (EV-43, EV-44) |
 
 ## Commands (once they exist)
 `make check` (fmt, vet, test, trace check) · `make lab` (local Compose lab) · `go test ./...` ·
-`python3 scripts/check_trace.py`. Azure: read-only `az … list/show` and `terraform plan` only.
+`python3 scripts/check_trace.py`. Azure: read-only `az … list/show`, `terraform validate` and
+`terraform plan` only.

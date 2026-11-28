@@ -21,7 +21,7 @@ Do not change a value here without the owner's approval and an EV entry.
 |---|---|---|---|---|
 | NFR-09 | Fast failure detection | Proxy probes /readyz every 2 s, 1 s timeout, unhealthy after 2 consecutive failures; detection ≤ 5 s | AC-08, AC-09 | §05 |
 | NFR-10 | Failover keeps service | Offered load below surviving capacity: ≥ 99% successful requests over the measurement window; transient loss reported separately | AC-30 | §05 |
-| NFR-11 | Safe request handling | No automatic retries; no eligible worker → HTTP 503; explicit timeouts and request-size limits | AC-10 | §03, §04 |
+| NFR-11 | Safe request handling | No automatic retries; no eligible worker → HTTP 503 for a request that reaches backend selection (404, 400 and 413 are decided first); explicit timeouts and request-size limits | AC-10 | §03, §04 |
 | NFR-12 | Liveness means process alive | /healthz fails only when the process cannot serve; never because CPU is high. /readyz alone controls routing eligibility | AC-05 | §03 |
 | NFR-13 | Gentle rejoin | Recovered or new worker needs 2 successful readiness checks, then ramps traffic over ~30 s (pilot setting) | AC-25 | §04, §05 |
 | NFR-14 | Correct active-work accounting | Reserved just before ReverseProxy.ServeHTTP, released in a deferred call after it returns, on success, error and cancel paths | AC-11 | §03 |
@@ -45,7 +45,7 @@ Do not change a value here without the owner's approval and an EV entry.
 ## Build and code quality
 | ID | Requirement | Target | Checked by | Source |
 |---|---|---|---|---|
-| NFR-23 | Done rule | Tests added or updated; `gofmt -l .` empty; `go vet ./...` and `go test ./...` pass | AC-02 (`make check`) | OR-06 |
-| NFR-24 | Dependencies | Standard library + `prometheus/client_golang`; others need owner approval | AC-02 (`go list -m all`) | OR-02 |
+| NFR-23 | Done rule | Items that change code: tests added or updated; `gofmt -l .` empty; `go vet ./...` and `go test ./...` pass. Documents-only items: trace check and review | AC-02 (`make check`) | OR-06 |
+| NFR-24 | Dependencies | Standard library + `prometheus/client_golang` and the modules it requires; others need owner approval | AC-02 (direct module list) | OR-02 |
 | NFR-25 | Builds | Static binaries: linux/arm64 (local), linux/amd64 (Azure); multi-arch images via buildx | AC-06, AC-35 | ADR-08 |
 | NFR-26 | Identical binaries | Same proxy and worker binary in every config; X-Azure-FDID check compiled in, enforcing only in config D | AC-35 | §03, §06 |

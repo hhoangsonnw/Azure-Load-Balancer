@@ -2,16 +2,16 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-12 done)
+**Last updated:** 2026-11-28 (P1.1 audit fixes)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-13 (learning tier, owner-led): k6 constant-arrival-rate script against the lab (AC-13). PB-14 and PB-18 are also unblocked.
+**Next ready item:** PB-13 (learning tier, owner-led): k6 constant-arrival-rate script against the lab (AC-13). PB-18 is also unblocked; PB-14 has its dependencies done but waits for OQ-23.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
 - Multi-agent harness (EV-16): `cloudadapt-orchestrator` skill, `pb-reviewer` agent, `AGENTS.md`,
   5 project skills (`skills-lock.json`), trail code graph (`trail build`; `.trail/` kept out of git via `.git/info/exclude`, just-me mode, EV-23).
 - Toolchain recorded (EV-18): Go 1.27.4, Docker 29.1.3 (8 CPUs / 8 GiB), Compose v2.40.3, git 2.54.0, k6 2.4.0.
-- Repo skeleton (EV-21): `go.mod` (module `github.com/hhoangsonnw/Azure-Load-Balancer`, go 1.27.4), `Makefile` (`check`, `fmt`, `vet`, `test`, `trace`, `lab` stub), `.gitignore`, MIT `LICENSE`, README stub, blueprint §03 dirs with `.gitkeep`, `repo_test.go` (TestGitignoreSecrets).
+- Repo skeleton (EV-21): `go.mod` (module `github.com/hhoangsonnw/Azure-Load-Balancer`, go 1.27.4), `Makefile` (`check`, `fmt`, `vet`, `test`, `test-integration`, `trace`, `lab` stub), `.gitignore`, MIT `LICENSE`, README, blueprint §03 dirs with `.gitkeep`, `repo_test.go` (TestGitignoreSecrets).
 - `internal/router/reverseproxy_test.go`: TestServeHTTPReturnsAfterBody (AC-03, EV-22): ServeHTTP returns after the body copy; release active work in a `defer` (PB-10).
 - Worker workload API (EV-25): `cmd/worker` serves GET /light, /cpu, /io (sizes and work from `config/worker.json`, EV-24), X-Request-ID echo/generate, `-config` and `-listen` flags (listen required).
 - Worker health and metrics (EV-27): GET /healthz (always 200), /readyz (503 while the fault flag is set), /metrics (client_golang v1.25.0, per-mux registry: `worker_http_requests_total`, `worker_http_request_duration_seconds`, process and Go collectors). Routes on an `http.ServeMux` behind a wrapper: GET only; 404/405 have empty bodies. Fault flag: SIGUSR1 sets, SIGUSR2 clears, no HTTP surface (EV-26); `docker kill -s USR1 <container>` in the lab. It fails only /readyz; the Azure repair drill needs a /healthz failure (stop the process).
@@ -21,7 +21,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Proxy (EV-37): `go run ./cmd/proxy -config config/proxy.json` (on the host, 127.0.0.1:18080; lab workers via Compose); backends eligible about 2 s after start. `RoundRobin`, `NewProxy` (one transport per backend, no retries, 404/503/502/413), `NewServer`. PB-10 added active-work accounting at that single call (below). Open notes: client-caused errors are logged as backend 502 (PB-18/PB-20); keep `idle_conn_timeout_ms` below worker idle timeouts;
 - Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
-- No Prometheus/Grafana, no Azure resources.
+- AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
+- No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
 - Policies other than Round Robin, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
@@ -42,6 +43,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-10 done (AC-11, EV-38, EV-39). Risky-tier run passed first time; OQ-22 and OQ-23 raised.
 - 2026-11-28: PB-11 done (AC-09, EV-40, EV-41). P1.1 exit met; review asked for one README fix, then PASS.
 - 2026-11-28: PB-12 done (AC-12, EV-42). P1.1 complete (PB-01 to PB-12). Estimates are reference only; progress is judged by output.
+- 2026-11-28: owner-requested P1.1 audit (EV-43), four decisions (EV-44), corrections (EV-45); fixes on branch `audit-p1.1`.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -75,3 +77,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-25 | What request rate is AC-09 "light load", and how long does the test keep sending after the stop? | PB-11 | None; ask | answered: 20 requests/s to /light (one every 50 ms) until 10 s after the stop (EV-40) |
 | OQ-26 | How are the remaining Phase 1 estimates revised, given that recorded actuals are agent session wall-clock (stated from PB-05 on only)? | PB-12 | None; ask | answered: time is reference only, output and progress matter; agent's reading: no estimate changed (EV-42) |
 | OQ-27 | Do later items record the owner's own hours as well as agent wall-clock? | PB-12 | None; ask | answered: no (EV-42) |
+| OQ-28 | Audit F-02, F-09, F-10, F-11, F-12: change the wording, Verify cells and table format of AC-05..AC-12, AC-14..AC-20, AC-36 and NFR-11 to match what was built? | Audit fixes | None; ask (EV-43) | answered: approve all wording fixes (EV-44) |
+| OQ-29 | Audit F-03, F-06, F-07, F-17, F-18: clarify the done rule for items without code, approval of a module's dependencies, the harness review routes, and the push-prompt text? | PB-13 | None; ask (EV-43) | answered: all four approved (EV-44) |
+| OQ-30 | Audit F-01, F-08: is the AC-09 test tightened only, or must the proxy record each request's backend assignment now? | Audit fixes | None; ask (EV-43) | answered: tighten the test now; assignment recording in PB-18 (EV-44) |
+| OQ-31 | Audit F-21, F-29: edit the blueprint drill text and the non-English subtitle? | Audit fixes | None; ask (EV-43) | answered: fix both (EV-44) |

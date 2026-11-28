@@ -6,7 +6,7 @@ names another. Estimates are hours (one or two evenings). Status: `todo` · `doi
 Record actual hours when an item is done.
 
 > Estimate note: P1.1 items add up to 34 h against the blueprint's 24 h, because tool learning
-> (PB-01, PB-03) is now explicit. Phase 1 totals 102 h with PB-47 (blueprint: 90 h); the Phase 2
+> (PB-01, PB-03: 5 h) is now explicit; no breakdown is recorded for the other 5 h. Phase 1 totals 102 h with PB-47 (blueprint: 90 h); the Phase 2
 > outline totals 51 h (blueprint: 60 h, the rest is buffer).
 > Owner (PB-12, EV-42): estimates are reference only. The work is self-paced and progress is judged
 > by finished items and their acceptance checks. PB-12 changed no estimate. "Actual" is agent
@@ -20,21 +20,21 @@ Record actual hours when an item is done.
 | PB-02 | EP-01 | Repo init: `go mod init` (module path from OQ-01), blueprint skeleton dirs, `.gitignore`, MIT LICENSE, Makefile (`check`, `test`, `lab` stub), README stub, copy this pack in | 2 | done | AC-02 | PB-01 | 0.5 |
 | PB-03 | EP-01 | Learning: toy reverse proxy with `httputil.ReverseProxy`; answer from the Go source when ServeHTTP returns relative to copying the body | 3 | done | AC-03 | PB-02 | 1 |
 | PB-04 | EP-01 | Worker workload API: /light, /cpu, /io, request IDs, JSON config + flags | 3 | done | AC-04 | PB-02 | 0.5 |
-| PB-05 | EP-01 | Worker /healthz, /readyz, /metrics (client_golang), loopback-only fault flag | 3 | done | AC-05 | PB-04 | 0.4 |
+| PB-05 | EP-01 | Worker /healthz, /readyz, /metrics (client_golang), signal-only fault flag | 3 | done | AC-05 | PB-04 | 0.4 |
 | PB-06 | EP-01 | Worker Dockerfile (static, multi-arch) and Compose with 3 workers; propose ports in config and confirm with owner (OQ-02) | 3 | done | AC-06 | PB-05 | 0.3 |
 | PB-07 | EP-02 | Proxy registry from JSON config (synchronized) and `Pick(requestClass, eligibleBackends)` interface; route-to-class mapping | 3 | done | AC-07 | PB-03 | 0.3 |
 | PB-08 | EP-02 | Health checker probing /readyz (2 s / 1 s / 2 failures) with state machine and fake clock | 4 | done | AC-08 | PB-07 | 1.0 |
-| PB-09 | EP-02 | Proxy request path: per-backend transport (idle connections per backend from config, OQ-17), Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | done | AC-10 | PB-07 | 0.8 |
+| PB-09 | EP-02 | Proxy request path: per-backend transport (idle connections per backend from config, OQ-17), Round Robin, 503 on empty pool, no retries, timeouts, size limit | 4 | done | AC-10 | PB-07, PB-08 | 0.8 |
 | PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | done | AC-11 | PB-03, PB-09 | 0.6 |
 | PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | done | AC-09 | PB-06, PB-08, PB-10 | 0.6 |
-| PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; revise remaining Phase 1 estimates | 1 | done | AC-12 | PB-11 | 0.1 |
+| PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; review remaining Phase 1 estimates | 1 | done | AC-12 | PB-11 | 0.1 |
 | PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | todo | AC-13 | PB-11 | |
 | PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | todo | AC-14 | PB-11 | |
 | PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | todo | AC-15 | PB-14 | |
 | PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | todo | AC-16 | PB-13 | |
 | PB-17 | EP-03 | Run record: CSV writer with all §07 fields, config_hash, git_commit, validity rules | 3 | todo | AC-17, AC-18 | PB-13 | |
 | PB-47 | EP-03 | Weak-worker method pilot for E05: compare `--cpus 0.5`, 10 ms CFS period, doubled `cpu_rounds` (ADR-10) | 2 | todo | AC-42 | PB-16, PB-17 | |
-| PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard | 4 | todo | AC-19 | PB-11 | |
+| PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard; proxy records each request's backend assignment and time (deferred from PB-11, EV-44) | 4 | todo | AC-19 | PB-11 | |
 | PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | todo | AC-20 | PB-18 | |
 | PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling | 4 | todo | AC-21 | PB-15, PB-19 | |
 | PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | todo | AC-22, AC-23 | PB-20 | |

@@ -1,8 +1,8 @@
 # CloudAdapt: rules for Codex, Antigravity and other agents
 
-CloudAdapt is a Go L7 load-balancing testbed (proxy + six policies + three workers). Read
-`CLAUDE.md` for the full rules and `docs/agent/09_Owner_Rules.md` for the owner's rules.
-You normally work as an Orca worker: your task spec is authoritative and self-contained.
+CloudAdapt is a Go L7 load-balancing testbed (proxy + six policies + three workers).
+You normally work as an Orca worker: your task spec is authoritative and self-contained. Do not
+read `docs/agent/` unless the spec names it as an input; the rules below always apply.
 
 ## First step of every task
 Turn on ponytail: `/ponytail full` if your agent has it. Otherwise follow the five ponytail rules
@@ -11,8 +11,8 @@ in your task spec (need, reuse, stdlib, shortest diff, one test per non-trivial 
 ## Rules
 - Do only the task in your spec, inside the files it lists under Ownership.
 - Dependencies: Go standard library + `github.com/prometheus/client_golang`. Anything else: ask.
-- English only. Conventional Commits with the PB ID: `feat(router): add round robin [PB-09]`.
-- Never push, never touch `main`, never commit secrets, `.env*`, `*.tfvars` or Terraform state.
+- English only. Conventional Commits with the PB ID: `feat(router): add round robin [PB-09]`, with the AC and NFR IDs in the body.
+- Never push, never touch `main`. Never read or commit secrets, `.env*`, `*.tfvars` or Terraform state.
 - Do not edit `docs/agent/`, `CLAUDE.md` or `AGENTS.md`: the orchestrator owns them.
 - No Azure changes (`terraform apply/destroy`, `az … create/delete/update`). Read-only `az … list/show` only.
 - No `k6 cloud`: all load tests run locally.

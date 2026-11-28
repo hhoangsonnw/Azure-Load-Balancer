@@ -23,15 +23,17 @@ spots the coder shares with itself.
 2. Resolve the item: the named PB, or "do next" = the item `06_Current_State.md` names as next
    ready. Its `depends on` items must be `done`; if not, say which and stop.
 3. Tier it from `references/routing.md`: **learning**, **risky** or **normal**.
-4. Learning tier → **owner-led path** (below) and stop.
-5. Context check: does branch `pb-NN-*` exist? Is the PB `doing`? Then this is a follow-up:
+4. Context check: does branch `pb-NN-*` exist? Is the PB `doing`? Then this is a follow-up:
    resume from the first stage without accepted output (see "Resume"). Otherwise a fresh run.
+5. Learning tier → **owner-led path** (below) and stop. A resumed learning item continues on its
+   existing branch.
 
 ## Owner-led path (learning tier: PB-01, PB-03, PB-13, PB-18)
 These items exist so the owner learns the tool. Dispatch no workers.
 1. Set the PB `doing`, create the branch, state the plan citing IDs.
 2. Give the owner the steps and the AC's verify commands; explain on request.
-3. When the owner reports done, verify the AC by its named method, then run the Done steps (Phase 6).
+3. When the owner reports done, verify the AC by its named method (including the AC-19 dashboard
+   check), then run the Done steps (Phase 6). Learning items need no reviewer (EV-44).
 
 ## Phase 1: start (CLAUDE.md session protocol)
 1. `git switch -c pb-NN-short-name` from up-to-date `main`.
@@ -61,10 +63,10 @@ orca orchestration check --wait --types "worker_done,escalation,question" --time
 ```
 For every message: answer questions with `reply`, validate each `worker_done` against the expected
 Dispatch, then `worker-release` it before `check --ack`. Check `launch.effective` matches what you
-requested; record any mismatch.
+requested; record any mismatch, and write "model not reported" when the receipt shows none.
 
-After each accepted sub-task: merge its branch into the PB branch (`git merge --no-ff`, ask first
-per settings), run `trail build`, and read the merged diff.
+After each accepted sub-task: check the child branch holds the reported commit, merge it into the
+PB branch (`git merge --no-ff`), run `trail build`, and read the merged diff.
 
 Then, sequentially in the PB worktree (`--worktree current`):
 - **QA verify**: codex `gpt-6-luna` effort `high`, spec variant "QA". Must report every AC verify
@@ -77,20 +79,24 @@ Then, sequentially in the PB worktree (`--worktree current`):
 
 ## Failure and fallback
 - A worker reports `failed` or QA fails → retry once with the same tier and the failure output.
-- Fails again, or the reviewer returns `BLOCK` → one **Fallback** round: codex `gpt-6.2-sol` effort
-  `xhigh`, spec variant "fallback", given the findings.
+- Reviewer returns `FIX` → send the findings to the owning worker (same tier), rerun QA if code
+  changed, then re-review.
+- Reviewer returns `BLOCK` → it needs the owner: add an OQ and EV entry, ask, stop.
+- A retry fails again → one **Fallback** round: codex `gpt-6.2-sol` effort `xhigh`, spec variant
+  "fallback", given the findings.
 - Still failing → set the PB `blocked`, add EV + OQ, ask the owner. Never loop further.
 - Never delete conflicting results; record both with their source in the EV entry.
 - An unknown worker state is not a failure: follow the Orca guide's recovery reference.
 
 ## Phase 6: done (CLAUDE.md "Done", all required)
 1. Run `gofmt -l .` (empty), `go vet ./...`, `go test ./...` yourself (after PB-02: `make check`).
-2. Every AC verified by its named method; the reviewer verdict is `PASS`.
+   Documents-only items need the trace check and a review instead (OR-06).
+2. Every AC verified by its named method; the reviewer verdict is `PASS` (learning items: no reviewer).
 3. Append EV entry: date, PB, ACs, commands, short result, plus agents/models used.
 4. Backlog `done` + actual hours; Current State updated (what exists, next ready item, new OQs).
 5. `python3 scripts/check_trace.py` prints `OK`; `trail build`.
 6. Commit on the PB branch (Conventional Commit with the PB ID). Ask the owner to review and merge.
-   Never push or merge to `main`.
+   Push or merge only when the owner says so.
 
 ## Resume
 Read the PB branch log and `orca orchestration worker-list --json` for the bound Run. Skip stages

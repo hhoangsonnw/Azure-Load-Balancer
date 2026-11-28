@@ -17,7 +17,8 @@ PROJECT RULES (CloudAdapt, see AGENTS.md):
 - Go standard library + github.com/prometheus/client_golang only; anything else: stop and ask.
 - English only in code, comments, commits. Conventional Commits with the PB ID, e.g.
   `feat(router): add round robin [PB-09]`.
-- Never commit secrets, .env, *.tfvars, Terraform state. Never push. Never touch main.
+- Never read or commit secrets, .env, *.tfvars, Terraform state. Never push. Never touch main.
+- No Azure changes (terraform apply/destroy, az ... create/delete/update).
 - Do not edit docs/agent/, CLAUDE.md or AGENTS.md. Do not run `k6 cloud`.
 - Config is JSON + flags, no YAML (Compose files are the only YAML).
 - Stay inside the files listed under Ownership. Need another file? Ask with the Orca `ask` command.
@@ -37,7 +38,7 @@ ACCEPTANCE: <exact commands and expected result, e.g. go test -race ./internal/r
 
 ## Role variants (append one)
 - **execute**: "Implement CHANGE with the tests ACCEPTANCE names. Commit on your branch."
-- **assist**: "Write only the files in OWNERSHIP. No Go logic."
+- **assist**: "Write only the files in OWNERSHIP. No Go logic. Commit on your branch and report the commit SHA."
 - **QA**: "Do not change production code. Run every ACCEPTANCE command and paste its output.
   Check that each named test exists and passes, including with `-race`. Add missing table tests
   for named ACs only. Report each check as PASS or FAIL."

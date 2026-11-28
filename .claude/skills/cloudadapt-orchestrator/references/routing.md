@@ -21,7 +21,6 @@ Phase 2 items are `outline` and get tiered when refined. Azure changes always ne
 | 3b | Adversarial tests | codex · `gpt-6.2-sol` | skipped | `--effort xhigh` |
 | 4 | Risk review | Claude `pb-reviewer` subagent | `sonnet`, effort medium | session model, effort high |
 | F | Fallback | codex · `gpt-6.2-sol` | `--effort xhigh` | `--effort xhigh` |
-| V | Visual check (AC-19 only) | codex · `gpt-6.1-terra` | `--effort low` | — |
 
 Assist gets only bounded files (Dockerfile, Compose, k6 scripts, README). Never Go logic:
 Gemini Flash is fast but weaker at multi-step reasoning. Never licence or other verbatim
@@ -31,4 +30,3 @@ deterministically (e.g. `api.github.com/licenses/mit`) instead.
 ## Why these models
 - `gpt-6.2-sol`: listed as "fast, go-to model for coding".
 - `gpt-6-luna`: "fast and affordable for easier tasks". QA verify is mechanical and needs thoroughness, so effort is high.
-- `gpt-6.1-terra`: "visual understanding and computer use". Used only for dashboard screenshots.
