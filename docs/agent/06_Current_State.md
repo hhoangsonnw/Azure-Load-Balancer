@@ -32,6 +32,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-05 done (AC-05, EV-26, EV-27). Owner picked signals for the fault flag and kept the empty 404/405 contract after review.
 - 2026-11-28: PB-06 done (AC-06, EV-28, EV-29). OQ-02 answered (high-range loopback ports).
 - 2026-11-28: PB-07 done (AC-07, EV-30). OQ-15 and OQ-16 added for PB-09 and PB-08. Codex's update banner can block a worker before the task is injected: retry with `--retry-of --task`.
+- 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

@@ -29,13 +29,14 @@ Record actual hours when an item is done.
 | PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | todo | AC-15 | PB-14 | |
 | PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | todo | AC-16 | PB-13 | |
 | PB-17 | EP-03 | Run record: CSV writer with all §07 fields, config_hash, git_commit, validity rules | 3 | todo | AC-17, AC-18 | PB-13 | |
+| PB-47 | EP-03 | Weak-worker method pilot for E05: compare `--cpus 0.5`, 10 ms CFS period, doubled `cpu_rounds` (ADR-10) | 2 | todo | AC-42 | PB-16, PB-17 | |
 | PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard | 4 | todo | AC-19 | PB-11 | |
 | PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | todo | AC-20 | PB-18 | |
 | PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling | 4 | todo | AC-21 | PB-15, PB-19 | |
 | PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | todo | AC-22, AC-23 | PB-20 | |
 | PB-22 | EP-04 | HALB degraded mode and slow start for rejoining workers | 3 | todo | AC-24, AC-25 | PB-21 | |
 | PB-23 | EP-04 | Fixed-seed benchmark for all six policies; Grafana panels for routing decisions and fallback | 3 | todo | AC-26 | PB-17, PB-22 | |
-| PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | todo | AC-27 | PB-16, PB-23 | |
+| PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | todo | AC-27 | PB-16, PB-23, PB-47 | |
 | PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | todo | AC-28 | PB-24 | |
 | PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | todo | AC-28 | PB-24 | |
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | todo | AC-29 | PB-24 | |

@@ -30,6 +30,7 @@ do not change them here.
 | AC-16 | Given a pilot run, then Docker Desktop resources and each container's `--cpuset-cpus` are recorded, and the run uses the warm-up and size of NFR-02 | Run record + evidence | NFR-02, NFR-06 |
 | AC-17 | Given any run, then one CSV row is written with every field in blueprint §07 (run_id … config_hash), and raw k6 output and event log are kept | `go test ./... -run TestRunRecordFields` or analysis-side check; sample row in evidence | NFR-03 |
 | AC-18 | The same config gives the same config_hash and any change gives a different one; a run with generator CPU > 80% or dropped > 1% is marked run_valid = false with invalid_reason | `go test ./... -run 'TestConfigHash|TestRunValidity'` | NFR-01, NFR-04 |
+| AC-42 | Given the pinned lab and one seeded load, when one worker is made weak by `--cpus 0.5`, by a 10 ms CFS period with 5 ms quota, and by doubled `cpu_rounds`, then each method has a run record with P50/P95/P99, the weak worker's sustainable rate relative to an unweakened one, GOMAXPROCS and throttling counts; the owner picks one before PB-24 | Run records + EV entry with a per-method table; ADR-10 status accepted | NFR-01, NFR-02, NFR-03, NFR-04, NFR-06 |
 
 ## P1.3: HALB and observability
 | ID | Given / When / Then | Verify | NFR |
