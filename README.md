@@ -65,7 +65,7 @@ curl -i http://127.0.0.1:18080/cpu
 curl -i http://127.0.0.1:18080/io
 ```
 
-Backends become eligible about 2 seconds after proxy startup. Workload routes return HTTP 503 before then.
+Backends become eligible about 2 to 4 seconds after the proxy starts (about 2 seconds when the workers are already running), and workload routes return HTTP 503 while no backend is eligible.
 
 ### Standalone worker
 
