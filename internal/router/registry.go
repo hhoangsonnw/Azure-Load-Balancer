@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 type Policy interface {
@@ -20,17 +21,35 @@ type Registry struct {
 	backends []*Backend
 	mu       sync.RWMutex
 	eligible map[string]bool
+	active   map[string]*atomic.Int64 // Entries are fixed at construction.
 }
 
 func NewRegistry(backends []*Backend) *Registry {
 	reg := &Registry{
 		backends: slices.Clone(backends),
 		eligible: make(map[string]bool, len(backends)),
+		active:   make(map[string]*atomic.Int64, len(backends)),
 	}
 	for _, backend := range backends {
 		reg.eligible[backend.Name] = false
+		reg.active[backend.Name] = new(atomic.Int64)
 	}
 	return reg
+}
+
+// Reserve counts one request for a configured backend until release is called.
+func (r *Registry) Reserve(name string) (release func()) {
+	count := r.active[name]
+	count.Add(1)
+	return func() { count.Add(-1) }
+}
+
+// Active returns the number of requests in flight for the named backend.
+func (r *Registry) Active(name string) int {
+	if count := r.active[name]; count != nil {
+		return int(count.Load())
+	}
+	return 0
 }
 
 func (r *Registry) SetEligible(name string, eligible bool) error {
