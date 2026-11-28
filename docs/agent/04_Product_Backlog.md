@@ -16,7 +16,7 @@ Record actual hours when an item is done.
 | PB-02 | EP-01 | Repo init: `go mod init` (module path from OQ-01), blueprint skeleton dirs, `.gitignore`, MIT LICENSE, Makefile (`check`, `test`, `lab` stub), README stub, copy this pack in | 2 | done | AC-02 | PB-01 | 0.5 |
 | PB-03 | EP-01 | Learning: toy reverse proxy with `httputil.ReverseProxy`; answer from the Go source when ServeHTTP returns relative to copying the body | 3 | done | AC-03 | PB-02 | 1 |
 | PB-04 | EP-01 | Worker workload API: /light, /cpu, /io, request IDs, JSON config + flags | 3 | done | AC-04 | PB-02 | 0.5 |
-| PB-05 | EP-01 | Worker /healthz, /readyz, /metrics (client_golang), loopback-only fault flag | 3 | doing | AC-05 | PB-04 | |
+| PB-05 | EP-01 | Worker /healthz, /readyz, /metrics (client_golang), loopback-only fault flag | 3 | done | AC-05 | PB-04 | 0.4 |
 | PB-06 | EP-01 | Worker Dockerfile (static, multi-arch) and Compose with 3 workers; propose ports in config and confirm with owner (OQ-02) | 3 | todo | AC-06 | PB-05 | |
 | PB-07 | EP-02 | Proxy registry from JSON config (synchronized) and `Pick(requestClass, eligibleBackends)` interface; route-to-class mapping | 3 | todo | AC-07 | PB-03 | |
 | PB-08 | EP-02 | Health checker probing /readyz (2 s / 1 s / 2 failures) with state machine and fake clock | 4 | todo | AC-08 | PB-07 | |

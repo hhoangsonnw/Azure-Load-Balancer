@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-04 done)
+**Last updated:** 2026-11-28 (PB-05 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-05 (normal tier). PB-07 is also ready (normal tier).
+**Next ready item:** PB-06 (normal tier; needs OQ-02 ports proposed and confirmed). PB-07 is also ready (normal tier).
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -13,8 +13,9 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Toolchain recorded (EV-18): Go 1.27.4, Docker 29.1.3 (8 CPUs / 8 GiB), Compose v2.40.3, git 2.54.0, k6 2.4.0.
 - Repo skeleton (EV-21): `go.mod` (module `github.com/hhoangsonnw/Azure-Load-Balancer`, go 1.27.4), `Makefile` (`check`, `fmt`, `vet`, `test`, `trace`, `lab` stub), `.gitignore`, MIT `LICENSE`, README stub, blueprint §03 dirs with `.gitkeep`, `repo_test.go` (TestGitignoreSecrets).
 - `internal/router/reverseproxy_test.go`: TestServeHTTPReturnsAfterBody (AC-03, EV-22): ServeHTTP returns after the body copy; release active work in a `defer` (PB-10).
-- Worker workload API (EV-25): `cmd/worker` serves GET /light, /cpu, /io (sizes and work from `config/worker.json`, EV-24), X-Request-ID echo/generate, `-config` and `-listen` flags (listen required). Handler is one `http.HandlerFunc` with a preset `Content-Length`: PB-05 should switch `newMux` to an `http.ServeMux` before adding /healthz, /readyz, /metrics.
-- No proxy code, no health/metrics endpoints, no Compose lab, no Azure resources.
+- Worker workload API (EV-25): `cmd/worker` serves GET /light, /cpu, /io (sizes and work from `config/worker.json`, EV-24), X-Request-ID echo/generate, `-config` and `-listen` flags (listen required).
+- Worker health and metrics (EV-27): GET /healthz (always 200), /readyz (503 while the fault flag is set), /metrics (client_golang v1.25.0, per-mux registry: `worker_http_requests_total`, `worker_http_request_duration_seconds`, process and Go collectors). Routes on an `http.ServeMux` behind a wrapper: GET only; 404/405 have empty bodies. Fault flag: SIGUSR1 sets, SIGUSR2 clears, no HTTP surface (EV-26); `docker kill -s USR1 <container>` in the lab. It fails only /readyz; the Azure repair drill needs a /healthz failure (stop the process).
+- No proxy code, no Compose lab, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
 - Any non-test Go code under `cmd/` or `internal/`, `deploy/compose.yaml`, any results. `make lab` is a stub that exits 1.
@@ -26,6 +27,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-02 done (AC-02, EV-20, EV-21); first harness run.
 - 2026-11-28: PB-03 done (AC-03, EV-22), owner-led.
 - 2026-11-28: PB-04 done (AC-04, EV-24, EV-25). Codex needed a one-time hooks-trust approval after the trail install.
+- 2026-11-28: PB-05 done (AC-05, EV-26, EV-27). Owner picked signals for the fault flag and kept the empty 404/405 contract after review.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
