@@ -83,12 +83,13 @@ func TestRegistryConcurrent(t *testing.T) {
 }
 
 type recordingPolicy struct {
-	calls    int
-	class    Class
-	eligible []*Backend
-	result   *Backend
-	err      error
-	replace  bool
+	calls     int
+	class     Class
+	eligible  []*Backend
+	result    *Backend
+	err       error
+	replace   bool
+	returnNil bool
 }
 
 var _ Policy = (*recordingPolicy)(nil)
@@ -99,6 +100,9 @@ func (p *recordingPolicy) Pick(class Class, eligible []*Backend) (*Backend, erro
 	p.eligible = eligible
 	if p.replace {
 		eligible[0] = p.result
+	}
+	if p.returnNil {
+		return nil, nil
 	}
 	if p.result != nil || p.err != nil {
 		return p.result, p.err
@@ -166,5 +170,10 @@ func TestPolicyInterface(t *testing.T) {
 	before := policy.calls
 	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err != pickErr || policy.calls != before+1 {
 		t.Errorf("Choose after Pick error = %v, %v with %d Pick calls, want original error and one call", b, err, policy.calls-before)
+	}
+	policy.err = nil
+	policy.returnNil = true
+	if b, _, err := Choose(reg, cfg.Routes, policy, "/light"); b != nil || err == nil {
+		t.Errorf("Choose after Pick returned (nil, nil) = %v, %v, want an error", b, err)
 	}
 }
