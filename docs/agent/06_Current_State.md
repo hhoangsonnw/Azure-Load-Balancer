@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (PB-06 done)
+**Last updated:** 2026-11-28 (PB-07 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 not started. Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-07 (normal tier). Proxy chain after it: PB-08 (risky), PB-09, PB-10 (risky), then PB-11 integration on the lab.
+**Next ready item:** PB-09 (normal tier; ask OQ-15 first) or PB-08 (risky tier; ask OQ-16 first). Then PB-10 (risky), then PB-11 integration on the lab.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -16,10 +16,11 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Worker workload API (EV-25): `cmd/worker` serves GET /light, /cpu, /io (sizes and work from `config/worker.json`, EV-24), X-Request-ID echo/generate, `-config` and `-listen` flags (listen required).
 - Worker health and metrics (EV-27): GET /healthz (always 200), /readyz (503 while the fault flag is set), /metrics (client_golang v1.25.0, per-mux registry: `worker_http_requests_total`, `worker_http_request_duration_seconds`, process and Go collectors). Routes on an `http.ServeMux` behind a wrapper: GET only; 404/405 have empty bodies. Fault flag: SIGUSR1 sets, SIGUSR2 clears, no HTTP surface (EV-26); `docker kill -s USR1 <container>` in the lab. It fails only /readyz; the Azure repair drill needs a /healthz failure (stop the process).
 - Worker image and lab (EV-29): `deploy/worker.Dockerfile` (multi-stage, cross-compiled static binary, `FROM scratch`, non-root, linux/amd64 + linux/arm64 via buildx), `.dockerignore`, `deploy/compose.yaml` (project `cloudadapt`, worker1–3 on 127.0.0.1:18081–18083 -> :8080; no healthcheck, no CPU limits yet). Ports fixed by EV-28: proxy 18080, Prometheus 19090, Grafana 13000. Containers are `cloudadapt-workerN-1`.
+- Proxy core types (EV-30), package `internal/router`: `LoadConfig` (JSON backends + routes), `Class` light/cpu/io, `Routes.Classify`, `Registry` (synchronized, backends start not eligible; `SetEligible`, `Eligible`), `Policy` interface `Pick(Class, []*Backend) (*Backend, error)`, and `Choose`, the only place a policy is called (returns `ErrUnmappedRoute` / `ErrNoEligible`). No policy implementation, no proxy binary, no `config/proxy.json` yet.
 - No proxy code, no Prometheus/Grafana, no Azure resources.
 
 ## What does not exist yet (do not assume it does)
-- Any Go code under `internal/` (only a test), the proxy binary, any results. `make lab` is a stub that exits 1.
+- Any policy implementation, health checker, the proxy binary (`cmd/proxy`), `config/proxy.json`, any results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -30,6 +31,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-04 done (AC-04, EV-24, EV-25). Codex needed a one-time hooks-trust approval after the trail install.
 - 2026-11-28: PB-05 done (AC-05, EV-26, EV-27). Owner picked signals for the fault flag and kept the empty 404/405 contract after review.
 - 2026-11-28: PB-06 done (AC-06, EV-28, EV-29). OQ-02 answered (high-range loopback ports).
+- 2026-11-28: PB-07 done (AC-07, EV-30). OQ-15 and OQ-16 added for PB-09 and PB-08. Codex's update banner can block a worker before the task is injected: retry with `--retry-of --task`.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
