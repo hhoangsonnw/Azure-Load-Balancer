@@ -14,7 +14,7 @@ capacity? A null or negative result will be reported too.
 
 | Policy | Idea |
 |---|---|
-| Round Robin | Cycle over healthy workers |
+| Round Robin | Cycle over eligible workers |
 | Smooth weighted RR | Fixed capacity weights |
 | Least Requests | Fewest in-flight requests (main baseline) |
 | Least Response Time | Lowest smoothed latency |
@@ -31,7 +31,8 @@ capacity? A null or negative result will be reported too.
 | Worker workload API: `/light`, `/cpu`, `/io`, request IDs, JSON config | done |
 | Worker `/healthz`, `/readyz`, `/metrics`, signal-only fault flag | done |
 | Docker image and three-worker Compose lab | done |
-| Proxy core: registry, health checks, Round Robin, active-work accounting | planned |
+| Proxy core: registry, health checks, Round Robin, active-work accounting | done |
+| Lab failover check: a stopped worker is excluded within 5 s (`make test-integration`, needs Docker) | done |
 | Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
 | Azure VM Scale Set validation | planned (v0.2) |
 
@@ -75,6 +76,11 @@ To run one worker on its own, stop the proxy first. This example uses the proxy'
 
 ```sh
 go run ./cmd/worker -config config/worker.json -listen 127.0.0.1:18080
+```
+
+From a second terminal:
+
+```sh
 curl -i http://127.0.0.1:18080/light   # 256-byte body, X-Request-ID header
 curl -i http://127.0.0.1:18080/cpu     # fixed CPU work, same 1 KiB body every time
 curl -i http://127.0.0.1:18080/io      # fixed 20 ms wait, 512-byte body
