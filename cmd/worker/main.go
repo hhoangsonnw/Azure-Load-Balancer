@@ -12,7 +12,7 @@ import (
 	"syscall"
 )
 
-const listenRequired = "listen address required (-listen or config listen); ports are decided in PB-06 (OQ-02)"
+const listenRequired = "listen address required (-listen or config listen)"
 
 func parseConfig(args []string) (Config, error) {
 	flags := flag.NewFlagSet("worker", flag.ContinueOnError)

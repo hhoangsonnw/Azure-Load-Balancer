@@ -15,6 +15,7 @@ test-integration:
 
 trace:
 	python3 scripts/check_trace.py
+	python3 scripts/test_check_trace.py
 
 check:
 	@$(MAKE) --no-print-directory fmt

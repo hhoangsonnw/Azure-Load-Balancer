@@ -21,8 +21,9 @@ func TestConfigOverrides(t *testing.T) {
 	if cfg, err := parseConfig([]string{"-listen", "flag", "-config", path}); err != nil || cfg != want {
 		t.Fatalf("flag override: got %+v, error %v; want %+v", cfg, err, want)
 	}
-	if _, err := parseConfig([]string{"-config", path, "-listen="}); err == nil || err.Error() != listenRequired {
-		t.Fatalf("empty listen override: got %v, want %q", err, listenRequired)
+	const wantListenError = "listen address required (-listen or config listen)"
+	if _, err := parseConfig([]string{"-config", path, "-listen="}); err == nil || err.Error() != wantListenError {
+		t.Fatalf("empty listen override: got %v, want %q", err, wantListenError)
 	}
 	partial := writeConfig(t, `{"listen":"worker","cpu_rounds":3}`)
 	wantDefaults.CPURounds = 3
