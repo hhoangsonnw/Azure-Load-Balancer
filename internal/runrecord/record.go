@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	MeasureStart  = "measure_start"
 	unavailable   = "unavailable"
 	notApplicable = "not_applicable"
 )
@@ -50,7 +51,7 @@ type checks struct {
 	Reasons []string `json:"invalid_reasons"`
 }
 
-func Write(dir, csvPath, signal string) (bool, error) {
+func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool) (bool, error) {
 	env, err := readJSON[environment](filepath.Join(dir, "env.json"))
 	if err != nil {
 		return false, fmt.Errorf("read env.json: %w", err)
@@ -62,7 +63,21 @@ func Write(dir, csvPath, signal string) (bool, error) {
 	summary, summaryErr := readJSON[struct {
 		Metrics metrics
 	}](filepath.Join(dir, "summary.json"))
-	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal)
+	var failures []string
+	if captureFailed {
+		failures = append(failures, "run capture failed")
+	}
+	if samplingFailed {
+		failures = append(failures, "CPU sampling failed")
+	}
+	measured, readable := readK6Log(filepath.Join(dir, "k6.log"))
+	if !readable {
+		failures = append(failures, "k6.log missing, empty, or unreadable")
+	}
+	if info, err := os.Stat(filepath.Join(dir, "services.log")); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		failures = append(failures, "services.log missing or empty")
+	}
+	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures)
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return false, err
@@ -80,7 +95,23 @@ func Write(dir, csvPath, signal string) (bool, error) {
 
 type metrics map[string]map[string]json.RawMessage
 
-func evaluate(env environment, summary metrics, summaryErr error, samples []float64, signal string) ([]string, checks) {
+func readK6Log(path string) (measured, readable bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, false
+	}
+	defer file.Close()
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		readable = true
+		if strings.TrimSpace(lines.Text()) == MeasureStart {
+			return true, true
+		}
+	}
+	return false, readable && lines.Err() == nil
+}
+
+func evaluate(env environment, summary metrics, summaryErr error, samples []float64, signal string, measured bool, failures []string) ([]string, checks) {
 	result := checks{
 		Samples: len(samples), Mean: unavailable, Peak: unavailable, Limit: unavailable, Dropped: unavailable,
 		Reasons: []string{},
@@ -105,7 +136,7 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 
 	missing := []string{}
 	number := func(metric, stat string, count bool) string {
-		if summaryErr != nil {
+		if summaryErr != nil || !measured {
 			return unavailable
 		}
 		value := string(summary[metric][stat])
@@ -154,6 +185,10 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 	if signal != "" {
 		result.Reasons = append(result.Reasons, "interrupted by "+signal)
 	}
+	if !measured {
+		result.Reasons = append(result.Reasons, "measured phase never started")
+	}
+	result.Reasons = append(result.Reasons, failures...)
 
 	result.Valid = len(result.Reasons) == 0
 	reason, fallback := notApplicable, notApplicable
