@@ -302,7 +302,7 @@ evaluation (OQ-57).
 
 | ID | Limitation proposed for acceptance (OQ-49) |
 |---|---|
-| L-3 | A slow client that used most of the deadline: if expiry falls while a reply body is being read from the backend, the backend is blamed. Before response headers it is not (L-13) |
+| L-3 | A slow client that used most of the deadline: if expiry falls while a reply body is being read from the backend, the backend is blamed, unless a read of the client's unfinished body is also in progress (classed client). Before response headers it is not blamed (L-13) |
 | L-4 | A dial failure caused by the proxy host itself counts against the backend |
 | L-5 | Outcomes apply when the handler returns, which a slow client can delay up to the server write timeout |
 | L-6 | Under concurrency a burst of N worker failures may not be applied as N consecutive ones |
@@ -312,7 +312,7 @@ evaluation (OQ-57).
 | L-11 | Pilot screening has one repetition, so its PF2 recovery value reflects one draw of the fault length and the screening cut can drop a setting that selection would prefer |
 | L-12 | Which side of L-2 a given upload falls on depends on request size and operating system, and can vary between runs: with 1 MiB unread on macOS, one set of 12 runs ended 7 at the header timeout and 5 at the deadline, another all 12 at the deadline (EV-74) |
 | L-13 | A backend silent before its headers is not blamed when the deadline expires before the response-header timeout. With the default values (deadline 15 s, response-header timeout 10 s) that needs more than 5 s from the start of forwarding to send the request |
-| L-14 | If the backend has sent its response headers and a read of its reply body is in progress when the deadline expires, the backend is blamed even though the upload to it was not finished. The ambiguous result for an unfinished upload (§13) applies only before response headers |
+| L-14 | If the backend has sent its response headers and a read of its reply body is in progress when the deadline expires, the backend is blamed even though the upload to it was not finished, unless a read of the client's body is also in progress (classed client). The ambiguous result for an unfinished upload (§13) applies only before response headers |
 
 | ID | Risk | Handling |
 |---|---|---|
