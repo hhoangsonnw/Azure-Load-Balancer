@@ -37,6 +37,7 @@ check_folder
 # The Compose project and its published ports are shared by every run name.
 lock=$raw/.pilot-lock
 mkdir "$lock" || fail 1 "Cannot acquire the pilot lock: $lock"
+runrecord=$lock/runrecord
 compose=(docker compose -f "$root/deploy/compose.yaml" --project-name cloudadapt)
 lab_started=no
 summary_writable=no
@@ -45,14 +46,10 @@ launching=no wait_again=no
 interrupted= signal_status=
 k6_container=cloudadapt-k6-$name
 
-# Bash's ignored signals protect its waits. Give commands their own process group
-# because programs such as Docker can re-enable signal delivery.
-protected() {
-    set -m
-    "$@" </dev/null &
-    local pid=$!
-    set +m
-    wait "$pid"
+# Docker and Go can re-enable signals that Bash ignores during capture and cleanup.
+# chmod, cat, grep, rm and rmdir keep the inherited ignored signals.
+isolated() {
+    "$runrecord" exec "$@" </dev/null
 }
 
 interrupt() {
@@ -67,12 +64,13 @@ interrupt() {
     if kill -0 "$run_pid" 2>/dev/null; then
         interrupted=$1 signal_status=$2
         # Signal k6 itself so it can flush its summary before Compose exits.
-        protected docker kill --signal "$1" "$k6_container" >/dev/null 2>&1 ||
+        isolated docker kill --signal "$1" "$k6_container" >/dev/null 2>&1 ||
             kill -TERM "$run_pid" 2>/dev/null || :
     fi
 }
 cleanup() {
     trap '' INT TERM HUP
+    exec 3>&- 4<&- 5>&-
     local pid
     for pid in "$sampler_pid" "$run_pid" "$tee_pid"; do
         if [[ -n $pid ]]; then
@@ -81,15 +79,15 @@ cleanup() {
         fi
     done
     if [[ $summary_writable == yes ]]; then
-        protected chmod go-w "$summary_file" || printf '%s\n' "Could not restrict $summary_file" >&2
+        chmod go-w "$summary_file" || printf '%s\n' "Could not restrict $summary_file" >&2
     fi
     if [[ $lab_started == yes ]]; then
         # Compose treats the finished one-off k6 container as an orphan.
-        protected "${compose[@]}" --profile pilot down --remove-orphans ||
+        isolated "${compose[@]}" --profile pilot down --remove-orphans ||
             printf '%s\n' 'Could not remove the pilot containers' >&2
     fi
-    protected rm -f "$lock/runrecord" "$lock/k6-output" "$lock/inspect-error"
-    protected rmdir "$lock"
+    rm -f "$runrecord" "$lock/k6-output" "$lock/inspect-error"
+    rmdir "$lock"
 }
 trap cleanup EXIT
 trap 'interrupt SIGINT 130' INT
@@ -99,9 +97,9 @@ trap 'interrupt SIGHUP 129' HUP
 trap '' TTOU
 
 check_folder
-(cd "$root" && go build -o "$lock/runrecord" ./cmd/runrecord)
-"$lock/runrecord" check "$csv" "$name"
-identity=$("$lock/runrecord" identity "$root")
+(cd "$root" && go build -o "$runrecord" ./cmd/runrecord)
+"$runrecord" check "$csv" "$name"
+identity=$("$runrecord" identity "$root")
 read -r git_commit config_hash <<< "$identity"
 
 services=(proxy worker1 worker2 worker3)
@@ -125,21 +123,23 @@ summary_writable=yes
 chmod a+w "$summary_file"
 mkfifo "$lock/k6-output"
 : > "$run_dir/k6_cpu.log"
-# Give each background job its own process group so only the script handles terminal signals.
-set -m
-tee "$run_dir/k6.log" < "$lock/k6-output" &
+# Open both FIFO ends here so either job can exit without stranding the other in open.
+exec 3<>"$lock/k6-output"
+exec 4<"$lock/k6-output" 5>"$lock/k6-output" 3>&-
+"$runrecord" exec tee "$run_dir/k6.log" <&4 4<&- 5>&- &
 tee_pid=$!
-"$lock/runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" &
+exec 4<&-
+"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" </dev/null 5>&- &
 sampler_pid=$!
 started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 k6_exit_code=0
 launching=yes
-"${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
+"$runrecord" exec "${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
     -e TARGET=http://proxy:8080 -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
     -e "DURATION=$DURATION" -e "VUS=$VUS" --log-format=raw \
-    "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null > "$lock/k6-output" 2>&1 &
+    "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null >&5 5>&- 2>&1 &
 run_pid=${run_pid:-$!} launching=no
-set +m
+exec 5>&-
 wait "$run_pid" || k6_exit_code=$?
 # Preserve capture and the CSV append if a terminal signal arrives after k6 exits.
 trap '' INT TERM HUP
@@ -161,16 +161,16 @@ sampling_failed=no
 wait "$sampler_pid" || [[ $? == 143 ]] || sampling_failed=yes
 sampler_pid=
 logs_failed=no
-if protected chmod go-w "$summary_file"; then
+if chmod go-w "$summary_file"; then
     summary_writable=no
 else
     logs_failed=yes
 fi
 wait "$tee_pid" || logs_failed=yes
 tee_pid=
-protected "${compose[@]}" logs --no-color --timestamps "${services[@]}" > "$run_dir/services.log" 2>&1 || logs_failed=yes
+isolated "${compose[@]}" logs --no-color --timestamps "${services[@]}" > "$run_dir/services.log" 2>&1 || logs_failed=yes
 
-docker_info=$(protected docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}') || docker_info=null
+docker_info=$(isolated docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}') || docker_info=null
 container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}},"nano_cpus":{{json .HostConfig.NanoCpus}},"cpu_quota":{{json .HostConfig.CpuQuota}},"cpu_period":{{json .HostConfig.CpuPeriod}}}'
 containers=
 separator=
@@ -178,15 +178,15 @@ for service in "${services[@]}" "$k6_container"; do
     if [[ $service == "$k6_container" ]]; then
         container=$k6_container
     else
-        container=$(protected "${compose[@]}" ps -a -q "$service") || container=
+        container=$(isolated "${compose[@]}" ps -a -q "$service") || container=
     fi
-    if [[ -z $container ]] || ! metadata=$(protected docker inspect --format "$container_format" "$container" 2>"$lock/inspect-error"); then
-        if [[ -n $container ]]; then protected cat "$lock/inspect-error" >&2; fi
+    if [[ -z $container ]] || ! metadata=$(isolated docker inspect --format "$container_format" "$container" 2>"$lock/inspect-error"); then
+        if [[ -n $container ]]; then cat "$lock/inspect-error" >&2; fi
         printf '%s has no inspectable container\n' "$service" >&2
         # A missing container can still have run if its raw output shows k6 started.
         if [[ $service == "$k6_container" && ! -s $summary_file && ! -s $run_dir/k6_cpu.log ]] &&
-            protected grep -Eq 'No such (object|container)' "$lock/inspect-error" &&
-            ! protected grep -Eq 'execution: local$|^measure_start$' "$run_dir/k6.log"; then
+            grep -Eq 'No such (object|container)' "$lock/inspect-error" &&
+            ! grep -Eq 'execution: local$|^measure_start$' "$run_dir/k6.log"; then
             archive_failure 'k6 container never started'
         fi
         continue
@@ -229,7 +229,7 @@ vus=${VUS#"${VUS%%[!0]*}"}
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
-valid=$(protected "$lock/runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed") ||
+valid=$(isolated "$runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed") ||
     archive_failure "Could not write run record for $name"
 [[ $run_exit_status == 0 ]] || exit "$run_exit_status"
 [[ $logs_failed == no ]] || fail 1 "Could not capture all logs for $name"

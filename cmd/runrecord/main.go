@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"syscall"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/runrecord"
 )
@@ -19,6 +21,15 @@ func main() {
 func run(args []string) (int, error) {
 	if len(args) > 0 {
 		switch {
+		case args[0] == "exec" && len(args) >= 2:
+			path, err := exec.LookPath(args[1])
+			if err != nil {
+				return 1, err
+			}
+			if err := syscall.Setpgid(0, 0); err != nil {
+				return 1, fmt.Errorf("set process group: %w", err)
+			}
+			return 1, syscall.Exec(path, args[1:], os.Environ())
 		case args[0] == "identity" && len(args) == 2:
 			commit, err := runrecord.GitCommit(args[1])
 			if err != nil {
@@ -52,5 +63,5 @@ func run(args []string) (int, error) {
 			return 0, nil
 		}
 	}
-	return 2, errors.New("expected identity ROOT, check CSV ID, sample LOG CPU_LOG CONTAINER DURATION, or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED")
+	return 2, errors.New("expected exec CMD [ARGS...], identity ROOT, check CSV ID, sample LOG CPU_LOG CONTAINER DURATION, or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED")
 }
