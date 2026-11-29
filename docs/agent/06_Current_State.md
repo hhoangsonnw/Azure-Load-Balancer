@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (OQ-49 approved at d7561e1, EV-77)
+**Last updated:** 2026-11-29 (PB-15 and the passive-health design merged into local `main`, not pushed, EV-78)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17, PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready. Work starts after the owner authorizes branch integration (PB-15, then `pb-48-passive-health-design`, which holds the approved AC-17 wording and design). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs OQ-47 (load values), PB-20 needs OQ-46.
+**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17, PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs OQ-47 (load values), PB-20 needs OQ-46. `main` is ahead of `origin/main`: push only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -61,6 +61,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: owner answered the five questions and ordered the third-review fixes (EV-70); design, pilot plan and criteria corrected, upload behaviour measured on macOS and Linux (EV-71). Nothing implemented.
 - 2026-11-29: narrow re-review of 0f1df36 returned FIX (2 major, 6 minor, EV-72); corrected, with the E07 origin and the transmission signal checked (EV-73). Nothing implemented.
 - 2026-11-29: owner approved OQ-49 at d7561e1 (EV-77); PB-53 and PB-48 unblocked. Approval marks updated; no other content changed. Nothing implemented.
+- 2026-11-29: owner ordered the merge of PB-15 and then the design branch into `main`; both fast-forwards, not pushed (EV-78).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
