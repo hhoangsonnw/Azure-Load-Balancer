@@ -86,6 +86,9 @@ func TestPilotScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(script, []byte("set -m")) || bytes.Contains(script, []byte("set +m")) {
+		t.Fatal("pilot.sh must not use Bash job control")
+	}
 	recordTool := filepath.Join(t.TempDir(), "runrecord")
 	if output, err := exec.Command("go", "build", "-o", recordTool, "./cmd/runrecord").CombinedOutput(); err != nil {
 		t.Fatalf("build runrecord: %v\n%s", err, output)
