@@ -44,6 +44,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-11 done (AC-09, EV-40, EV-41). P1.1 exit met; review asked for one README fix, then PASS.
 - 2026-11-28: PB-12 done (AC-12, EV-42). P1.1 complete (PB-01 to PB-12). Estimates are reference only; progress is judged by output.
 - 2026-11-28: owner-requested P1.1 audit (EV-43), four decisions (EV-44), corrections (EV-45); fixes on branch `audit-p1.1`.
+- 2026-11-29: P1.1 audit closed after two fix rounds, READY TO MERGE (EV-46, EV-49, EV-50). Open and non-blocking: audit F-07, F-25.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
