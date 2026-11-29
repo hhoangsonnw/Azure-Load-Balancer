@@ -1,0 +1,268 @@
+package runrecord
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const (
+	unavailable   = "unavailable"
+	notApplicable = "not_applicable"
+)
+
+type container struct {
+	Name, Status string
+	CPUSet       string `json:"cpuset_cpus"`
+	NanoCPUs     int64  `json:"nano_cpus"`
+	CPUQuota     int64  `json:"cpu_quota"`
+	CPUPeriod    int64  `json:"cpu_period"`
+}
+
+type environment struct {
+	Name, Scenario string
+	StartedAt      string `json:"started_at"`
+	GitCommit      string `json:"git_commit"`
+	ConfigHash     string `json:"config_hash"`
+	K6ExitCode     int    `json:"k6_exit_code"`
+	Containers     []container
+	Load           struct {
+		Policy string
+		Seed   json.RawMessage
+		Rate   json.Number `json:"rate_per_s"`
+	}
+}
+
+type checks struct {
+	Samples int      `json:"generator_cpu_samples"`
+	Mean    any      `json:"generator_cpu_mean_pct"`
+	Peak    any      `json:"generator_cpu_peak_pct"`
+	Limit   any      `json:"generator_cpu_limit_pct"`
+	Dropped any      `json:"dropped_share"`
+	Valid   bool     `json:"run_valid"`
+	Reasons []string `json:"invalid_reasons"`
+}
+
+func Write(dir, csvPath, signal string) (bool, error) {
+	env, err := readJSON[environment](filepath.Join(dir, "env.json"))
+	if err != nil {
+		return false, fmt.Errorf("read env.json: %w", err)
+	}
+	samples, err := readSamples(filepath.Join(dir, "k6_cpu.log"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("read k6_cpu.log: %w", err)
+	}
+	summary, summaryErr := readJSON[struct {
+		Metrics metrics
+	}](filepath.Join(dir, "summary.json"))
+	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal)
+	data, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "checks.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, writeErr := file.Write(append(data, '\n'))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return false, err
+	}
+	return result.Valid, Append(csvPath, row)
+}
+
+type metrics map[string]map[string]json.RawMessage
+
+func evaluate(env environment, summary metrics, summaryErr error, samples []float64, signal string) ([]string, checks) {
+	result := checks{
+		Samples: len(samples), Mean: unavailable, Peak: unavailable, Limit: unavailable, Dropped: unavailable,
+		Reasons: []string{},
+	}
+	cpuLimits, k6CPUs, labFailures := labSettings(env)
+	if k6CPUs > 0 {
+		result.Limit = 80 * k6CPUs
+	}
+	if len(samples) == 0 {
+		result.Reasons = append(result.Reasons, "generator CPU unavailable: no samples")
+	} else {
+		var mean, peak float64
+		for i, sample := range samples {
+			mean += (sample - mean) / float64(i+1)
+			peak = max(peak, sample)
+		}
+		result.Mean, result.Peak = mean, peak
+		if k6CPUs > 0 && peak > float64(80*k6CPUs) {
+			result.Reasons = append(result.Reasons, fmt.Sprintf("generator CPU peak %g%% exceeds %d%%", peak, 80*k6CPUs))
+		}
+	}
+
+	missing := []string{}
+	number := func(metric, stat string, count bool) string {
+		if summaryErr != nil {
+			return unavailable
+		}
+		value := string(summary[metric][stat])
+		if count {
+			if _, err := strconv.ParseUint(value, 10, 64); err == nil {
+				return value
+			}
+		} else if n, err := strconv.ParseFloat(value, 64); err == nil && n >= 0 && !math.IsInf(n, 0) {
+			return value
+		}
+		missing = append(missing, metric+"."+stat)
+		return unavailable
+	}
+	attempts := number("http_reqs{scenario:measure}", "count", true)
+	successes := number("measured_successful_requests", "count", true)
+	dropped := number("dropped_iterations{scenario:measure}", "count", true)
+	p50, p95, p99 := unavailable, unavailable, unavailable
+	if successes != "0" {
+		p50 = number("measured_success_duration", "p(50)", false)
+		p95 = number("measured_success_duration", "p(95)", false)
+		p99 = number("measured_success_duration", "p(99)", false)
+	}
+	a, attemptErr := strconv.ParseUint(attempts, 10, 64)
+	d, dropErr := strconv.ParseUint(dropped, 10, 64)
+	if attemptErr == nil && dropErr == nil && (a != 0 || d != 0) {
+		result.Dropped = float64(d) / (float64(a) + float64(d))
+		// d/(a+d) > 1/100 iff d > floor(a/99).
+		if d > a/99 {
+			result.Reasons = append(result.Reasons, fmt.Sprintf("dropped share exceeds 1%% (%d dropped, %d attempts)", d, a))
+		}
+	}
+	if env.K6ExitCode != 0 {
+		result.Reasons = append(result.Reasons, fmt.Sprintf("k6 exit code %d", env.K6ExitCode))
+	}
+	if len(labFailures) != 0 {
+		result.Reasons = append(result.Reasons, "lab check failed: "+strings.Join(labFailures, ", "))
+	}
+	if summaryErr != nil {
+		result.Reasons = append(result.Reasons, "k6 summary missing or unreadable")
+	} else if len(missing) != 0 {
+		result.Reasons = append(result.Reasons, "k6 summary missing metrics: "+strings.Join(missing, ", "))
+	}
+	if strings.HasSuffix(env.GitCommit, "-dirty") {
+		result.Reasons = append(result.Reasons, "uncommitted changes in run inputs")
+	}
+	if signal != "" {
+		result.Reasons = append(result.Reasons, "interrupted by "+signal)
+	}
+
+	result.Valid = len(result.Reasons) == 0
+	reason, fallback := notApplicable, notApplicable
+	if !result.Valid {
+		reason = strings.Join(result.Reasons, "; ")
+	}
+	if env.Load.Policy == "halb" {
+		fallback = unavailable
+	}
+	seed := string(env.Load.Seed)
+	if len(seed) != 0 && seed[0] == '"' {
+		_ = json.Unmarshal(env.Load.Seed, &seed)
+	}
+	row := []string{env.Name, env.StartedAt, "local", env.Scenario, seed, env.Load.Policy, notApplicable,
+		cpuLimits, env.Load.Rate.String(), attempts, successes, dropped, p50, p95, p99,
+		unavailable, fallback, notApplicable, notApplicable, notApplicable, notApplicable,
+		strconv.FormatBool(result.Valid), reason, env.GitCommit, env.ConfigHash}
+	return row, result
+}
+
+func labSettings(env environment) (string, uint64, []string) {
+	byName := make(map[string]container)
+	for _, c := range env.Containers {
+		byName[c.Name] = c
+	}
+	var limits, failures []string
+	var k6CPUs uint64
+	for _, service := range []string{"proxy", "worker1", "worker2", "worker3", "k6"} {
+		name := service
+		if service == "k6" {
+			name = "cloudadapt-k6-" + env.Name
+		}
+		c, ok := byName[name]
+		if !ok && service != "k6" {
+			// Compose's default name includes the project and replica number.
+			c, ok = byName["cloudadapt-"+service+"-1"]
+			if !ok {
+				c, ok = byName["cloudadapt_"+service+"_1"]
+			}
+		}
+		if !ok {
+			failures = append(failures, service+" has no inspectable container")
+			continue
+		}
+		if service != "k6" && c.Status != "running" {
+			failures = append(failures, service+" is "+c.Status)
+		}
+		part := service + "=cpuset:" + c.CPUSet
+		if c.NanoCPUs > 0 {
+			n := fmt.Sprintf("%d.%09d", c.NanoCPUs/1e9, c.NanoCPUs%1e9)
+			part += ",cpus:" + strings.TrimRight(strings.TrimRight(n, "0"), ".")
+		}
+		if c.CPUQuota > 0 {
+			part += fmt.Sprintf(",quota:%d/%d", c.CPUQuota, c.CPUPeriod)
+		}
+		limits = append(limits, part)
+		count := cpuCount(c.CPUSet)
+		if count == 0 {
+			failures = append(failures, fmt.Sprintf("%s has invalid cpuset %q", service, c.CPUSet))
+		}
+		if service == "k6" {
+			k6CPUs = count
+		}
+	}
+	if len(limits) != 5 {
+		return unavailable, k6CPUs, failures
+	}
+	return strings.Join(limits, ";"), k6CPUs, failures
+}
+
+func cpuCount(cpuset string) uint64 {
+	type interval struct{ low, high uint64 }
+	var ranges []interval
+	for _, part := range strings.Split(cpuset, ",") {
+		start, end, hasRange := strings.Cut(part, "-")
+		if !hasRange {
+			end = start
+		}
+		low, errLow := strconv.ParseUint(start, 10, 32)
+		high, errHigh := strconv.ParseUint(end, 10, 32)
+		if errLow != nil || errHigh != nil || low > high {
+			return 0
+		}
+		ranges = append(ranges, interval{low, high})
+	}
+	sort.Slice(ranges, func(i, j int) bool { return ranges[i].low < ranges[j].low })
+	var count, next uint64
+	for _, r := range ranges {
+		if low := max(next, r.low); low <= r.high {
+			count += r.high - low + 1
+			next = r.high + 1
+		}
+	}
+	return count
+}
+
+func readSamples(path string) ([]float64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	var samples []float64
+	reader := bufio.NewScanner(file)
+	for reader.Scan() {
+		text, ok := strings.CutSuffix(strings.TrimSpace(reader.Text()), "%")
+		if value, err := strconv.ParseFloat(text, 64); ok && err == nil && value >= 0 && !math.IsInf(value, 0) {
+			samples = append(samples, value)
+		}
+	}
+	return samples, reader.Err()
+}

@@ -2,9 +2,10 @@
 // TARGET, RATE, WARMUP, DURATION, and VUS are required environment variables.
 import http from 'k6/http';
 import { scenario } from 'k6/execution';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const measuredSuccessfulRequests = new Counter('measured_successful_requests');
+const measuredSuccessDuration = new Trend('measured_success_duration', true);
 
 export const options = {
   scenarios: {
@@ -26,6 +27,7 @@ export const options = {
   },
   thresholds: {
     measured_successful_requests: ['count>=10000'],
+    measured_success_duration: ['p(99)>=0'],
     dropped_iterations: ['count>=0'],
     'http_reqs{scenario:measure}': ['count>=0'],
     'http_req_duration{scenario:measure}': ['p(99)>=0'],
@@ -36,8 +38,12 @@ export const options = {
 };
 
 export default function () {
+  if (scenario.name === 'measure' && scenario.iterationInTest === 0) {
+    console.log('measure_start');
+  }
   const res = http.get(__ENV.TARGET + '/light');
   if (scenario.name === 'measure' && res.status === 200) {
     measuredSuccessfulRequests.add(1);
+    measuredSuccessDuration.add(res.timings.duration);
   }
 }

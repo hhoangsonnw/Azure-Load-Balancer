@@ -3,6 +3,8 @@ package repo_test
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -80,6 +83,10 @@ func TestPilotScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	recordTool := filepath.Join(t.TempDir(), "runrecord")
+	if output, err := exec.Command("go", "build", "-o", recordTool, "./cmd/runrecord").CombinedOutput(); err != nil {
+		t.Fatalf("build runrecord: %v\n%s", err, output)
+	}
 	tests := []struct {
 		name, env, diagnostic, existing string
 		exit, k6Exit                    int
@@ -97,10 +104,15 @@ func TestPilotScript(t *testing.T) {
 		{name: "short-warmup", env: "WARMUP=29s", diagnostic: "WARMUP", exit: 2},
 		{name: "long-warmup", env: "WARMUP=61s", diagnostic: "WARMUP", exit: 2},
 		{name: "fractional-warmup", env: "WARMUP=30.5s", diagnostic: "WARMUP", exit: 2},
-		{name: "existing-env", existing: "env", diagnostic: "Output already exists", exit: 2},
-		{name: "existing-summary", existing: "summary", diagnostic: "Output already exists", exit: 2},
+		{name: "invalid-scenario", env: "SCENARIO=bad/name", diagnostic: "SCENARIO", exit: 2},
+		{name: "reserved-scenario", env: "SCENARIO=not_applicable", diagnostic: "SCENARIO", exit: 2},
+		{name: "existing-folder", existing: "folder", diagnostic: "Output already exists", exit: 2},
+		{name: "existing-run-id", existing: "csv", diagnostic: "run_id already exists", exit: 2},
 		{name: "locked-project", diagnostic: "Cannot acquire the pilot lock", exit: 1},
 		{name: "success"},
+		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
+		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
+		{name: "interrupted-hup", env: "SIGNAL=HUP", k6Exit: 129, exit: 129},
 		{name: "custom-load", env: "POLICY=quote\"\\\n\t\x01"},
 		{name: "k6-threshold-failed", k6Exit: 99, exit: 99},
 		{name: "stopped-worker-k6-failed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", k6Exit: 99, exit: 99},
@@ -110,6 +122,8 @@ func TestPilotScript(t *testing.T) {
 		{name: "missing-cpuset", env: "NO_CPUSET=worker2", diagnostic: "worker2 has an empty cpuset_cpus", exit: 1},
 		{name: "unready-proxy", env: "HTTP_CODE=503", diagnostic: "after 30 attempts", exit: 1},
 		{name: "failed-build", env: "UP_EXIT=1", exit: 1},
+		{name: "failed-launch", env: "LAUNCH_FAILED=1", diagnostic: "k6 container never started", k6Exit: 125, exit: 125},
+		{name: "missing-k6-at-launch", env: "LAUNCH_FAILED=missing", diagnostic: "k6 container never started", k6Exit: 125, exit: 125},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,7 +134,7 @@ func TestPilotScript(t *testing.T) {
 			log := filepath.Join(dir, "calls")
 			scriptPath := filepath.Join(root, "experiments", "pilot.sh")
 			lock := filepath.Join(raw, ".pilot-lock")
-			for _, path := range []string{raw, bin, filepath.Dir(scriptPath)} {
+			for _, path := range []string{raw, bin, filepath.Dir(scriptPath), filepath.Join(root, "config")} {
 				if err := os.MkdirAll(path, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -135,15 +149,10 @@ func TestPilotScript(t *testing.T) {
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
 			write(filepath.Join(bin, "curl"), []byte("#!/bin/bash\nprintf 'curl %s\\n' \"$*\" >> \"$CALL_LOG\"\nprintf '%s' \"${HTTP_CODE:-200}\"\n"))
 			write(filepath.Join(bin, "sleep"), []byte("#!/bin/bash\nprintf 'sleep %s\\n' \"$*\" >> \"$CALL_LOG\"\n"))
-			for _, command := range []string{"date", "dirname", "mkdir", "rmdir"} {
-				realPath, err := exec.LookPath(command)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(realPath, filepath.Join(bin, command)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			write(filepath.Join(root, "config", "proxy.compose.json"), []byte("{}"))
+			write(filepath.Join(root, "config", "worker.json"), []byte("{}"))
+			write(filepath.Join(bin, "go"), []byte("#!/bin/bash\n[[ $1 == build && $2 == -o && $4 == ./cmd/runrecord ]] && cp \"$RECORD_TOOL\" \"$3\"\n"))
+			write(filepath.Join(bin, "git"), []byte("#!/bin/bash\ncase $1 in rev-parse) printf '%040d\\n' 1;; status) :;; *) exit 1;; esac\n"))
 			args := []string{tc.name}
 			var extraEnv []string
 			if tc.env != "" {
@@ -157,19 +166,35 @@ func TestPilotScript(t *testing.T) {
 			case "invalid-name":
 				args[0] = "../invalid"
 			case "custom-load":
-				extraEnv = append(extraEnv, "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s")
+				extraEnv = append(extraEnv, "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
 			case "locked-project":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			existing := filepath.Join(raw, tc.name+"-"+tc.existing+".json")
-			if tc.existing != "" {
-				write(existing, []byte("keep"))
+			runDir := filepath.Join(raw, tc.name)
+			csvPath := filepath.Join(root, "results", "runs.csv")
+			var existingPath, original string
+			switch tc.existing {
+			case "folder":
+				if err := os.Mkdir(runDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				existingPath, original = filepath.Join(runDir, "keep"), "keep"
+			case "csv":
+				existingPath = csvPath
+				original = pilotCSVHeader + "\n" + tc.name + strings.Repeat(",keep", 24) + "\n"
 			}
-			cmd := exec.Command(scriptPath, args...)
+			if existingPath != "" {
+				write(existingPath, []byte(original))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, scriptPath, args...)
 			cmd.Dir = dir
-			cmd.Env = append([]string{"PATH=" + bin, "CALL_LOG=" + log, "RATE=200", "VUS=50", "DURATION=60s", fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)
+			cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "RATE=200", "VUS=50", "DURATION=60s",
+				fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			output, err := cmd.Output()
@@ -189,8 +214,8 @@ func TestPilotScript(t *testing.T) {
 				if !os.IsNotExist(err) {
 					t.Fatalf("validation reached Docker or curl: %s (%v)", calls, err)
 				}
-				if tc.existing != "" {
-					if got, err := os.ReadFile(existing); err != nil || string(got) != "keep" {
+				if existingPath != "" {
+					if got, err := os.ReadFile(existingPath); err != nil || string(got) != original {
 						t.Fatalf("existing output changed: %q (%v)", got, err)
 					}
 				}
@@ -219,12 +244,30 @@ func TestPilotScript(t *testing.T) {
 				if strings.Contains(trace, "--profile pilot run") {
 					t.Fatalf("k6 started before the lab was ready:\n%s", trace)
 				}
-				if _, err := os.Stat(filepath.Join(raw, tc.name+"-env.json")); !os.IsNotExist(err) {
-					t.Errorf("expected no environment record: %v", err)
+				if _, err := os.Stat(csvPath); !os.IsNotExist(err) {
+					t.Errorf("expected no CSV record: %v", err)
 				}
 				return
 			}
-			checkPilotEnv(t, raw, tc.name, trace, tc.k6Exit)
+			if strings.Contains(tc.env, "LAUNCH_FAILED=") {
+				if _, err := os.Stat(csvPath); !os.IsNotExist(err) {
+					t.Errorf("expected no CSV record after failed launch: %v", err)
+				}
+				return
+			}
+			checkPilotEnv(t, runDir, tc.name, trace, tc.k6Exit)
+			checkPilotArtifacts(t, runDir, csvPath, tc.name, trace, string(output), tc.exit)
+			if pidData, err := os.ReadFile(log + ".pid"); err == nil {
+				var pid int
+				if _, err := fmt.Sscanf(string(pidData), "%d", &pid); err != nil {
+					t.Fatal(err)
+				}
+				if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+					t.Errorf("k6 process %d still exists: %v", pid, err)
+				}
+			} else {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -234,40 +277,47 @@ func TestPilotK6Script(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"measured_successful_requests: ['count>=10000']", "scenario.name === 'measure'"} {
+	for _, want := range []string{"measured_successful_requests: ['count>=10000']",
+		"scenario.name === 'measure' && scenario.iterationInTest === 0", "console.log('measure_start')",
+		"new Trend('measured_success_duration', true)", "measured_success_duration: ['p(99)>=0']"} {
 		if !strings.Contains(string(script), want) {
 			t.Errorf("pilot.js is missing %q", want)
 		}
+	}
+	if !regexp.MustCompile(`scenario.name === 'measure' && res.status === 200[^}]*measuredSuccessDuration.add\(res.timings.duration\)`).Match(script) {
+		t.Error("pilot.js must record durations for measured successes only")
 	}
 	if !regexp.MustCompile(`measure:\s*\{[^}]*startTime: __ENV\.WARMUP`).Match(script) {
 		t.Error("pilot.js measure scenario must start after __ENV.WARMUP")
 	}
 }
 
-func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
+func checkPilotEnv(t *testing.T, runDir, name, trace string, wantExit int) {
 	t.Helper()
 	k6Name := "cloudadapt-k6-" + name
 	policy, seed, rate, vus, warmup, duration := "rr", "1", "200", "50", "30s", "60s"
-	wantSeed := "1"
+	wantSeed, wantScenario := "1", "pilot"
 	if name == "custom-load" {
 		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0x2", "0200", "050", "60s", "060s"
-		wantSeed = `"0x2"`
+		wantSeed, wantScenario = `"0x2"`, "Smoke.A-1"
 	}
-	wantRun := "--profile pilot run --no-deps --name " + k6Name + " k6 run -e TARGET=http://proxy:8080 -e RATE=" + rate +
-		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --summary-export=/results/" + name + "-summary.json /scripts/pilot.js\n"
+	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=http://proxy:8080 -e RATE=" + rate +
+		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
 	if !strings.Contains(trace, wantRun) || !strings.Contains(trace, "seed="+seed+"\n") ||
 		!strings.Contains(trace, "http://127.0.0.1:18080/light\n"+wantRun) {
 		t.Fatalf("unexpected pilot invocation:\n%s", trace)
 	}
-	contents, err := os.ReadFile(filepath.Join(raw, name+"-env.json"))
+	contents, err := os.ReadFile(filepath.Join(runDir, "env.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var manifest struct {
-		Name      string
-		StartedAt string `json:"started_at"`
-		ExitCode  int    `json:"k6_exit_code"`
-		Docker    struct {
+		Name, Scenario string
+		GitCommit      string `json:"git_commit"`
+		ConfigHash     string `json:"config_hash"`
+		StartedAt      string `json:"started_at"`
+		ExitCode       int    `json:"k6_exit_code"`
+		Docker         struct {
 			ServerVersion string `json:"server_version"`
 			OS            string `json:"operating_system"`
 			NCPU          int
@@ -282,6 +332,9 @@ func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 		Containers []struct {
 			Name, Image, Status string
 			CPUSet              string `json:"cpuset_cpus"`
+			NanoCPUs            int64  `json:"nano_cpus"`
+			CPUQuota            int64  `json:"cpu_quota"`
+			CPUPeriod           int64  `json:"cpu_period"`
 		}
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(contents)))
@@ -290,7 +343,8 @@ func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 		t.Fatalf("invalid environment JSON: %v\n%s", err, contents)
 	}
 	if _, err := time.Parse(time.RFC3339, manifest.StartedAt); err != nil || !strings.HasSuffix(manifest.StartedAt, "Z") ||
-		manifest.Name != name || manifest.ExitCode != wantExit {
+		manifest.Name != name || manifest.ExitCode != wantExit || manifest.Scenario != wantScenario ||
+		manifest.GitCommit != fmt.Sprintf("%040d", 1) || len(manifest.ConfigHash) != 64 {
 		t.Errorf("invalid run identity or exit code:\n%s", contents)
 	}
 	if docker := manifest.Docker; docker.ServerVersion != "stub-version" || docker.OS != "Stub \"Docker\"" ||
@@ -309,18 +363,86 @@ func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 		delete(wantCPU, "worker2")
 	}
 	for _, container := range manifest.Containers {
-		cpus, exists := wantCPU[container.Name]
+		service := container.Name
+		if strings.HasPrefix(service, "cloudadapt-") && strings.HasSuffix(service, "-1") {
+			service = strings.TrimSuffix(strings.TrimPrefix(service, "cloudadapt-"), "-1")
+		}
+		cpus, exists := wantCPU[service]
 		wantStatus := "running"
-		if container.Name == k6Name || (container.Name == "worker2" && strings.HasPrefix(name, "stopped-worker-")) {
+		if container.Name == k6Name || (service == "worker2" && strings.HasPrefix(name, "stopped-worker-")) {
 			wantStatus = "exited"
 		}
-		if !exists || container.CPUSet != cpus || container.Image != "stub:"+container.Name || container.Status != wantStatus {
+		if !exists || container.CPUSet != cpus || container.Image != "stub:"+service || container.Status != wantStatus || container.CPUPeriod != 100000 {
 			t.Errorf("unexpected container: %+v", container)
 		}
-		delete(wantCPU, container.Name)
+		delete(wantCPU, service)
 	}
 	if len(wantCPU) != 0 {
 		t.Errorf("missing containers: %v", wantCPU)
+	}
+}
+
+const pilotCSVHeader = "run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash"
+
+func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output string, exit int) {
+	t.Helper()
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	rows, err := csv.NewReader(strings.NewReader(read(csvPath))).ReadAll()
+	if err != nil || len(rows) != 2 || len(rows[1]) != 25 || rows[1][0] != name {
+		t.Fatalf("unexpected CSV: %v, %q", err, rows)
+	}
+	if rows[1][21] != fmt.Sprint(exit == 0) {
+		t.Errorf("unexpected validity, row: %q", rows[1])
+	}
+	k6Output := "warmup\nmeasure_start\n"
+	if got := read(filepath.Join(runDir, "k6.log")); got != k6Output || !strings.Contains(output, got) {
+		t.Errorf("console log = %q, output = %q", got, output)
+	}
+	summaryPath := filepath.Join(runDir, "summary.json")
+	if got := read(summaryPath); !json.Valid([]byte(got)) {
+		t.Errorf("invalid summary: %s", got)
+	}
+	if info, err := os.Stat(summaryPath); err != nil {
+		t.Fatal(err)
+	} else if info.Mode().Perm()&0o022 != 0 {
+		t.Errorf("summary remains writable by other users: %v", info.Mode())
+	}
+	if got := read(filepath.Join(runDir, "services.log")); got != "lab event\n" ||
+		!strings.Contains(trace, "logs --no-color --timestamps proxy worker1 worker2 worker3\n") {
+		t.Errorf("event log = %q; trace:\n%s", got, trace)
+	}
+	var result struct {
+		Samples int      `json:"generator_cpu_samples"`
+		Peak    float64  `json:"generator_cpu_peak_pct"`
+		Valid   bool     `json:"run_valid"`
+		Reasons []string `json:"invalid_reasons"`
+	}
+	data := read(filepath.Join(runDir, "checks.json"))
+	if err := json.Unmarshal([]byte(data), &result); err != nil || result.Samples != 1 || result.Peak != 160 || result.Valid != (exit == 0) {
+		t.Errorf("unexpected checks: %v, %s", err, data)
+	}
+	if got := read(filepath.Join(runDir, "k6_cpu.log")); got != "160.00%\n" ||
+		strings.Count(trace, "stats measure\n") != 2 || strings.Contains(trace, "stats warmup") {
+		t.Errorf("sample log = %q; trace:\n%s", got, trace)
+	}
+	wantReason := "not_applicable"
+	switch {
+	case strings.HasPrefix(name, "interrupted-"):
+		wantReason = "interrupted by SIG" + strings.ToUpper(strings.TrimPrefix(name, "interrupted-"))
+	case strings.HasPrefix(name, "stopped-worker"), name == "missing-worker", name == "uninspectable-worker", name == "missing-cpuset":
+		wantReason = "lab check failed"
+	case name == "k6-threshold-failed":
+		wantReason = "k6 exit code 99"
+	}
+	if !strings.Contains(rows[1][22], wantReason) {
+		t.Errorf("reason = %q, want %q", rows[1][22], wantReason)
 	}
 }
 
@@ -329,6 +451,7 @@ set -eu
 case "$1" in
     compose)
         [[ $2 == -f && $3 == */deploy/compose.yaml && $4 == --project-name && $5 == cloudadapt ]]
+        raw=${3%/deploy/compose.yaml}/results/raw
         shift 5
         printf '%s\n' "$*" >> "$CALL_LOG"
         case "$1" in
@@ -342,7 +465,34 @@ case "$1" in
                 [[ $2 == -q ]]
                 if [[ $3 != "${MISSING_SERVICE:-}" ]]; then printf 'id-%s\n' "$3"; fi
                 ;;
-            --profile) if [[ $3 == run ]]; then exit "${K6_EXIT:-0}"; fi ;;
+            --profile)
+                if [[ $3 == run ]]; then
+                    [[ $4 == -T && $6 == --name ]]
+                    if [[ -n ${LAUNCH_FAILED:-} ]]; then
+                        printf 'docker: failed to start k6\n' >&2
+                        exit "$K6_EXIT"
+                    fi
+                    printf '%s\n' "$$" > "$CALL_LOG.pid"
+                    for arg in "$@"; do
+                        if [[ $arg == --summary-export=/results/* ]]; then
+                            out=$raw/${arg#--summary-export=/results/}
+                        fi
+                    done
+                    [[ $(ls -ld "$out" | cut -c9) == w ]]
+                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
+                    printf 'warmup\n'
+                    /bin/sleep 0.25
+                    touch "$CALL_LOG.measure"
+                    printf 'measure_start\n' >&2
+                    until [[ -f $CALL_LOG.stopped ]]; do /bin/sleep 0.02; done
+                    if [[ -n ${SIGNAL:-} ]]; then
+                        kill -s "$SIGNAL" "$PPID"
+                        until [[ -f $CALL_LOG.killed ]]; do /bin/sleep 0.02; done
+                    fi
+                    exit "${K6_EXIT:-0}"
+                fi
+                ;;
+            logs) printf 'lab event\n' ;;
             down) ;;
             *) exit 70 ;;
         esac
@@ -351,7 +501,30 @@ case "$1" in
         [[ $2 == --format && $3 == *'.ServerVersion'*'.OperatingSystem'*'.NCPU'*'.MemTotal'* ]]
         printf '%s\n' '{"server_version":"stub-version","operating_system":"Stub \"Docker\"","ncpu":8,"mem_total_bytes":8589934592}'
         ;;
+    kill)
+        [[ $2 == --signal ]]
+        touch "$CALL_LOG.killed"
+        ;;
+    stats)
+        [[ $2 == --no-stream && $3 == --format && $4 == '{{.CPUPerc}}' ]]
+        if [[ ! -f $CALL_LOG.measure ]]; then
+            printf 'stats warmup\n' >> "$CALL_LOG"
+            exit 72
+        fi
+        printf 'stats measure\n' >> "$CALL_LOG"
+        if [[ ! -f $CALL_LOG.first ]]; then
+            touch "$CALL_LOG.first"
+            printf '160.00%%\n'
+        else
+            touch "$CALL_LOG.stopped"
+            printf '190.00%%\n'
+        fi
+        ;;
     inspect)
+        if [[ $2 == --format && $3 == '{{.State.Running}}' ]]; then
+            if [[ -f $CALL_LOG.stopped ]]; then printf 'false\n'; else printf 'true\n'; fi
+            exit 0
+        fi
         [[ $2 == --format && $3 == *'.Name'*'.Config.Image'*'"status":{{json .State.Status}},'*'.HostConfig.CpusetCpus'* ]] || exit 71
         name=${4#id-}
         [[ $name != "${UNINSPECTABLE_SERVICE:-}" ]] || exit 71
@@ -366,7 +539,16 @@ case "$1" in
         if [[ $name == "${NO_CPUSET:-}" ]]; then cpu=; fi
         status=running
         if [[ $name == "${STOPPED_SERVICE:-}" || $name == cloudadapt-k6-* ]]; then status=exited; fi
-        printf '{"name":"%s","image":"stub:%s","status":"%s","cpuset_cpus":"%s"}\n' "$name" "$name" "$status" "$cpu"
+        container=$name
+        if [[ $4 == id-* ]]; then container=cloudadapt-$name-1; fi
+        if [[ $name == cloudadapt-k6-* && -n ${LAUNCH_FAILED:-} ]]; then
+            if [[ $LAUNCH_FAILED == missing ]]; then
+                printf 'Error: No such object: %s\n' "$name" >&2
+                exit 1
+            fi
+            status=created
+        fi
+        printf '{"name":"%s","image":"stub:%s","status":"%s","cpuset_cpus":"%s","nano_cpus":0,"cpu_quota":0,"cpu_period":100000}\n' "$container" "$name" "$status" "$cpu"
         ;;
     *) exit 72 ;;
 esac
