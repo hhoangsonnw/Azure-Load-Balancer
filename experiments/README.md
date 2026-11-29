@@ -31,6 +31,7 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `WARMUP` defaults to `30s` and must be a whole number of seconds written `<n>s` from 30s to 60s (NFR-02).
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
+- The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
 
 ### Outputs
 - `results/raw/<name>-env.json`: records Docker CPU and memory, each container's applied cpuset, the load settings, and the k6 exit code.
@@ -39,8 +40,10 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 Files are never overwritten, so use a new name per run. Exit 99 means too few successful requests (< 10,000 in measurement).
 
 ## How to read results
-- Only `{scenario:measure}` metrics and `measured_successful_requests` exclude warm-up.
-- The other metrics include warm-up.
+- Only `{scenario:measure}` metrics and `measured_successful_requests` exclude warm-up. The other metrics include warm-up.
+- The `rate` field of a `{scenario:measure}` metric is its count divided by the WHOLE run including warm-up, so it must not be used. Achieved rate = measured count / DURATION in seconds. Offered rate is RATE.
+- In the summary export, a threshold value of `false` means the threshold was NOT crossed (passed); `true` means it was crossed (failed).
+- In `http_req_failed{scenario:measure}`, `value` is the failed share; `passes` counts failed requests and `fails` counts requests that did not fail.
 
 ## Not checked yet
 - Generator CPU <= 80% and dropped iterations <= 1% (NFR-01) and the CSV run record come with PB-17.
