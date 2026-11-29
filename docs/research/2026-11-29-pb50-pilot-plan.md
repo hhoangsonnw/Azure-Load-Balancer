@@ -34,7 +34,7 @@ Purpose [O]: a valid sustainable pilot load without the full PB-24 calibration. 
 | Setup | Pinned lab (PB-16), run records (PB-17), forwarding deadline (PB-53), passive health off |
 | Request mix | `GET /light` only, so completions overlap as little as possible |
 | Steps | Constant arrival rate from 100 requests/s in steps of 100, each 30 s warm-up, then the larger of 60 s and 10,500 ÷ rate seconds, rounded up to 10 s (NFR-02) |
-| Sustainable | Highest step whose run is valid (NFR-01) and at least 99% successful (NFR-10's figure); stop at the first step that fails either. A failing step is reported and used for nothing else |
+| Sustainable | Highest step whose run is valid (NFR-01), has at least 10,000 successful requests (NFR-02) and is at least 99% successful (NFR-10's figure). The first step that fails any of these ends the climb, is labelled with what it misses, and is used for nothing else |
 | Cases | Three workers, and two (one stopped) |
 | Pilot rate | 50% of the two-worker figure (E01 uses about 50% of capacity), so one ejection does not overload |
 
@@ -45,7 +45,8 @@ Common [P]: offered rate = pilot rate; warm-up 30 s, excluded; observation **D**
 setting. Times below are requested times from the start of observation. Two amounts are drawn from
 the run's seed and so are shared by all paired runs: `o`, uniform from 0 to 2 s (one readiness probe
 interval, EV-45), and `u`, uniform from 0 to 10 s (the longest cooldown). The faulted worker is
-`worker1` unless stated.
+`worker1` unless stated. The seeded variation of PF2's fault length, shared by paired runs, and the
+70 s minimum are owner decisions [O]; the ranges of `o` and `u` and the rest of the formula are [P].
 
 | ID | Scenario | Policies | Profile | Fault timing [P] | Measures |
 |---|---|---|---|---|---|
@@ -78,11 +79,13 @@ offset between the two.
 **Exposure [O: record it, and never treat a burst with too little traffic as a successful test; rule
 P].** The worker records the requests it received and failed in each activation. A PF3a or PF3b
 instance is **exposed** if the worker failed all N requests, or the setting ejected that backend
-during the instance after at least its threshold of them had failed. Otherwise it is insufficient:
-neither a pass nor a score. If any run of a scenario, policy and seed has an insufficient instance,
-all settings of that scenario, policy and seed are repeated once, keeping them paired; if it happens
-again, stop and ask. PF1 and PF2 record their exposure too; a PF1 or PF2 run in which the faulted
-worker received no request while active is reported as such and not read as protection.
+during the instance after at least its threshold of them had failed. A PF1, PF2 or PF5 activation is
+exposed if the faulted worker received at least one request while it was active. Otherwise the
+instance is insufficient: neither a pass nor a score. If any run of a scenario, policy and seed has
+an insufficient instance, all settings of that scenario, policy and seed are repeated once, keeping
+them paired; if it happens again, stop and ask. A setting already rejected needs no further
+exposure. Every faulted run ends with the fault switched off, after the observation ends where the
+scenario has no earlier switch-off, so that every activation has its counts.
 
 **Consecutive under concurrency [P].** Consecutive means the order in which the proxy applies
 outcomes (ADR-11 §6). Requests already in flight can interleave successes, so every run with the
@@ -145,7 +148,7 @@ Reject a setting if:
 | ID | Rejection test | From the EV-59 priority |
 |---|---|---|
 | X-1 | Any ejection in a PF6 run | 4 |
-| X-2 | Any ejection in an exposed PF3a run | 2 |
+| X-2 | Any ejection in an exposed PF3a instance | 2 |
 | X-3 | In any run: more than 1 ejected backend, or more than one designated probe in flight for a backend | 6 |
 | X-4 | A repaired backend in PF2 or PF3b not CLOSED when its recovery window ends | 6 |
 | X-5 | Selection only: median paired PF6 P95 more than 5% above mechanism off, for any policy. Applied only if every A/A pair differs by less than 5%; otherwise stop and ask | 5 |
@@ -187,8 +190,12 @@ decide almost alone.
 ## 8. Integrated system and generality check (PB-52, AC-49, AC-55)
 
 The selected setting runs on all six policies, and on the latency variant if PB-51 included it [O].
-Pass [P]: each runs PF1, PF2 and PF6 once, and `rr` and `lr` also run PF3a and the three PF3b sizes
-(exposure rule of §4); X-1 to X-4 do not fire and the integration criteria of AC-55 hold. On a failure, report, freeze nothing and ask. HALB uses provisional values (ADR-11 L-7).
+Pass [P]: each runs PF1, PF2 and PF6 once, and every one except plain `lrt` also runs PF3a and the
+three PF3b sizes (exposure rule of §4); X-1 to X-4 do not fire and the integration criteria of AC-55
+hold. Leaving plain `lrt` out of PF3 here follows the owner's statement that it remains in PF1, PF2
+and PF6, which was given for parameter selection; it is put to the owner with this rule. On a
+failure, report, freeze nothing and ask. HALB uses provisional values (ADR-11 L-7). Whether the pass
+rule is acceptable is part of OQ-47.
 
 ## 9. Enhanced latency baseline: inclusion check (PB-51)
 
@@ -235,7 +242,7 @@ set in PB-29.
 |---|---|---|
 | PB-54 | §3 table: mix, steps, sustainable rule, two-worker margin | [P] |
 | PB-49 | burst count mechanism and signal pair; delay and count bounds | [P] OQ-51; [D] OQ-14 |
-| PB-50 | offered load, warm-up 30 s, duration D, fault timings with `o` and `u`, faulted worker, exposure rule, `lrt` in PF5 (§4), repetitions and seeds, invalid-run rule (§6) | [P] |
+| PB-50 | offered load, warm-up 30 s, duration formula, fault timings and the ranges of `o` and `u`, faulted worker, exposure rule, `lrt` in PF5 (§4), repetitions and seeds, invalid-run rule (§6). Already approved: PF2 length variation and the 70 s minimum | [P] |
 | PB-50 | F and R averaging and 20 s window, X-1 to X-5, J, δF, δR, w, screening cut, spread and tie rules (§7) | [P] |
 | PB-51 | interval, n, W, s, T, evaluation budget, PF4 delay and timing | [D] OQ-48 |
 | PB-52 | pass rule and action on failure (§8) | [P] |
