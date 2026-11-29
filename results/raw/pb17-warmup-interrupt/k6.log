@@ -1,0 +1,101 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /scripts/pilot.js
+        output: -
+
+     scenarios: (100.00%) 2 scenarios, 100 max VUs, 2m0s max duration (incl. graceful stop):
+              * warmup: 200.00 iterations/s for 30s (maxVUs: 50, gracefulStop: 30s)
+              * measure: 200.00 iterations/s for 1m0s (maxVUs: 50, startTime: 30s, gracefulStop: 30s)
+
+
+running (0m01.0s), 000/100 VUs, 194 complete and 0 interrupted iterations
+warmup    [   3% ] 00/50 VUs  01.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    29.0s     
+
+running (0m02.0s), 000/100 VUs, 394 complete and 0 interrupted iterations
+warmup    [   7% ] 00/50 VUs  02.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    28.0s     
+
+running (0m03.0s), 001/100 VUs, 594 complete and 0 interrupted iterations
+warmup    [  10% ] 01/50 VUs  03.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    27.0s     
+
+running (0m04.0s), 000/100 VUs, 794 complete and 0 interrupted iterations
+warmup    [  13% ] 00/50 VUs  04.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    26.0s     
+
+running (0m05.0s), 000/100 VUs, 994 complete and 0 interrupted iterations
+warmup    [  17% ] 00/50 VUs  05.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    25.0s     
+
+running (0m06.0s), 000/100 VUs, 1194 complete and 0 interrupted iterations
+warmup    [  20% ] 00/50 VUs  06.0s/30s  200.00 iters/s
+measure • [   0% ] waiting    24.0s     
+
+
+  █ THRESHOLDS 
+
+    dropped_iterations
+    ✓ 'count>=0' count=0
+
+      {scenario:measure}
+      ✓ 'count>=0' count=0
+
+    http_req_duration{scenario:measure}
+    ✓ 'p(99)>=0' p(99)=0s
+
+    http_req_failed{scenario:measure}
+    ✓ 'rate>=0' rate=0.00%
+
+    http_reqs{scenario:measure}
+    ✓ 'count>=0' count=0
+
+    measured_success_duration
+    ✓ 'p(99)>=0' p(99)=0s
+
+    measured_successful_requests
+    ✗ 'count>=10000' count=0
+
+
+  █ TOTAL RESULTS 
+
+    CUSTOM
+    measured_success_duration......: avg=0s     min=0s       med=0s       max=0s      p(50)=0s       p(95)=0s     p(99)=0s    
+    measured_successful_requests...: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=1.24ms min=241.16µs med=871.16µs max=24.4ms  p(50)=871.16µs p(95)=3.59ms p(99)=7.42ms
+      { expected_response:true }...: avg=1.24ms min=241.16µs med=871.16µs max=24.4ms  p(50)=871.16µs p(95)=3.59ms p(99)=7.42ms
+      { scenario:measure }.........: avg=0s     min=0s       med=0s       max=0s      p(50)=0s       p(95)=0s     p(99)=0s    
+    http_req_failed................: 0.00%  0 out of 1211
+      { scenario:measure }.........: 0.00%  0 out of 0
+    http_reqs......................: 1211   199.939916/s
+      { scenario:measure }.........: 0      0/s
+
+    EXECUTION
+    dropped_iterations.............: 0      0/s
+      { scenario:measure }.........: 0      0/s
+    iteration_duration.............: avg=1.51ms min=311.87µs med=1.1ms    max=24.87ms p(50)=1.1ms    p(95)=4.06ms p(99)=7.97ms
+    iterations.....................: 1211   199.939916/s
+    vus............................: 0      min=0         max=1  
+    vus_max........................: 100    min=100       max=100
+
+    NETWORK
+    data_received..................: 510 kB 84 kB/s
+    data_sent......................: 86 kB  14 kB/s
+
+
+
+
+running (0m06.1s), 000/100 VUs, 1211 complete and 1 interrupted iterations
+warmup  ✗ [  20% ] 01/50 VUs  06.1s/30s  200.00 iters/s
+measure • [   0% ] waiting    23.9s     
+test run was aborted because k6 received a 'interrupt' signal
+
