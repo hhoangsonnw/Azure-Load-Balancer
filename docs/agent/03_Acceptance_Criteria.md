@@ -47,6 +47,7 @@ do not change them here. Inside a table cell, `\|` stands for a plain `|` in the
 ## P1.4–P1.5: evaluation and v0.1
 | ID | Given / When / Then | Verify | NFR |
 |---|---|---|---|
+| AC-43 | Given the evaluation configuration is not yet frozen, then the owner has recorded a decision on shared backend failure handling and on any latency-policy variant; `lrt` keeps its AC-15 definition and any enhanced policy has its own name; failure observations are kept apart from successful-latency samples; no request is retried; every new parameter is set from pilot runs held apart from evaluation data and is part of the `config_hash` | Evidence: EV entries with the decision, pilot run IDs and chosen values; tests named in the approved design | NFR-04, NFR-05, NFR-11 |
 | AC-27 | Pilot runs set RR sustainable capacity, cost units, calibrated concurrent capacity and class reference latencies; settings frozen with one config_hash | Evidence: values, pilot run IDs, frozen config_hash | NFR-04 |
 | AC-28 | Each experiment run (E01–E04, E06, E07, ablations) has a run record; invalid runs are kept and labelled; policy order randomized | Run records + evidence listing run IDs | NFR-01, NFR-05 |
 | AC-29 | H1: ≥ 5 paired runs (more if pilot spread > 10%) of E05 on the frozen config; median paired P95 difference HALB vs Least Requests and success-rate difference reported, whatever the outcome | Analysis notebook output + evidence | NFR-04 |

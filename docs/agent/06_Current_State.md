@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-14 done)
+**Last updated:** 2026-11-29 (PB-15 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-15 (normal tier): Least Response Time and P2C (AC-15). PB-16, PB-17 and PB-18 are also unblocked.
+**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17 and PB-18 are also unblocked. Before the configuration freeze (PB-24): PB-48 (failure handling).
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -23,11 +23,13 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
 - Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. No end-to-end request deadline yet (OQ-23; revisit before failure experiments).
+- `lrt` and `p2c` (EV-54, EV-58): `-policy lrt` (EWMA of successful full replies per backend and class, factor `lrt_ewma_alpha`, default 0.2) and `p2c` (`-seed`, default 1); the proxy feeds samples through the optional `LatencyObserver`.
+- **Known `lrt` limitations, open (EV-56, OQ-42, PB-48):** a backend that only fails stays "fastest" (F-A); a fast backend that starts failing keeps its average (F-B); a slower-measured backend is never remeasured (F-C). Do not use `lrt` results as a final baseline until PB-48 is resolved. Proposal: `docs/research/2026-11-29-failure-aware-routing.md`.
 - k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No run record, CPU measurement or validity rule yet (PB-16, PB-17).
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- Least Response Time, P2C and HALB, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
+- HALB, backend failure ejection, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -49,6 +51,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: P1.1 audit closed after two fix rounds, READY TO MERGE (EV-46, EV-49, EV-50). Open and non-blocking: audit F-07, F-25.
 - 2026-11-29: PB-13 done (AC-13, EV-51). The owner asked the agent to write and run the k6 script.
 - 2026-11-29: PB-14 done (AC-14, EV-52, EV-53). QA found weighted Round Robin drifting after health changes; fixed and re-checked.
+- 2026-11-29: PB-15 done (AC-15, EV-54 to EV-58). Review found `lrt` failure handling gaps; owner deferred them to PB-48 before the freeze.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -96,3 +99,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-39 | Least Response Time: one latency average per backend, or per backend and request class? | PB-15 | None; ask | answered: one average per backend and request class (EV-54) |
 | OQ-40 | Least Response Time: how is a backend with no sample yet ranked? | PB-15 | None; ask | answered: no sample counts as fastest, fewer active requests among them; no idle decay (EV-54) |
 | OQ-41 | Where are the EWMA factor (0.2, swept on pilots) and the P2C random seed set, and what is the seed default? | PB-15 | None; ask | answered: optional factor in the proxy config, default 0.2; `-seed` flag, default 1, recorded per run (EV-54) |
+| OQ-42 | Failure handling and recovery (EV-56): shared passive ejection for all six policies or `lrt` only; the failure definition; parameter candidates and the pilot selection rule; a new worker fault mode; ejection counts in the run record (changes §07); any renamed `lrt` variant. Report §7. The HALB interaction must be decided before PB-20 | PB-20 (HALB interaction), PB-24 (all) | None; ask. Temporary: `lrt` stays as built (EV-55) | open |
