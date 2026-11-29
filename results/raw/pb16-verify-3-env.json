@@ -1,0 +1,8 @@
+{
+  "name":"pb16-verify-3",
+  "started_at":"2026-11-29T15:10:37Z",
+  "docker":{"server_version":"29.1.3","operating_system":"Docker Desktop","ncpu":8,"mem_total_bytes":8217731072},
+  "load":{"policy":"rr","seed":1,"rate_per_s":200,"warmup":"30s","duration":"60s","vus":50},
+  "containers":[{"name":"cloudadapt-proxy-1","image":"cloudadapt-proxy:local","status":"running","cpuset_cpus":"2"},{"name":"cloudadapt-worker1-1","image":"cloudadapt-worker:local","status":"running","cpuset_cpus":"3"},{"name":"cloudadapt-worker2-1","image":"cloudadapt-worker:local","status":"running","cpuset_cpus":"4"},{"name":"cloudadapt-worker3-1","image":"cloudadapt-worker:local","status":"running","cpuset_cpus":"5"},{"name":"cloudadapt-k6-pb16-verify-3","image":"grafana/k6:2.4.0","status":"exited","cpuset_cpus":"0,1"}],
+  "k6_exit_code":0
+}
