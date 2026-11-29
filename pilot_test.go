@@ -106,6 +106,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "stopped-worker-k6-failed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", k6Exit: 99, exit: 99},
 		{name: "stopped-worker-k6-passed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", exit: 1},
 		{name: "missing-worker", env: "MISSING_SERVICE=worker2", diagnostic: "worker2 has no inspectable container", exit: 1},
+		{name: "uninspectable-worker", env: "UNINSPECTABLE_SERVICE=worker2", diagnostic: "worker2 has no inspectable container", exit: 1},
 		{name: "missing-cpuset", env: "NO_CPUSET=worker2", diagnostic: "worker2 has an empty cpuset_cpus", exit: 1},
 		{name: "unready-proxy", env: "HTTP_CODE=503", diagnostic: "after 30 attempts", exit: 1},
 		{name: "failed-build", env: "UP_EXIT=1", exit: 1},
@@ -218,6 +219,9 @@ func TestPilotScript(t *testing.T) {
 				if strings.Contains(trace, "--profile pilot run") {
 					t.Fatalf("k6 started before the lab was ready:\n%s", trace)
 				}
+				if _, err := os.Stat(filepath.Join(raw, tc.name+"-env.json")); !os.IsNotExist(err) {
+					t.Errorf("expected no environment record: %v", err)
+				}
 				return
 			}
 			checkPilotEnv(t, raw, tc.name, trace, tc.k6Exit)
@@ -276,8 +280,8 @@ func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 			VUs                      int
 		}
 		Containers []struct {
-			Name, Image string
-			CPUSet      string `json:"cpuset_cpus"`
+			Name, Image, Status string
+			CPUSet              string `json:"cpuset_cpus"`
 		}
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(contents)))
@@ -301,12 +305,16 @@ func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 	if name == "missing-cpuset" {
 		wantCPU["worker2"] = ""
 	}
-	if name == "missing-worker" {
+	if name == "missing-worker" || name == "uninspectable-worker" {
 		delete(wantCPU, "worker2")
 	}
 	for _, container := range manifest.Containers {
 		cpus, exists := wantCPU[container.Name]
-		if !exists || container.CPUSet != cpus || container.Image != "stub:"+container.Name {
+		wantStatus := "running"
+		if container.Name == k6Name || (container.Name == "worker2" && strings.HasPrefix(name, "stopped-worker-")) {
+			wantStatus = "exited"
+		}
+		if !exists || container.CPUSet != cpus || container.Image != "stub:"+container.Name || container.Status != wantStatus {
 			t.Errorf("unexpected container: %+v", container)
 		}
 		delete(wantCPU, container.Name)
@@ -344,8 +352,9 @@ case "$1" in
         printf '%s\n' '{"server_version":"stub-version","operating_system":"Stub \"Docker\"","ncpu":8,"mem_total_bytes":8589934592}'
         ;;
     inspect)
-        [[ $2 == --format && $3 == *'.Name'*'.Config.Image'*'.HostConfig.CpusetCpus'* ]]
+        [[ $2 == --format && $3 == *'.Name'*'.Config.Image'*'"status":{{json .State.Status}},'*'.HostConfig.CpusetCpus'* ]] || exit 71
         name=${4#id-}
+        [[ $name != "${UNINSPECTABLE_SERVICE:-}" ]] || exit 71
         case "$4" in
             id-proxy) cpu=2 ;;
             id-worker1) cpu=3 ;;
@@ -355,12 +364,9 @@ case "$1" in
             *) exit 71 ;;
         esac
         if [[ $name == "${NO_CPUSET:-}" ]]; then cpu=; fi
-        if [[ $3 == *'.State.Status'* ]]; then
-            status=running
-            if [[ $name == "${STOPPED_SERVICE:-}" || $name == cloudadapt-k6-* ]]; then status=exited; fi
-            printf '%s ' "$status"
-        fi
-        printf '{"name":"%s","image":"stub:%s","cpuset_cpus":"%s"}\n' "$name" "$name" "$cpu"
+        status=running
+        if [[ $name == "${STOPPED_SERVICE:-}" || $name == cloudadapt-k6-* ]]; then status=exited; fi
+        printf '{"name":"%s","image":"stub:%s","status":"%s","cpuset_cpus":"%s"}\n' "$name" "$name" "$status" "$cpu"
         ;;
     *) exit 72 ;;
 esac
