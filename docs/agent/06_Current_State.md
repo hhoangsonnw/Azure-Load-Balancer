@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (limitation clause corrected, EV-75; final confirmation pending; OQ-49 open)
+**Last updated:** 2026-11-29 (design review gate met, EV-76; OQ-49 approval package presented to the owner; OQ-49 open)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17 and PB-18 are also unblocked; the approved AC-17 wording is on branch `pb-48-passive-health-design`, so PB-17 needs the owner to authorize integration first (PB-15, then the design branch). PB-53 and PB-48 are `blocked` until OQ-49; PB-54, PB-20 and PB-24 depend on this chain.
 
