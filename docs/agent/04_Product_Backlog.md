@@ -32,7 +32,7 @@ Record actual hours when an item is done.
 | PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | done | AC-13 | PB-11 | 0.2 |
 | PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | done | AC-14 | PB-11 | 0.9 |
 | PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | done | AC-15 | PB-14 | 0.8 |
-| PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | todo | AC-16 | PB-13 | |
+| PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | doing | AC-16 | PB-13 | |
 | PB-17 | EP-03 | Run record: CSV writer with all §07 fields, config_hash, git_commit, validity rules | 3 | todo | AC-17, AC-18 | PB-13 | |
 | PB-47 | EP-03 | Weak-worker method pilot for E05: compare `--cpus 0.5`, 10 ms CFS period, doubled `cpu_rounds` (ADR-10) | 2 | todo | AC-42 | PB-16, PB-17 | |
 | PB-53 | EP-04 | Upstream forwarding deadline for every request (ADR-11 §13; design approved, EV-77) | 3 | todo | AC-51 | PB-15 | |

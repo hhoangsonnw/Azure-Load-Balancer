@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-15 and the passive-health design merged into local `main`, not pushed, EV-78)
+**Last updated:** 2026-11-29 (PB-16 started; `main` pushed to `origin/main` at `ff4e9a2`)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17, PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs OQ-47 (load values), PB-20 needs OQ-46. `main` is ahead of `origin/main`: push only on the owner's word.
+**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17, PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs OQ-47 (load values), PB-20 needs OQ-46. `main` equals `origin/main` at `ff4e9a2` (pushed after EV-78): push only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -127,3 +127,6 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-57 | An included latency variant is evaluated at factor 0.2, while the blueprint sweeps plain `lrt`'s factor on later pilots: in formal runs, do both keep 0.2, or may they differ (reported as a confound)? | PB-24 | None; ask (EV-67) | open |
 | OQ-58 | Does only HALB ramp a newly added or replacement worker, or does every policy? | PB-22 | None; ask (EV-69) | answered: only HALB ramps a newly added worker, with the PB-22 mechanism (EV-70) |
 | OQ-59 | With passive health on, what does `detection_s` measure in E07: readiness exclusion, passive ejection, or the first of both? | PB-24 | None; ask (EV-69) | answered: detection_s is active-readiness exclusion; passive ejection and effective exclusion recorded separately (EV-70); origins and representation approved (EV-77) |
+| OQ-60 | Where does k6 run in pilot runs: a Compose service pinned to its own CPUs (new image `grafana/k6:2.4.0`), or on the macOS host, unpinned? | PB-16 | None; ask | answered: Compose service pinned to its own CPUs; image `grafana/k6:2.4.0` approved (EV-79) |
+| OQ-61 | Warm-up length for pilot runs inside the 30–60 s of NFR-02 | PB-16 | None; ask | answered: 30 s (EV-79) |
+| OQ-62 | Offered rate, measured duration and pre-allocated VUs of the PB-16 verification pilot run | PB-16 | None; ask | answered: 200 requests/s, 60 s measured, 50 pre-allocated VUs (EV-79) |
