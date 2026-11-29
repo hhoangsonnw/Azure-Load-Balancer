@@ -1,7 +1,7 @@
 # Pilot plan: passive health (PB-54, PB-50 to PB-52)
 
-**Status:** proposed. Owner decisions of EV-59, EV-64, EV-67 and EV-70 applied; final approval open
-(OQ-49). Design: `docs/adr/ADR-11-passive-health.md`. Marks: **[O]** owner decision, **[P]**
+**Status:** proposed. Owner decisions of EV-59, EV-64, EV-67 and EV-70 applied; approval of this plan is open
+under OQ-47 (the design was approved with OQ-49, EV-77). Design: `docs/adr/ADR-11-passive-health.md`. Marks: **[O]** owner decision, **[P]**
 engineering proposal, **[D]** deferred. **Every [P] value or rule must be approved (OQ-47) before
 PB-50, and those of §3 before PB-54.** Nothing here is chosen from data, and nothing changes after
 data are seen. [O]
@@ -231,7 +231,7 @@ PB-54, PB-51 and PB-52 runs come on top.
 
 Primary configuration: passive health on, identical settings for every applicable policy. Every E05
 run records ejection, probe, recovery and fail-open events, including runs with none. If passive
-ejection affects E05 (proposed test [P]: any ejection in a primary E05 run), matched runs with it off
+ejection affects E05 (test [P], approved with AC-29, EV-77: any ejection in a primary E05 run), matched runs with it off
 are made for HALB and Least Requests; the primary results are kept and their interpretation
 qualified. Ablation: HALB error awareness on/off × passive ejection on/off, scenarios and run counts
 set in PB-29.

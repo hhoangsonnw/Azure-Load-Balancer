@@ -1,12 +1,13 @@
 # ADR-11: shared passive failure detection and temporary ejection
 
-**Status:** proposed. Direction approved (EV-59); owner decisions of EV-64, EV-67 and EV-70 applied.
-Final approval is open (OQ-49). **Nothing is implemented.** Background:
+**Status:** approved (OQ-49, EV-77, as of commit d7561e1), except what names OQ-46, OQ-47 or OQ-51,
+which stays proposed. Direction approved (EV-59); owner decisions of EV-64, EV-67 and EV-70 applied.
+**Nothing is implemented.** Background:
 `docs/research/2026-11-29-failure-aware-routing.md`. Pilot plan:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 
-Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal, approved only
-by OQ-49 or the OQ it names. **[D]** deliberately deferred. **[V]** measured in a scratch
+Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal: approved
+with OQ-49 (EV-77) unless it names OQ-46, OQ-47 or OQ-51, which are open. **[D]** deliberately deferred. **[V]** measured in a scratch
 experiment (EV-65, EV-68, EV-71, EV-73, EV-74). §10 lists decisions, proposals, deferrals and limitations.
 
 ## 1. Context
@@ -279,7 +280,7 @@ two of these apply, the ramp starts at the later one. [P]
 |---|---|---|
 | U-1 | Ejected, not-ready backend and the cap | decided: it counts (EV-64) |
 | U-2 | A stalled reply or hung probe never ends | decided: forwarding deadline, §13 (EV-64, EV-67) |
-| U-3 | Classification and probation rules | principles decided (EV-64, EV-67); [P] rules await OQ-49 |
+| U-3 | Classification and probation rules | principles decided (EV-64, EV-67); [P] rules approved (EV-77) |
 | U-4 | Error term rules | proposed in §9, awaiting OQ-46 |
 | U-5 | Slow start after probation | decided: HALB only (EV-64) |
 | U-6 | Slow start after readiness recovery | decided: HALB only (EV-67) |
@@ -300,7 +301,7 @@ evaluation (OQ-57).
 | L-2 | A backend that stops reading an upload is judged by transmission (EV-70). Request sent completely: the response-header timeout makes it a backend failure, although nothing shows whether the application read the data. Not sent completely, and responsibility not established: ambiguous, and it is not ejected for it |
 | L-10 | A stalled client upload holds the handler, its in-flight count and any reservation until the server read timeout ends the read, even when the forwarding deadline expired earlier. No other cancellation mechanism is added (EV-70) |
 
-| ID | Limitation proposed for acceptance (OQ-49) |
+| ID | Limitation accepted with OQ-49 (EV-77) |
 |---|---|
 | L-3 | A slow client that used most of the deadline: if expiry falls while a reply body is being read from the backend, the backend is blamed, unless a read of the client's unfinished body is also in progress (classed client, except that a status of 500 or higher already received stays a backend failure). Before response headers it is not blamed (L-13) |
 | L-4 | A dial failure caused by the proxy host itself counts against the backend |
@@ -442,7 +443,8 @@ SIGWINCH is sent by terminals; none is used. Because an older worker ignores bot
 tooling must confirm the worker's log line. The current signal channel holds one signal and must be
 enlarged, or signals sent close together can be dropped.
 
-**Proposals, not requirements [P]:** a worker block `"workload_fault": {"profile":
+**Worker settings [P]** (the block, its profile and delay: approved, EV-77; `error_count` and the log
+lines: OQ-51; bounds: OQ-14): a worker block `"workload_fault": {"profile":
 "error"|"slowdown", "delay_ms": n, "error_count": n}`, omitted meaning `error` with no count;
 `error_count` fails the next n workload requests after activation and then clears itself, for bursts
 (OQ-51); upper bounds for delay and count (OQ-14). The worker logs each activation and
