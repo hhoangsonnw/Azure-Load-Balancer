@@ -46,10 +46,14 @@ func TestSmoothWRR(t *testing.T) {
 		policy := new(SmoothWRR)
 		assertPolicyPick(t, policy, pool, a)
 		assertPolicyPick(t, policy, []*Backend{a, c}, a)
+		assertPolicyPick(t, policy, pool, a)
+		assertPolicyPick(t, policy, pool, a)
 		if got, err := policy.Pick(ClassCPU, nil); got != nil || !errors.Is(err, ErrNoEligible) {
 			t.Fatalf("empty pick = %v, %v, want nil, ErrNoEligible", got, err)
 		}
-		assertPolicyPick(t, policy, pool, c)
+		assertPolicyPick(t, policy, pool, a)
+		assertPolicyPick(t, policy, pool, a)
+		assertPolicyPick(t, policy, []*Backend{c, b, a}, c)
 	})
 	t.Run("large scores", func(t *testing.T) {
 		policy := new(SmoothWRR)
@@ -58,12 +62,78 @@ func TestSmoothWRR(t *testing.T) {
 		pool := []*Backend{a, b, c}
 		assertPolicyPick(t, policy, pool, c)
 		assertPolicyPick(t, policy, pool, a)
-		assertPolicyPick(t, policy, []*Backend{b, c}, b)
+		assertPolicyPick(t, policy, []*Backend{b, c}, c)
 		assertPolicyPick(t, policy, []*Backend{a, c}, c)
+
+		// The third pick's score for heavy exceeds MaxInt before subtraction.
+		heavy := &Backend{Weight: 3 * quarter}
+		pair := []*Backend{a, heavy}
+		for _, want := range []*Backend{heavy, a, heavy} {
+			assertPolicyPick(t, policy, pair, want)
+		}
 	})
 	t.Run("concurrent", func(t *testing.T) {
 		assertConcurrentPicks(t, new(SmoothWRR), pool, []int{100, 20, 20})
 	})
+}
+
+func TestSmoothWRRRestoredEligibility(t *testing.T) {
+	a, b, c := &Backend{Weight: 5}, &Backend{Weight: 1}, &Backend{Weight: 1}
+	ab, ac := []*Backend{a, b}, []*Backend{a, c}
+	policy := new(SmoothWRR)
+	for range 4 {
+		for _, eligible := range [][]*Backend{ab, ab, ac} {
+			if _, err := policy.Pick(ClassLight, eligible); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	pool := []*Backend{a, b, c}
+	counts := make(map[*Backend]int)
+	for range 7 {
+		got, err := policy.Pick(ClassLight, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts[got]++
+	}
+	if got, want := [3]int{counts[a], counts[b], counts[c]}, [3]int{5, 1, 1}; got != want {
+		t.Fatalf("restored cycle counts = %v, want %v", got, want)
+	}
+}
+
+func TestSmoothWRRCyclesAfterEligibilityChurn(t *testing.T) {
+	a, b, c, d := &Backend{Weight: 5}, &Backend{Weight: 3}, &Backend{Weight: 2}, &Backend{Weight: 1}
+	pools := [][]*Backend{{a, b}, {b, c}, {a, b, c, d}, {c, d}, {d}, {a, c, d}, {a, b, c}}
+	policy := new(SmoothWRR)
+	for round := range 32 {
+		for step, eligible := range pools {
+			total := 0
+			for _, backend := range eligible {
+				total += backend.Weight
+			}
+			counts := make(map[*Backend]int)
+			for range total {
+				got, err := policy.Pick(ClassLight, eligible)
+				if err != nil {
+					t.Fatalf("round %d step %d: %v", round, step, err)
+				}
+				counts[got]++
+			}
+			for i, backend := range eligible {
+				if got, want := counts[backend], backend.Weight; got != want {
+					t.Fatalf("round %d step %d backend %d picked %d times, want %d", round, step, i, got, want)
+				}
+			}
+			// Leave the current cycle partway through before the next change.
+			for range 1 + round%total {
+				if _, err := policy.Pick(ClassLight, eligible); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 }
 
 func TestLeastRequests(t *testing.T) {

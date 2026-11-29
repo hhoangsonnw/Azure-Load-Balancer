@@ -13,12 +13,23 @@ type SmoothWRR struct {
 }
 
 func (p *SmoothWRR) Pick(_ Class, eligible []*Backend) (*Backend, error) {
-	if len(eligible) == 0 {
-		return nil, ErrNoEligible
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	// The score keys are the previous eligible set, independent of slice order.
+	if len(eligible) != len(p.current) {
+		clear(p.current)
+	} else {
+		for _, backend := range eligible {
+			if p.current[backend] == nil {
+				clear(p.current)
+				break
+			}
+		}
+	}
+	if len(eligible) == 0 {
+		return nil, ErrNoEligible
+	}
 	if p.current == nil {
 		p.current = make(map[*Backend]*big.Int, len(eligible))
 	}
