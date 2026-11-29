@@ -133,3 +133,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-60 | Where does k6 run in pilot runs: a Compose service pinned to its own CPUs (new image `grafana/k6:2.4.0`), or on the macOS host, unpinned? | PB-16 | None; ask | answered: Compose service pinned to its own CPUs; image `grafana/k6:2.4.0` approved (EV-79) |
 | OQ-61 | Warm-up length for pilot runs inside the 30–60 s of NFR-02 | PB-16 | None; ask | answered: 30 s (EV-79) |
 | OQ-62 | Offered rate, measured duration and pre-allocated VUs of the PB-16 verification pilot run | PB-16 | None; ask | answered: 200 requests/s, 60 s measured, 50 pre-allocated VUs (EV-79) |
+| OQ-63 | Generator CPU rule (NFR-01): 80% of which CPU capacity, and judged on which statistic of the samples? | PB-17 | None; ask | answered: any sample above 80% of k6's two CPUs (160% in docker stats) in the measured phase invalidates; mean and peak recorded (EV-82) |
+| OQ-64 | What does `config_hash` cover? | PB-17 | None; ask | answered: the proxy and worker config files only (EV-82) |
+| OQ-65 | A run made with uncommitted changes in what it uses: what is recorded in `git_commit`, and is the run valid? | PB-17 | None; ask | answered: `-dirty` suffix and run_valid = false (EV-82) |
+| OQ-66 | Where do the CSV row, raw k6 output and event log of a run go (changes the PB-16 output paths)? | PB-17 | None; ask | answered: folder per run `results/raw/<run_id>/`, one row in `results/runs.csv` (EV-82) |
