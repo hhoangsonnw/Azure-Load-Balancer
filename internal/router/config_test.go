@@ -113,6 +113,39 @@ func TestLoadConfigBackendWeight(t *testing.T) {
 	}
 }
 
+func TestLoadConfigLRTEWMAAlpha(t *testing.T) {
+	for _, tt := range []struct {
+		name, value string
+		want        float64
+	}{
+		{name: "omitted", want: 0.2},
+		{"null", "null", 0.2},
+		{"fraction", "0.005", 0.005},
+		{"upper bound", "1", 1},
+		{"zero", "0", 0},
+		{"negative", "-0.2", 0},
+		{"above one", "1.01", 0},
+		{"non-number", `"0.2"`, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input := routerConfig
+			if tt.value != "" {
+				input = `{"lrt_ewma_alpha":` + tt.value + "," + input[1:]
+			}
+			cfg, err := LoadConfig(strings.NewReader(input))
+			if tt.want == 0 {
+				if err == nil || !strings.Contains(err.Error(), "lrt_ewma_alpha") {
+					t.Fatalf("error = %v, want lrt_ewma_alpha", err)
+				}
+				return
+			}
+			if err != nil || cfg.LRTEWMAAlpha != tt.want {
+				t.Fatalf("alpha = %g, error = %v, want %g", cfg.LRTEWMAAlpha, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadConfigProxySettings(t *testing.T) {
 	for _, key := range []string{
 		"read_header_timeout_ms", "read_timeout_ms", "write_timeout_ms", "idle_timeout_ms",

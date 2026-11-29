@@ -35,11 +35,12 @@ func (r Routes) Classify(path string) (Class, bool) {
 }
 
 type Config struct {
-	Listen    string
-	Backends  []*Backend
-	Routes    Routes
-	Server    ServerConfig
-	Transport TransportConfig
+	Listen       string
+	Backends     []*Backend
+	Routes       Routes
+	Server       ServerConfig
+	Transport    TransportConfig
+	LRTEWMAAlpha float64
 }
 
 type ServerConfig struct {
@@ -65,9 +66,10 @@ func LoadConfig(r io.Reader) (Config, error) {
 			URL    string `json:"url"`
 			Weight *int   `json:"weight"`
 		} `json:"backends"`
-		Routes    Routes           `json:"routes"`
-		Server    *ServerConfig    `json:"server"`
-		Transport *TransportConfig `json:"transport"`
+		Routes       Routes           `json:"routes"`
+		Server       *ServerConfig    `json:"server"`
+		Transport    *TransportConfig `json:"transport"`
+		LRTEWMAAlpha *float64         `json:"lrt_ewma_alpha"`
 	}
 	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
@@ -166,5 +168,12 @@ func LoadConfig(r io.Reader) (Config, error) {
 	if transport.MaxIdleConnsPerHost <= 0 {
 		return Config{}, errors.New("transport.max_idle_conns_per_host must be positive")
 	}
-	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport}, nil
+	alpha := 0.2
+	if fields.LRTEWMAAlpha != nil {
+		alpha = *fields.LRTEWMAAlpha
+		if alpha <= 0 || alpha > 1 {
+			return Config{}, errors.New("lrt_ewma_alpha must be greater than 0 and at most 1")
+		}
+	}
+	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha}, nil
 }

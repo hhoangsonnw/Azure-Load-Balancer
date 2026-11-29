@@ -15,17 +15,21 @@ import (
 type proxyConfig struct {
 	router.Config
 	newPolicy func(*router.Registry) router.Policy
+	policy    string
+	seed      uint64
 }
 
 func parseConfig(args []string) (proxyConfig, error) {
 	flags := flag.NewFlagSet("proxy", flag.ContinueOnError)
 	path := flags.String("config", "", "path to a JSON config file (required)")
 	listen := flags.String("listen", "", "override the HTTP listen address")
-	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr)")
+	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr, lrt, p2c)")
+	seed := flags.Uint64("seed", 1, "random seed for p2c")
 	if err := flags.Parse(args); err != nil {
 		return proxyConfig{}, err
 	}
 	var newPolicy func(*router.Registry) router.Policy
+	var cfg router.Config
 	switch *policy {
 	case "rr":
 		newPolicy = func(*router.Registry) router.Policy { return new(router.RoundRobin) }
@@ -33,8 +37,12 @@ func parseConfig(args []string) (proxyConfig, error) {
 		newPolicy = func(*router.Registry) router.Policy { return new(router.SmoothWRR) }
 	case "lr":
 		newPolicy = func(reg *router.Registry) router.Policy { return router.NewLeastRequests(reg) }
+	case "lrt":
+		newPolicy = func(reg *router.Registry) router.Policy { return router.NewLeastResponseTime(reg, cfg.LRTEWMAAlpha) }
+	case "p2c":
+		newPolicy = func(reg *router.Registry) router.Policy { return router.NewPowerOfTwoChoices(reg, *seed) }
 	default:
-		return proxyConfig{}, fmt.Errorf("invalid -policy %q: expected rr, wrr, or lr", *policy)
+		return proxyConfig{}, fmt.Errorf("invalid -policy %q: expected rr, wrr, lr, lrt, or p2c", *policy)
 	}
 	if *path == "" {
 		return proxyConfig{}, errors.New("-config is required")
@@ -45,7 +53,7 @@ func parseConfig(args []string) (proxyConfig, error) {
 		return proxyConfig{}, err
 	}
 	defer file.Close()
-	cfg, err := router.LoadConfig(file)
+	cfg, err = router.LoadConfig(file)
 	if err != nil {
 		return proxyConfig{}, fmt.Errorf("config %q: %w", *path, err)
 	}
@@ -57,7 +65,7 @@ func parseConfig(args []string) (proxyConfig, error) {
 	if cfg.Listen == "" {
 		return proxyConfig{}, errors.New("listen address required (-listen or config listen)")
 	}
-	return proxyConfig{Config: cfg, newPolicy: newPolicy}, nil
+	return proxyConfig{Config: cfg, newPolicy: newPolicy, policy: *policy, seed: *seed}, nil
 }
 
 func main() {
@@ -68,6 +76,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("policy=%s seed=%d lrt_ewma_alpha=%g", cfg.policy, cfg.seed, cfg.LRTEWMAAlpha)
 	registry := router.NewRegistry(cfg.Backends)
 	go health.NewChecker(cfg.Backends, registry, nil).Run(context.Background())
 	handler := router.NewProxy(cfg.Config, registry, cfg.newPolicy(registry))

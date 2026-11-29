@@ -6,10 +6,16 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Policy interface {
 	Pick(class Class, eligible []*Backend) (*Backend, error)
+}
+
+// LatencyObserver receives samples from completed proxy responses.
+type LatencyObserver interface {
+	Observe(class Class, backend *Backend, latency time.Duration)
 }
 
 var (
