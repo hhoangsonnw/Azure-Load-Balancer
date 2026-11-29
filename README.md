@@ -51,11 +51,19 @@ Start the proxy and the three lab workers:
 docker compose -f deploy/compose.yaml up -d --build
 ```
 
+You can choose the routing policy: values are `rr` (default, Round Robin), `wrr` (smooth weighted Round Robin), and `lr` (Least Requests). Weights come from an optional "weight" per backend in the proxy config (omitted means 1).
+
+In Compose:
+
+```sh
+POLICY=lr docker compose -f deploy/compose.yaml up -d --build
+```
+
 To run the proxy on the host instead, stop the Compose proxy first (both use `127.0.0.1:18080`):
 
 ```sh
 docker compose -f deploy/compose.yaml stop proxy
-go run ./cmd/proxy -config config/proxy.json
+go run ./cmd/proxy -config config/proxy.json -policy lr
 ```
 
 From a second terminal:
