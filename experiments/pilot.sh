@@ -73,7 +73,7 @@ k6_exit_code=0
     "--summary-export=/results/$name-summary.json" /scripts/pilot.js || k6_exit_code=$?
 
 docker_info=$(docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}')
-container_format='{{.State.Status}} {"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}}}'
+container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}}}'
 containers=
 separator=
 invalid_lab=no
@@ -88,11 +88,10 @@ for service in "${services[@]}" "$k6_container"; do
         invalid_lab=yes
         continue
     fi
-    if [[ $service != "$k6_container" && ${metadata%% *} != running ]]; then
+    if [[ $service != "$k6_container" && $metadata != *',"status":"running","cpuset_cpus":'* ]]; then
         printf '%s is not running\n' "$service" >&2
         invalid_lab=yes
     fi
-    metadata=${metadata#* }
     if [[ $metadata == *'"cpuset_cpus":""}' ]]; then
         printf '%s has an empty cpuset_cpus\n' "$service" >&2
         invalid_lab=yes

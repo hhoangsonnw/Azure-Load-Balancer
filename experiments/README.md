@@ -34,10 +34,12 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
 
 ### Outputs
-- `results/raw/<name>-env.json`: records Docker CPU and memory, each container's applied cpuset, the load settings, and the k6 exit code.
+- `results/raw/<name>-env.json`: records Docker CPU and memory, each container's Docker `status` and applied `cpuset_cpus`, the load settings, and the k6 exit code.
 - `results/raw/<name>-summary.json`: k6 summary export.
 
 Files are never overwritten, so use a new name per run. Exit 99 means too few successful requests (< 10,000 in measurement).
+Use a run only if `k6_exit_code` is `0`, all five containers are listed with nonempty `cpuset_cpus`, and `proxy`, `worker1`, `worker2`, and `worker3` have status `running`. The k6 container normally has status `exited`.
+Exit 1 from the lab checks means the run is invalid. A later nonzero exit during teardown or lock release leaves a record that meets these conditions usable.
 
 ## How to read results
 - Only `{scenario:measure}` metrics and `measured_successful_requests` exclude warm-up. The other metrics include warm-up.
