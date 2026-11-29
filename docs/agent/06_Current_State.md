@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-17 in final review on branch `pb-17-run-record`, EV-87)
+**Last updated:** 2026-11-29 (PB-17 done on branch `pb-17-run-record`, awaiting owner review and merge, EV-88)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-17 is `doing`: one README line and the final review remain (EV-87), on branch `pb-17-run-record`, not merged. PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are ready; branch each from `main`. PB-47 and PB-54 wait for PB-17. PB-48 follows PB-53; PB-49 needs PB-17, OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-47 (normal tier): weak-worker method pilot for E05 (AC-42, ADR-10); the owner picks a method at its end. PB-18 (learning) and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main` after PB-17 is merged. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -25,8 +25,9 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. No end-to-end request deadline yet (OQ-23; revisit before failure experiments).
 - `lrt` and `p2c` (EV-54, EV-58): `-policy lrt` (EWMA of successful full replies per backend and class, factor `lrt_ewma_alpha`, default 0.2) and `p2c` (`-seed`, default 1); the proxy feeds samples through the optional `LatencyObserver`.
 - **Known `lrt` limitations, open (EV-56, PB-48 to PB-52):** a backend that only fails stays "fastest" (F-A); a fast backend that starts failing keeps its average (F-B); a slower-measured backend is never remeasured (F-C). Do not use `lrt` results as a final baseline until resolved. Design (approved, EV-77; not implemented): `docs/adr/ADR-11-passive-health.md`; pilot: `docs/research/2026-11-29-pb50-pilot-plan.md`.
-- k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No CSV run record, generator-CPU measurement or validity rule yet (PB-17).
-- Pilot procedure (EV-80): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` recreates the lab, runs `experiments/k6/pilot.js` in the Compose `k6` service (profile `pilot`) and writes `results/raw/<name>-env.json` and `-summary.json`, never overwriting. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused (Docker Desktop 8 CPUs / 8 GiB, not enforced by the script). Warm-up 30 s default; fewer than 10,000 measured successes exits 99. Use a run only if `k6_exit_code` is 0, five containers have a cpuset and the four services are `running`. Read only `{scenario:measure}` counts: their `rate` field is averaged over the whole run. A worker excluded by health checks while still running is not detected.
+- k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`.
+- Pilot procedure and run record (EV-80, EV-88): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` (needs Docker, Go, git; optional `SCENARIO`) recreates the lab, runs `experiments/k6/pilot.js` in the pinned Compose `k6` service and writes `results/raw/<name>/` (env.json, summary.json, k6.log, k6_cpu.log, services.log, checks.json) plus one row in `results/runs.csv` (25 fields of blueprint §07). `internal/runrecord` and `cmd/runrecord` hold the validity rules, `config_hash` (proxy and worker config files) and `git_commit` (`-dirty` makes a run invalid); `experiments/analysis/runs.py` reads the table. `run_valid` and `invalid_reason` decide; a run name is used once. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused. Earlier PB-16 results are the flat `results/raw/pb16-*.json` files.
+- Run record limits, open (EV-88): `cpu_sd` is `unavailable`; sampler coverage has no limit (OQ-68); closing the terminal during k6 loses the k6 summary; commit and config hash are read before the build; SIGKILL leaves no row; a worker excluded by health checks while still running is not detected (EV-80).
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
@@ -66,6 +67,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: PB-16 done (AC-16, EV-79, EV-80). Two review FIX rounds, then one fallback round and PASS.
 - 2026-11-29: owner ordered the merge of PB-16 into `main` and the cleanup of its temporary worktrees and branches; no push ordered (EV-81).
 - 2026-11-30: PB-17 blocked after two review FIX rounds and the fallback round: the pilot script can hang after k6 (EV-84).
+- 2026-11-30: PB-17 done (AC-17, AC-18, EV-82 to EV-88): the owner approved one extra fix round for the hang and accepted a late Ctrl-C marking a run invalid.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
