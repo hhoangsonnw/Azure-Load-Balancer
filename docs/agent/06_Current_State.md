@@ -85,3 +85,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-32 | Verification N-02: how must the AC-09 test check that the load was spread through t0 + 10 s, not just counted per 5 s window? | Audit fixes | None; ask (EV-47) | answered: at least 19 requests in every 1 s slot from the stop to 10 s (EV-48) |
 | OQ-33 | Verification N-03: add the deferred backend-assignment evidence to AC-19 (PB-18)? | PB-18 | None; ask (EV-47) | answered: added to AC-19 (EV-48) |
 | OQ-34 | Verification F-17: commit the owner's `.claude/settings.json` change (push and merge prompts removed)? | Audit fixes | None; ask (EV-47) | answered: commit it (EV-48) |
+| OQ-35 | PB-13 learning run: arrival rate, duration and pre-allocated VUs (no document gives them) | PB-13 | Owner picks while doing PB-13 and records them in the evidence | open |
