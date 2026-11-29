@@ -100,7 +100,7 @@ B/C/D: k6 (laptop) ──> LB / App Gateway / Front Door ──> workers
 | ADR-07: monitoring on the laptop | A B2ats_v2 has 1 GiB RAM and the quota is fully used, so Prometheus and Grafana run locally and scrape worker /metrics through the NSG-restricted endpoints (synthetic data only). |
 | ADR-08: multi-architecture builds | The M1 builds arm64; B2ats_v2 is x86-64 (AMD). Cross-compile GOOS=linux GOARCH=amd64 for Azure and build images with docker buildx for linux/amd64 and linux/arm64. |
 | ADR-09: East Asia and B2ats_v2 | Only East Asia, of the five allowed regions, offers a size with quota. B2ats_v2 is \$0.0131/h (Linux, retail, 27 Nov 2026) against \$0.0526/h for B2als_v2 [22]; three workers use the whole 6 vCPU cap. Recheck before each deployment. |
-| ADR-11: shared passive health (proposed) | Beneath all policies: temporary ejection after consecutive failed requests and a single recovery probe, kept apart from readiness; off unless configured. ADR-10 and ADR-11 live in docs/adr. *(Proposed revision, EV-59, ADR-11; pending owner approval.)* |
+| ADR-11: shared passive health (proposed) | Beneath all policies: temporary ejection after consecutive failed requests and a single recovery probe, kept apart from readiness; off unless configured; preceded by a forwarding deadline. ADR-10 and ADR-11 live in docs/adr. *(Direction approved, EV-59, EV-64; final approval pending, OQ-49.)* |
 
 ## 03  /  Build specification
 
@@ -112,7 +112,9 @@ B/C/D: k6 (laptop) ──> LB / App Gateway / Front Door ──> workers
 |---|---|
 | workload API | GET /light (small fixed response), /cpu (bounded deterministic computation), /io (bounded simulated wait). Fixed payload sizes, request IDs; no sensitive data. |
 | Backend health | /healthz = process liveness, the only signal Azure repair acts on. /readyz = ready for traffic, used only by the proxy; failing only /readyz never triggers Azure repair. /metrics = counters, CPU, request duration. Do not fail liveness merely because CPU is high. |
-| Passive health | Per backend CLOSED / OPEN / HALF-OPEN from the outcomes of forwarded requests, independent of /readyz; effective eligibility is derived at selection from both; fail-open applies only to passive ejection; disabled when its configuration is absent; no retries (ADR-11). *(Proposed revision, EV-59, ADR-11; pending owner approval.)* |
+| Passive health | Per backend CLOSED / OPEN / HALF-OPEN from the outcomes of forwarded requests, independent of /readyz; effective eligibility is derived at selection from both; fail-open applies only to passive ejection; disabled when its configuration is absent; no retries (ADR-11). *(Direction approved, EV-59, EV-64; pending OQ-49.)* |
+| Forwarding deadline | Every forwarded request has a configurable upstream deadline, default 15 s. It bounds waiting on the backend, not the handler: stalled clients end at the server read and write timeouts, and an expiry counts against a backend only when it interrupted a wait on that backend (ADR-11 §13). *(Direction approved, EV-64; pending OQ-49.)* |
+| Workload fault (testbed) | A second local fault beside the readiness flag: SIGALRM activates and SIGHUP deactivates a startup-configured profile (HTTP 500, or a fixed delay) on workload routes; /healthz and /readyz stay successful; no HTTP control (ADR-11 §14). *(Direction approved, EV-64; signals pending OQ-49.)* |
 | Proxy router | Configurable policy interface Pick(requestClass, eligibleBackends) shared by all six policies; synchronized registry; per-backend HTTP transport and connection reuse. Identical binary in every config. |
 | Telemetry | Reserve active work just before ReverseProxy.ServeHTTP; release it in a deferred call after ServeHTTP returns (after the body is copied; verify in the Go source), including error and cancel paths. Class EWMA latency with idle decay (§04), upstream errors, sampled CPU, metric age, fallback count. |
 | Discovery | Static Docker addresses locally; Azure VMSS instance/NIC public-IP inventory via the Resource Manager API with a Reader-only service principal (secret outside git), using the API that matches ADR-05. Refresh ~10–15 s; retain last good snapshot on transient API error. |
@@ -164,15 +166,15 @@ Classify using a configured route-to-class mapping (no ML). Use initial relative
 
 ### Baseline policies
 
-RR cycles over eligible workers; smooth weighted RR uses fixed capacity weights; Least Requests picks the fewest in-flight requests (rotating ties); Least Response Time picks the lowest smoothed latency, active requests breaking ties; P2C samples two workers and picks the one with fewer in-flight requests, as Envoy’s least-request policy does (Envoy’s default is round robin) [7, 21]. All policies share health eligibility (readiness and, when configured, passive health, ADR-11), connection settings and the same pilot tuning budget (e.g. LRT’s EWMA factor is swept on the pilots used for HALB). Least Response Time keeps its definition; a separately named variant with bounded remeasurement or time decay may be added if it meets a criterion fixed before formal evaluation (EV-59, pending approval of ADR-11).
+RR cycles over eligible workers; smooth weighted RR uses fixed capacity weights; Least Requests picks the fewest in-flight requests (rotating ties); Least Response Time picks the lowest smoothed latency, active requests breaking ties; P2C samples two workers and picks the one with fewer in-flight requests, as Envoy’s least-request policy does (Envoy’s default is round robin) [7, 21]. All policies share health eligibility (readiness and, when configured, passive health, ADR-11), connection settings and the same pilot tuning budget (e.g. LRT’s EWMA factor is swept on the pilots used for HALB). Least Response Time keeps its definition; a separately named variant with bounded periodic remeasurement, compared with idle decay, may be added if it meets a criterion, with its parameters and evaluation budget, fixed before any formal result is examined (EV-59, EV-64; pending OQ-49).
 
 Prior work: Prequal selects servers on requests-in-flight and latency, not CPU, and in its testbed outperformed every linear combination of those two signals [23]. That setting (a large multi-tenant fleet with active probing) differs from this one, so it does not predict the H1 result, but a null H1 is plausible.
 
 ### Stability and fairness
 
-Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data is older than 6 s, fall back to Least Requests for that decision and count it. Overloaded workers report slowly, so fallbacks cluster when HALB matters most: report the fallback rate and flag runs above 5% of decisions. Rotate ties; ramp new or recovered workers over ~30 s. No retries of non-idempotent requests; disable automatic retries. No eligible worker → HTTP 503. RQ2 ablations: full HALB vs fixed weights, vs no request classes, vs minimum over all workers instead of P2C, and error term on/off × passive ejection on/off (proposed, EV-59, pending owner approval). [5, 7]
+Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data is older than 6 s, fall back to Least Requests for that decision and count it. Overloaded workers report slowly, so fallbacks cluster when HALB matters most: report the fallback rate and flag runs above 5% of decisions. Rotate ties; ramp new or recovered workers over ~30 s. No retries of non-idempotent requests; disable automatic retries. No eligible worker → HTTP 503. RQ2 ablations: full HALB vs fixed weights, vs no request classes, vs minimum over all workers instead of P2C, and error awareness on/off × passive ejection on/off (EV-64). [5, 7]
 
-Passive ejection decides whether a worker may receive normal traffic; HALB’s error term E only changes the preference among eligible workers (ADR-11 §9). *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+Passive ejection decides whether a worker may receive normal traffic; HALB’s error term E only changes the preference among eligible workers, and both read one outcome classification (ADR-11 §9). After a successful passive-health probe HALB ramps the worker with the same ~30 s mechanism; other policies resume ordinary selection. *(Direction approved, EV-64; pending OQ-49.)*
 
 ## 05  /  Reliability and scaling
 
@@ -189,7 +191,7 @@ Passive ejection decides whether a worker may receive normal traffic; HALB’s e
 | 5. Rediscovery | Reconcile registry with Azure inventory; identify replacement by instance identity and address. Require two successful readiness checks; slow-start traffic. |
 | 6. Recovery | Measure fault-to-restored-capacity and report VMSS activity log evidence; confirm the bootstrap (ADR-06) restores the worker without manual action. Run drills with 2 workers (§02 ledger); aim for at least 3 drills per session and report them descriptively. |
 
-Passive health (when configured) acts beside this sequence: repeated failed requests eject a backend for a fixed cooldown, then one probe request decides recovery; readiness exclusion always applies (ADR-11). *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+Passive health (when configured) acts beside this sequence: repeated failed requests eject a backend for a fixed cooldown, then one probe request decides recovery; readiness exclusion always applies (ADR-11). *(Direction approved, EV-59, EV-64; pending OQ-49.)*
 
 ### Autoscaling extension (Phase 3)
 
@@ -202,7 +204,7 @@ Scale-in can terminate active work: do not claim graceful draining unless implem
 - Health-state unit tests: healthy → unhealthy → recovering → healthy; stale metrics, idle-worker decay and empty pool return deterministic outcomes.
 - Failure drill at offered load below surviving capacity: target ≥99% successful requests over the declared measurement window; report detection and loss during the transient separately.
 - Repair drill: the fault must fail /healthz; record grace period, repair action and serviceState, and take repair evidence from the activity log, not from a Docker restart. Single custom proxy failure remains outside core recovery scope.
-- Passive health: deterministic fake-clock and concurrency tests of the ADR-11 state machine and outcome classification. *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+- Passive health: deterministic fake-clock and concurrency tests of the ADR-11 state machine and outcome classification, and real-server tests of the forwarding deadline. *(Direction approved, EV-59, EV-64; pending OQ-49.)*
 
 ## 06  /  Controlled experiments
 
@@ -228,7 +230,7 @@ Pilot: 30–60 s warm-up, then runs with at least 100 requests above their P99 (
 
 Local isolation: fix and record Docker Desktop’s CPU and memory. Pin containers to separate cores with --cpuset-cpus (e.g. k6 two cores, proxy one, each worker one, monitoring the rest). A run is invalid if generator CPU exceeds 80% or dropped iterations exceed 1%.
 
-Failure-handling pilots are staged: deterministic tests, screening on three baselines, selection on separate pilot data, a check on all six policies, then the freeze (docs/research/2026-11-29-pb50-pilot-plan.md). *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+Failure-handling pilots are staged: preliminary load characterization, deterministic tests, screening on three baselines, selection on separate pilot data, a check on all six policies, then the freeze (docs/research/2026-11-29-pb50-pilot-plan.md). A deliberately all-failing run uses a fixed duration and offered rate instead of the 10,000-success rule, and reports success-only metrics as unavailable. *(Direction approved, EV-59, EV-64; pending OQ-49.)*
 
 Tuning discipline: choose settings from pilot runs only and freeze them (config_hash) before evaluation runs; give baselines the same tuning budget; never tune on evaluation data. Report all completed trials, including negative results.
 
@@ -271,7 +273,7 @@ Per scenario and policy, report every run’s paired difference against Least Re
 
 > CSV fields: run_id, utc_start, location, scenario, seed, policy, ingress, cpu_limits, offered_rps, attempts, successes, dropped, p50_ms, p95_ms, p99_ms, cpu_sd, fallback_rate, credits_min, detection_s, repair_s, cost_usd, run_valid, invalid_reason, git_commit, config_hash. Keep raw k6 outputs and event logs.
 
-With passive health configured, each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes and the fault injected and cleared times, with backend and cause); time to ejection and time to return are measured from those fault times; the CSV fields do not change. *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+With passive health configured, each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes and the fault injected and cleared times, with backend and cause); time to ejection and time to return are measured from those fault times; the CSV fields do not change, and a success-only value with no successful request is written as unavailable. *(Direction approved, EV-59, EV-64; format pending OQ-49.)*
 
 ## 08  /  Phase plan and Azure budget
 

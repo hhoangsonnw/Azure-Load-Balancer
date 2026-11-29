@@ -1,110 +1,157 @@
-# Pilot plan: passive health (PB-50 to PB-52)
+# Pilot plan: passive health (PB-54, PB-50 to PB-52)
 
-**Status:** proposed, awaiting the owner's review (EV-59). Design: `docs/adr/ADR-11-passive-health.md`.
-Values marked **unset** are not defined by any document and are not chosen here.
+**Status:** proposed. Owner decisions of EV-59 and EV-64 applied; final approval open (OQ-49).
+Design: `docs/adr/ADR-11-passive-health.md`. Marks: **[O]** decided by the owner, **[P]** proposed.
+Values marked **unset** are not defined by any document and are not chosen here; all are listed in
+§12 and must be recorded before the first run that uses them.
 
 ## 1. Stages
 
 | Stage | Content | Policies | Item | Must finish before |
 |---|---|---|---|---|
-| 1 | Deterministic correctness and concurrency tests, fake clock | component and proxy | PB-48 | PB-20 |
+| 0 | Preliminary load characterization | `rr` | PB-54 (after PB-16, PB-17, PB-53) | PB-50 |
+| 1 | Deterministic correctness and concurrency tests, fake clock where possible | component and proxy | PB-53, PB-48, PB-49 | PB-50 |
 | 2 | Candidate screening | `rr`, `lr`, `lrt` | PB-50 | stage 3 |
-| 3 | Selection on independent pilot data | `rr`, `lr`, `lrt` | PB-50 | stage 4 |
+| 3 | Selection on separate pilot runs | `rr`, `lr`, `lrt` | PB-50 | stage 4 |
 | 4 | Generality check of the selected setting | all six | PB-52 (after PB-23) | PB-24 |
 | 5 | Freeze configuration and hashes | — | PB-24 | evaluation |
 | 6 | Formal evaluation and ablations | all | PB-25 to PB-29 | analysis |
 
-## 2. Candidates [owner]
+## 2. Candidates [O]
 
 Consecutive failures 2, 3, 5 × cooldown 2, 5, 10 s = **9 settings**, compared with the mechanism off.
-Probes in flight per backend 1; ejected backends at most 1; fixed cooldown.
+One probe in flight per backend; at most 1 ejected backend; fixed cooldown.
 
-## 3. Scenarios
+## 3. Preliminary load characterization (PB-54, AC-52)
 
-The fault mode (PB-49) makes workload routes return 500 while `/healthz` and `/readyz` return 200,
-switched by a signal. Which signal is open (OQ-51): SIGUSR1 and SIGUSR2 already switch the readiness
-fault. The existing readiness fault is unchanged.
+Purpose [O]: a valid sustainable pilot load without the full PB-24 calibration.
 
-| ID | Injected on one backend unless stated | Measures | Unset |
-|---|---|---|---|
-| PF1 | Fails from the start | failed requests, time to ejection, probes and their failures | window length |
-| PF2 | Healthy, fails, recovers | failed requests, time to ejection and to return, share after return | fault and recovery times |
-| PF3 | Isolated errors | false ejections | **error pattern and rate** (see §5, issue 1) |
-| PF4 | Slow, then fast again | share before and after | delay, timing |
-| PF5 | All backends fail | pool never emptied by ejection; blocked and fail-open events | window |
-| PF6 | No fault | ejections (must be 0), P95 and share against mechanism off | — |
+- Pinned lab (PB-16), run records (PB-17), forwarding deadline in place (PB-53), passive health off,
+  constant arrival rate in rising steps. [P]
+- Sustainable [P]: the highest step whose run is valid (NFR-01) and at least 99% successful (the
+  figure NFR-10 uses). Measured with three workers and with two (one stopped).
+- The pilot rate is below the two-worker figure, so one ejection does not overload the rest. [P]
+- Step sizes, step duration, margin below the figure and the request mix are **unset**.
+- Data go under `results/pilot/` and are never evaluation data [O]. This replaces no part of PB-24.
 
-PF4 needs a slowdown control on a worker; E06 needs the same, and no item provides it yet.
+## 4. Scenarios
 
-The fault start is placed at a random point of the probe cycle (EV-45), from the pilot seed.
+Faults use the PB-49 workload fault (ADR-11 §14), on one backend unless stated. The fault start is
+placed at a random point of the probe cycle (EV-45), from the pilot seed. Fault times come from the
+worker's log lines.
 
-## 4. Independence from evaluation data [owner]
+| ID | Scenario | Profile | Measures | Unset |
+|---|---|---|---|---|
+| PF1 | Fails from the start | error | failed requests, time to ejection, probes and their results | window length |
+| PF2 | Healthy, fails, recovers | error | failed requests, time to ejection and to return, share after return | fault and recovery times |
+| PF3a | Isolated single failures (correctness check) [O] | error, count 1, activated repeatedly | ejections (must be 0) | activations, spacing |
+| PF3b | Bursts of 2, 3 and 5 consecutive failures, then recovery [O] | error, count 2, 3 or 5 | ejections, failed requests, time excluded after the burst ended, observed failure runs | bursts per run, spacing |
+| PF4 | Slow, then fast again (used by PB-51, §9) [P] | slowdown | share before and after | delay (below the deadline), timing |
+| PF5 | All backends fail | error, all three | §5 | duration, rate |
+| PF6 | No fault | none | ejections (must be 0), P95 and share against mechanism off | — |
 
-Separate seeds, run IDs and configuration files; results under `results/pilot/`; no pilot run is
-reused as evaluation data. The proxy restarts for every run. Policy and setting order are randomised
-within blocks (NFR-05). Run length and validity follow NFR-01 and NFR-02, but PF5 cannot reach
-NFR-02's 10,000 successful requests, and PF1 may not, depending on its window: **open** (OQ-50,
-EV-62). Raw output and event files are kept.
+Expectations to check, from arithmetic, not measured: if failures arrive consecutively, threshold
+`t` ejects on a burst `N` only when `N ≥ t`. If only probes then reach the backend, `N − t` probes
+fail and return takes `N − t + 1` cooldowns; requests already in flight also consume the burst.
+Concurrency can break up a burst (ADR-11 L-6), so the `streak_reset` events are recorded.
 
-## 5. Selection priorities [owner], and what they still need
+PF5 expectation: with a cap of 1 and all three ready, one backend is ejected, further ejections are
+recorded as blocked, and **no fail-open occurs**. Fail-open is covered by deterministic tests
+(AC-43).
 
-Applied in this order:
+## 5. Run rule for the all-failing scenario [O]
 
-1. Fewest failed requests in PF1 and PF2.
-2. No false ejection in PF3.
-3. At least one actively ready backend remains available under passive ejection.
-4. No ejection in PF6.
-5. P95 in no-fault paired runs at most 5% worse than with the mechanism off, **after** showing that
-   5% exceeds normal run-to-run variation.
-6. Recovery and bounded probation verified.
-7. Prefer the simpler setting when results are comparable.
+An exception to NFR-02, for deliberately all-failing runs only (PF5):
 
-Issues to settle before any run:
+- Fixed observation duration and offered request rate instead of 10,000 successful requests.
+- Record scheduled and completed iterations, failures, dropped iterations, ejections, probe results,
+  fail-open events and time in each state.
+- Success-only metrics are reported as **unavailable**, not zero.
+- Load-generator validity (NFR-01) applies as usual.
 
-1. **Isolated errors cannot separate the candidates.** Every candidate needs at least 2 consecutive
-   failures, so single errors between successes never eject under any of them, and PF3 would always
-   pass. To discriminate, PF3 needs a random error rate, so that consecutive errors sometimes occur;
-   then "no false ejection" depends on that rate and the run length. Example: a backend that serves
-   about 3,300 requests with 1% random errors is expected to see about 0.33 consecutive error pairs
-   per run (arithmetic, not measured), so at threshold 2 a zero-ejection rule would fail in some runs.
-   The rate must be fixed first.
-2. Priority 1 favours a low threshold and a long cooldown (a failing backend costs about one failed
-   probe per cooldown); PF2 recovery favours a short one. "Comparable" needs a margin, or priority 1
-   alone decides the cooldown. A maximum acceptable return time is **unset**.
-3. Priority 5: first run mechanism-off against mechanism-off to measure paired P95 variation. The
-   number of such runs is **unset**.
-4. Priority 3 is guaranteed by construction (fail-open); the pilot verifies it.
-5. How stage 3 runs differ from stage 2 runs (seeds, repetitions) and which settings pass screening
-   are **unset** (OQ-47).
+PF1 and PF2 are not covered: they keep serving from healthy backends and must meet NFR-02.
 
-## 6. Enhanced latency baseline: inclusion criterion [P]
+## 6. Independence from evaluation data [O]
 
-Decided and recorded before PB-24, and not changed after evaluation data exists. Include the chosen
-variant in formal evaluation only if all hold:
+Separate seeds, run IDs and configuration files; results under `results/pilot/`; no pilot run,
+including stage 0, is reused as evaluation data. The proxy restarts for every run. Policy and
+setting order are randomised within blocks (NFR-05). Run length and validity follow NFR-01 and
+NFR-02, except §5. Raw output and event files are kept.
+
+## 7. Selection and rejection criteria, fixed before any run
+
+The owner's priorities (EV-59), in their order: (1) fewest failed requests in PF1 and PF2; (2) no
+false ejection; (3) at least one ready backend stays available; (4) no ejection in PF6; (5) no-fault
+P95 at most 5% worse than mechanism-off, once 5% is shown to exceed normal variation; (6) recovery
+and bounded probation verified; (7) prefer the simpler setting when comparable.
+
+**Proposed form [P]. This changes the order: priorities 2 to 6 become rejection tests applied before
+priority 1 ranks the survivors.**
+
+Reject a setting if, under any of the three policies:
+
+| ID | Rejection test | From priority |
+|---|---|---|
+| X-1 | Any ejection in PF6 | 4 |
+| X-2 | Any ejection in PF3a | 2 |
+| X-3 | Any 503 while a backend was actively ready | 3 |
+| X-4 | PF6 paired P95 more than 5% worse than mechanism-off | 5 |
+| X-5 | More than one probe in flight for a backend, or a backend that stopped failing in PF2 or PF3b still ejected at run end | 6 |
+
+Rank the survivors:
+
+| ID | Rank by | From |
+|---|---|---|
+| K-1 | Fewest failed requests in PF1 and PF2: sum over the three policies of the median per policy | priority 1 |
+| K-2 | If comparable: least time excluded after a burst ended, PF3b | new |
+| K-3 | If still comparable: higher threshold, then shorter cooldown | priority 7, "simpler" |
+
+- **Comparable:** two settings' medians differ by no more than the larger of their own spreads
+  (largest minus smallest across repetitions). This needs at least 2 repetitions.
+- X-4 needs mechanism-off against mechanism-off (A/A) runs first. If their paired P95 differs by 5%
+  or more, X-4 cannot be applied: stop and ask the owner.
+- Screening passes to selection every setting not rejected by X-1, X-2, X-3 or X-5. Selection uses
+  new runs and seeds on the same scenarios and applies every test.
+- If every setting is rejected, report it and ask. No criterion changes after data is seen.
+
+## 8. Generality check (PB-52)
+
+The selected setting runs on all six policies, which come from PB-23 [O]. HALB uses provisional
+values (ADR-11 L-7). The pass criterion, the action on failure, and whether an included latency
+variant joins are **unset**.
+
+## 9. Enhanced latency baseline: inclusion check (PB-51)
+
+Recorded **before the freeze and before any formal result is examined** [O]: the criterion below,
+the exploration parameters and the evaluation budget. Not changed afterwards. Include the chosen
+variant in formal evaluation only if all hold [P]:
 
 1. Its deterministic starvation test passes, and the `lrt` limitation tests are unchanged.
 2. In PF4, after the slow backend recovers, the variant sends it requests again within a window **W**
    in every one of **n** runs, and `lrt` does not.
 3. In PF6, its P95 is within the validated tolerance of `lrt`'s.
 
-**W** and **n** are unset. If the criterion fails, the result is reported and the variant is left out.
-PB-51 runs checks 2 and 3 and records the decision before PB-24 (AC-48). What the stage 4 check
-(AC-49) requires to pass, what follows a failure, and whether an included variant joins it are
-**unset** (OQ-47).
+**W**, **n**, the tolerance, the interval and the budget are **unset**. PB-51 runs checks 2 and 3
+and records the decision before PB-24 (AC-48). If the criterion fails, the result is reported and
+the variant is left out. The variant's tuning budget counts under NFR-04.
 
-## 7. Run count and the load problem
+## 10. Run count
 
-Stage 2 with all six scenarios: (9 settings + off) × 3 policies × 6 scenarios = **180 runs per
-repetition**, each with at least 10,000 successful requests (NFR-02; see OQ-50 for the fault runs).
-Repetitions are unset, and stage 3 runs are not counted here.
+Stage 2: (9 settings + off) × 3 policies × 8 runs (PF1, PF2, PF3a, three PF3b sizes, PF5, PF6) =
+**240 runs per repetition**, up from 180 in the previous version. All but the 30 PF5 runs need at
+least 10,000 successful requests. Stage 3, A/A, stage 0 and PF4 runs come on top. A smaller screen
+is possible but not approved.
 
-- **Offered load is unset, and circular today:** sustainable capacity is calibrated in PB-24, which
-  now comes after this pilot. Options: a short capacity measurement at the start of PB-50, or a fixed
-  provisional rate chosen by the owner.
-- A smaller screen is possible (for example PF1 to PF3 and PF6 first, 120 runs), then PF2, PF4 and
-  PF5 for the survivors. This is a suggestion, not approved.
+## 11. Ablation in formal evaluation [O]
 
-## 8. Ablation in formal evaluation [owner]
+HALB error awareness on/off × passive ejection on/off (4 combinations), with the scenarios and run
+counts set in PB-29. Definition of "off": ADR-11 §9.
 
-HALB error term on/off × passive ejection on/off (4 combinations), with the scenarios and run counts
-set in PB-29. Open points: ADR-11 U-4.
+## 12. Unset values (OQ-47, OQ-48)
+
+| Needed by | Values |
+|---|---|
+| PB-54 | rate steps, step duration, margin below the two-worker figure, request mix |
+| PB-50 | warm-up within NFR-02's 30–60 s, request mix, repetitions, number of A/A runs, PF1 window, PF2 fault and recovery times, PF3a activations and spacing, PF3b bursts and spacing, PF5 duration and rate |
+| PB-51 | PF4 delay and timing, exploration interval, W, n, P95 tolerance, evaluation budget |
+| PB-52 | pass criterion, action on failure, whether the variant joins |
