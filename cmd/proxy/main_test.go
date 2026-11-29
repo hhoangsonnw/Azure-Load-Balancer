@@ -63,12 +63,14 @@ func TestPolicyFlag(t *testing.T) {
 		{name: "rr", args: []string{"-policy", "rr"}, want: new(router.RoundRobin)},
 		{name: "wrr", args: []string{"-policy", "wrr"}, want: new(router.SmoothWRR)},
 		{name: "lr", args: []string{"-policy", "lr"}, want: new(router.LeastRequests)},
+		{name: "lrt", args: []string{"-policy", "lrt"}, want: new(router.LeastResponseTime)},
+		{name: "p2c", args: []string{"-policy", "p2c"}, want: new(router.PowerOfTwoChoices)},
 		{name: "unknown", args: []string{"-policy", "other"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := parseConfig(append([]string{"-config", "../../config/proxy.json"}, tt.args...))
 			if tt.want == nil {
-				if err == nil || !strings.Contains(err.Error(), "rr, wrr, or lr") {
+				if err == nil || !strings.Contains(err.Error(), "rr, wrr, lr, lrt, or p2c") {
 					t.Fatalf("invalid policy error = %v, want all supported values", err)
 				}
 				return
@@ -80,7 +82,46 @@ func TestPolicyFlag(t *testing.T) {
 			if reflect.TypeOf(got) != reflect.TypeOf(tt.want) {
 				t.Errorf("policy = %T, want %T", got, tt.want)
 			}
+			wantName := tt.name
+			if wantName == "default" {
+				wantName = "rr"
+			}
+			if cfg.policy != wantName {
+				t.Errorf("policy name = %q, want %q", cfg.policy, wantName)
+			}
 		})
+	}
+}
+
+func TestSeedFlag(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		seed uint64
+	}{
+		{name: "default", seed: 1},
+		{"zero", []string{"-seed", "0"}, 0},
+		{"explicit uint64", []string{"-seed", "18446744073709551615"}, 1<<64 - 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := parseConfig(append([]string{"-config", "../../config/proxy.json", "-policy", "p2c"}, tt.args...))
+			if err != nil || cfg.seed != tt.seed {
+				t.Fatalf("seed = %d, error = %v, want %d", cfg.seed, err, tt.seed)
+			}
+			reg := router.NewRegistry(cfg.Backends)
+			gotPolicy := cfg.newPolicy(reg)
+			wantPolicy := router.NewPowerOfTwoChoices(reg, tt.seed)
+			for range 24 {
+				got, err := gotPolicy.Pick(router.ClassLight, cfg.Backends)
+				want, _ := wantPolicy.Pick(router.ClassLight, cfg.Backends)
+				if err != nil || got != want {
+					t.Fatalf("seed %d picked %v, error = %v, want %v", tt.seed, got, err, want)
+				}
+			}
+		})
+	}
+	if _, err := parseConfig([]string{"-seed", "-1"}); err == nil || !strings.Contains(err.Error(), "-seed") {
+		t.Fatalf("negative seed error = %v, want -seed", err)
 	}
 }
 
@@ -113,6 +154,9 @@ func TestComposeConfigParity(t *testing.T) {
 	}
 	if compose.Transport != host.Transport {
 		t.Errorf("Compose transport = %+v, want %+v", compose.Transport, host.Transport)
+	}
+	if compose.LRTEWMAAlpha != host.LRTEWMAAlpha {
+		t.Errorf("Compose EWMA factor = %g, want %g", compose.LRTEWMAAlpha, host.LRTEWMAAlpha)
 	}
 	if compose.Listen != ":8080" {
 		t.Errorf("Compose listen = %q, want :8080", compose.Listen)

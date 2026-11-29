@@ -12,6 +12,7 @@ import (
 )
 
 func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
+	observer, _ := policy.(LatencyObserver)
 	proxies := make(map[*Backend]*httputil.ReverseProxy, len(cfg.Backends))
 	for _, backend := range cfg.Backends {
 		proxies[backend] = &httputil.ReverseProxy{
@@ -71,7 +72,7 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(data))
 		}
 
-		backend, _, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
+		backend, class, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
 		switch {
 		case err == ErrUnmappedRoute:
 			writeEmpty(w, http.StatusNotFound)
@@ -84,9 +85,59 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			writeEmpty(w, http.StatusBadGateway)
 			return
 		}
+		proxy := proxies[backend]
+		var copied *responseCopy
+		var start time.Time
+		if observer != nil {
+			copied = &responseCopy{ResponseWriter: w}
+			w = copied
+			observedProxy := *proxy
+			modifyResponse := proxy.ModifyResponse
+			observedProxy.ModifyResponse = func(resp *http.Response) error {
+				if err := modifyResponse(resp); err != nil {
+					return err
+				}
+				if resp.StatusCode < http.StatusInternalServerError {
+					resp.Body = &observedBody{ReadCloser: resp.Body, copied: copied}
+				}
+				return nil
+			}
+			proxy = &observedProxy
+			start = time.Now()
+		}
 		defer registry.Reserve(backend.Name)()
-		proxies[backend].ServeHTTP(w, r)
+		proxy.ServeHTTP(w, r)
+		if copied != nil && copied.bodyComplete && !copied.writeFailed && r.Context().Err() == nil {
+			observer.Observe(class, backend, time.Since(start))
+		}
 	})
+}
+
+// ReverseProxy can return after a copy error when used outside an http.Server.
+// Track EOF and downstream writes so those incomplete responses are excluded too.
+type responseCopy struct {
+	http.ResponseWriter
+	bodyComplete bool
+	writeFailed  bool
+}
+
+func (w *responseCopy) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *responseCopy) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	w.writeFailed = w.writeFailed || n != len(p) || err != nil
+	return n, err
+}
+
+type observedBody struct {
+	io.ReadCloser
+	copied *responseCopy
+}
+
+func (b *observedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.copied.bodyComplete = err == io.EOF
+	return n, err
 }
 
 func newDialer(cfg TransportConfig) *net.Dialer {
