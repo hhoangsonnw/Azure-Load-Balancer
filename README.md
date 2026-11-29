@@ -51,7 +51,7 @@ Start the proxy and the three lab workers:
 docker compose -f deploy/compose.yaml up -d --build
 ```
 
-You can choose the routing policy: values are `rr` (default, Round Robin), `wrr` (smooth weighted Round Robin), and `lr` (Least Requests). Weights come from an optional "weight" per backend in the proxy config (omitted means 1).
+You can choose the routing policy: values are `rr` (default, Round Robin), `wrr` (smooth weighted Round Robin), `lr` (Least Requests), `lrt` (Least Response Time), and `p2c` (power of two choices). Weights come from an optional "weight" per backend in the proxy config (omitted means 1). Least Response Time's smoothing factor is the optional "lrt_ewma_alpha" in the proxy config (default 0.2). The p2c random seed is set with `-seed` on the host or `SEED=` for Compose (default 1).
 
 In Compose:
 

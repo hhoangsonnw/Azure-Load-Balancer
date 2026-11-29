@@ -8,7 +8,7 @@ services:
   proxy:
     build: {context: .., dockerfile: deploy/proxy.Dockerfile}
     image: cloudadapt-proxy:local
-    command: ["-policy", "${POLICY:-rr}"]
+    command: ["-policy", "${POLICY:-rr}", "-seed", "${SEED:-1}"]
     ports:
       - "127.0.0.1:18080:8080"
 
