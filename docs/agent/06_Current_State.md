@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-17 blocked on branch `pb-17-run-record`, EV-84)
+**Last updated:** 2026-11-29 (PB-17 in progress on branch `pb-17-run-record`; one extra fix round approved, EV-85)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-17 is `blocked` on a script hang (OQ-67, EV-84); its work is on branch `pb-17-run-record`, not merged. PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are ready; branch each from `main`. PB-47 and PB-54 wait for PB-17. PB-48 follows PB-53; PB-49 needs PB-17, OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-17 is `doing`: fixing a script hang (EV-84, EV-85) on branch `pb-17-run-record`, not merged. PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are ready; branch each from `main`. PB-47 and PB-54 wait for PB-17. PB-48 follows PB-53; PB-49 needs PB-17, OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -138,5 +138,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-64 | What does `config_hash` cover? | PB-17 | None; ask | answered: the proxy and worker config files only (EV-82) |
 | OQ-65 | A run made with uncommitted changes in what it uses: what is recorded in `git_commit`, and is the run valid? | PB-17 | None; ask | answered: `-dirty` suffix and run_valid = false (EV-82) |
 | OQ-66 | Where do the CSV row, raw k6 output and event log of a run go (changes the PB-16 output paths)? | PB-17 | None; ask | answered: folder per run `results/raw/<run_id>/`, one row in `results/runs.csv` (EV-82) |
-| OQ-67 | PB-17 is blocked: `experiments/pilot.sh` can hang after k6 (a stopped child, 1 of 30 loaded test runs, EV-84), after the one fallback round. How to proceed? | PB-17 | None; ask | open |
+| OQ-67 | PB-17 is blocked: `experiments/pilot.sh` can hang after k6 (a stopped child, 1 of 30 loaded test runs, EV-84), after the one fallback round. How to proceed? | PB-17 | None; ask | answered: one extra fix round, process-group isolation in the Go tool (EV-85) |
 | OQ-68 | A `docker stats` call that hangs until the measured phase ends leaves part of it unsampled and the run still valid (review of PB-17). Add a limit (call time, gap or sample count), and what value? | PB-24 | Keep EV-83: no minimum, the sample count is recorded | open |
