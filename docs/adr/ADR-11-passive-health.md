@@ -25,12 +25,17 @@ eligibility is **computed at selection time** from both. Active exclusion is nev
 
 Configuration block absent: no passive component is created and selection behaves as it does today. [O]
 
+Outcome classification (§5) belongs to the proxy, not to this component. It runs when a consumer
+exists: passive health, or a policy that reads outcomes (HALB's `E`, §9). With no consumer nothing
+is wrapped. [P]
+
 ```json
 "passive_health": { "consecutive_failures": <int ≥ 1>, "cooldown_ms": <int > 0>, "max_ejected": <int ≥ 1> }
 ```
 
 All three are required when the block is present; there are no defaults, because the values come from
-pilots. One probation request per backend is fixed in code. [O] The block is part of `config_hash`.
+pilots. One probation request per backend is the owner's pilot setting [O]; giving it no
+configuration field is proposed [P]. The block is part of `config_hash`.
 
 ## 3. State machine [O], details [P]
 
@@ -58,25 +63,29 @@ For a mapped, valid request:
 2. Every OPEN backend whose cooldown has elapsed becomes HALF-OPEN.
 3. If a HALF-OPEN backend in `R` has no probe in flight, this request **claims the probe** in the same
    locked step and goes to it. The policy is not called, so a policy cannot starve recovery. [O]
+   With several such backends, claim the one whose last claim is oldest (never claimed first),
+   ties in configured order. [P, U-3]
 4. Otherwise the policy picks from `E` = the backends in `R` that are CLOSED.
 5. If `E` is empty, **fail open**: the policy picks from all of `R`. Fail-open applies only to passive
    state and does not promise success. [O]
 
-Each forwarded request receives a ticket: backend, generation at dispatch, kind (normal, probe,
-fail-open). Consequences: a probe does not advance RR's cursor or P2C's random sequence; smooth
+Each forwarded request receives a ticket: backend, generation, kind (normal, probe, fail-open). The
+generation is read in the same locked step that computes `E`; the policy runs outside the lock, so a
+request chosen before an ejection is stale. [P] Consequences: a probe does not advance RR's cursor or P2C's random sequence; smooth
 weighted RR starts a fresh cycle whenever the eligible set changes (EV-53); a successful probe is an
 ordinary successful reply, so `lrt` observes it.
 
 While a probe is in flight and no other backend is eligible, further requests go to that backend as
 fail-open traffic. They are not probes.
 
-## 5. Outcomes: exactly one per forwarded request [O]
+## 5. Outcomes: at most one per forwarded request [O]
 
 Recorded by one deferred call, so it also runs when `ServeHTTP` panics.
 
 | What happened | Outcome |
 |---|---|
-| Rejected before forwarding (404, 400, 413, 503) | none |
+| Rejected before forwarding: 404, 400, 413, 503 | none |
+| `ReverseProxy` rejects the request before the transport's `RoundTrip` runs (CONNECT, non-ASCII `Upgrade` token; both give 502 today) [P] | none; a claimed probe is released |
 | Upstream status ≥ 500, even if the client then cancels | failure |
 | Connect error, response-header timeout, connection closed or reset before headers, malformed reply | failure |
 | Reading the upstream body fails while the client is still connected and the client did not cause it | failure |
@@ -86,12 +95,19 @@ Recorded by one deferred call, so it also runs when `ServeHTTP` panics.
 | Refused 101 upgrade [P] | neutral |
 | Anything ambiguous | neutral |
 
+Precedence [P]: upstream failures are observed at `RoundTrip` (status or error) and at upstream body
+reads, never inferred from `ErrorHandler`. The first upstream failure observed while the client's
+request context is still live is latched and wins over any later client cancel, client body error or
+write error. An error first seen after that context is done is not an upstream failure. Each such
+pair is tested.
+
 Attribution needs two facts the proxy does not record today: whether reading the **client's** request
 body failed, and whether reading the **upstream** body failed. Both bodies are wrapped. A
 `context.Canceled` error is never an upstream failure on its own. Today's log line that blames the
 backend for client-caused errors is corrected in the same item.
 
-Failure observations live only in this component. `lrt` keeps reading successful latency only. [O]
+Failure observations go only to passive health and `E`, each with its own state. `lrt` keeps reading
+successful latency only. [O]
 
 ## 6. Applying outcomes: concurrency and stale results [P]
 
@@ -101,7 +117,7 @@ The generation increases on every move into OPEN or into CLOSED. Under the lock:
 |---|---|---|---|
 | generation differs from current | ignored, counted | ignored, counted | ignored |
 | fail-open ticket | ignored for state [P] | ignored for state [P] | ignored |
-| normal, CLOSED | counter = 0 | counter + 1; at threshold, try to eject | nothing |
+| normal, CLOSED | counter = 0 | counter + 1, never above the threshold; at the threshold, try to eject | nothing |
 | normal, not CLOSED (raced with an ejection) | ignored | ignored | ignored |
 | probe, HALF-OPEN | CLOSED, counter = 0 | OPEN, new cooldown | slot released, stays HALF-OPEN |
 
@@ -133,9 +149,14 @@ The generation increases on every move into OPEN or into CLOSED. Under the lock:
 The proxy writes one JSON line per event to its log: `ejected`, `ejection_blocked`, `half_open`,
 `probe_start`, `probe_result`, `closed`, `fail_open_start`, `fail_open_end`, plus a running count of
 ignored stale outcomes. Fields: UTC time, milliseconds since proxy start, backend, generation,
-outcome class and cause. The proxy restarts for each run (state reset, NFR-05), and the run tooling
-stores its events as `results/raw/<run_id>/events.jsonl`. The main CSV is unchanged. Recovery times
-are computed from these events and the injected fault times.
+outcome class and cause. A `half_open` line also carries the time the cooldown ended, because the
+state changes only at the next selection. Fail-open is evaluated only at selection: `fail_open_start`
+at the first selection that finds `E` empty and `R` not empty; `fail_open_end` at the first later
+selection that finds `E` not empty, or `R` empty (cause: none ready). A run that ends in fail-open has
+no end line and counts as fail-open until the run ends. The run tooling adds `fault_injected` and
+`fault_cleared` lines with UTC times: time to ejection is `ejected` minus `fault_injected`, time to
+return is `closed` minus `fault_cleared`. The proxy restarts for each run (state reset, NFR-05), and the run tooling
+stores its events as `results/raw/<run_id>/events.jsonl`. The main CSV is unchanged.
 
 ## 9. HALB (settle before PB-20) [O]
 
@@ -144,7 +165,8 @@ are computed from these events and the injected fault times.
 | Passive ejection | May this backend receive normal traffic now? |
 | HALB error term `E` | Among the eligible, which is preferable? |
 
-Both read the same outcome classification. [P] `E` also sees fail-open outcomes. [P] Ablation:
+Both read the same outcome classification and each keeps its own state, so `E` works with passive
+health off, as the ablation and AC-24 need. [P] `E` also sees fail-open outcomes. [P, U-3] Ablation:
 `E` on/off × passive on/off. [O] Open points: U-4.
 
 ## 10. Unresolved decisions and risks
@@ -152,9 +174,10 @@ Both read the same outcome classification. [P] `E` also sees fail-open outcomes.
 | ID | Issue | Options or note |
 |---|---|---|
 | U-1 | Does an ejected backend that is not ready use the cap slot? | Proposed yes (never exceeds the cap). Alternative: count only ready ones; then two can be ejected after the first recovers readiness |
-| U-2 | **A probe can hang.** A reply that stalls mid-body has no end-to-end deadline (OQ-23), so the backend could stay HALF-OPEN for as long as the client waits | Deadline for probes only; an end-to-end deadline for all requests; or accept. OQ-23 said to revisit before failure experiments |
-| U-3 | The proposed classification points: refused 101; fail-open outcomes ignored; probe outcome applied while not ready; `lrt` observing probes | Approve or change |
+| U-2 | **A stalled reply has no end.** With no end-to-end deadline (OQ-23), a backend that sends headers and then stalls ends as a client cancel (neutral) and is never ejected; a probe stuck the same way keeps it HALF-OPEN for as long as the client waits | Deadline for probes only; an end-to-end deadline for all requests; or accept. A deadline expiry reaches the proxy as a context error, so it counts only if §5 names it an upstream failure. OQ-23 said to revisit before failure experiments |
+| U-3 | The proposed points: refused 101 neutral; fail-open outcomes ignored for state but seen by `E`; probe outcome applied while not ready; `lrt` observing probes; unlimited fail-open requests to a HALF-OPEN backend while its probe is in flight (they are not probes); claim order with several HALF-OPEN backends; failure precedence; no outcome without `RoundTrip` | Approve or change |
 | U-4 | HALB: what `E` holds for a backend with no recent outcomes (after ejection it may stay high and starve it); how "E off" redistributes its weight, given weights sum to 1 (AC-21); whether degraded mode (AC-24) is off with it, since ejection also lowers the pool error rate | Needed by PB-20 |
+| U-5 | Does HALF-OPEN → CLOSED start the ~30 s slow start that blueprint §04 and AC-25 apply to recovered workers? Without it a recovered backend with no active requests may take a burst under `lr` or HALB | Needed by PB-48 and PB-22 (OQ-52) |
 | R-1 | An idle-connection reuse race produces 502s that now count as failures (EV-37) | Keep the proxy idle timeout below the workers'; measure in PF6 |
 | R-2 | Telling client-caused from upstream-caused errors relies on Go transport behaviour | Real-server tests for each row of §5 |
 | R-3 | With ejection on, the stopped-worker measurement (AC-09) changes | The lab test runs with the block absent |

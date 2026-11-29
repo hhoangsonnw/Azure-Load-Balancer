@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-15 done)
+**Last updated:** 2026-11-29 (passive-health design reviewed and corrected, EV-63; awaiting approval, OQ-49)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17 and PB-18 are also unblocked. PB-48 (passive health) must not start before the owner approves the revised proposal (OQ-49); PB-20 and PB-24 depend on this chain.
 
@@ -53,6 +53,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: PB-14 done (AC-14, EV-52, EV-53). QA found weighted Round Robin drifting after health changes; fixed and re-checked.
 - 2026-11-29: PB-15 done (AC-15, EV-54 to EV-58). Review found `lrt` failure handling gaps; owner deferred them to PB-48 before the freeze.
 - 2026-11-29: owner approved the failure-handling direction with refinements (EV-59); design revised on branch `pb-48-passive-health-design` (documents only, EV-60, EV-61).
+- 2026-11-29: review of the passive-health revision returned FIX (16 defects); documents corrected, OQ-50 to OQ-52 added (EV-62, EV-63). Nothing implemented.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -102,9 +103,12 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-41 | Where are the EWMA factor (0.2, swept on pilots) and the P2C random seed set, and what is the seed default? | PB-15 | None; ask | answered: optional factor in the proxy config, default 0.2; `-seed` flag, default 1, recorded per run (EV-54) |
 | OQ-42 | Failure handling and recovery (EV-56): shared passive ejection for all six policies or `lrt` only; the failure definition; parameter candidates and the pilot selection rule; a new worker fault mode; ejection counts in the run record (changes §07); any renamed `lrt` variant. Report §7. The HALB interaction must be decided before PB-20 | PB-20 (HALB interaction), PB-24 (all) | None; ask. Temporary: `lrt` stays as built (EV-55) | answered: shared passive health approved in direction, with refinements (EV-59); revised design awaits review (OQ-49) |
 | OQ-43 | ADR-11 U-1: does an ejected backend that is not actively ready still use the ejection cap? | PB-48 | None; ask. Proposed: yes | open |
-| OQ-44 | ADR-11 U-2: a hung probe can hold a backend HALF-OPEN (no end-to-end deadline, OQ-23): probe deadline, request deadline, or accept? | PB-48 | None; ask | open |
-| OQ-45 | ADR-11 U-3: approve the proposed points (refused 101 neutral; fail-open outcomes ignored; probe outcome applied while not ready; `lrt` observes probes) | PB-48 | None; ask | open |
+| OQ-44 | ADR-11 U-2: with no end-to-end deadline (OQ-23), a backend that stalls mid-reply is never ejected and a hung probe holds it HALF-OPEN: probe deadline, request deadline, or accept? | PB-48 | None; ask | open |
+| OQ-45 | ADR-11 U-3: approve the proposed points (refused 101 neutral; fail-open outcomes ignored for state but seen by E; probe outcome applied while not ready; `lrt` observes probes; fail-open traffic to a HALF-OPEN backend during its probe; claim order with several HALF-OPEN; first upstream failure wins; no outcome without RoundTrip) | PB-48 | None; ask | open |
 | OQ-46 | ADR-11 U-4: HALB error term with no recent outcomes; weight handling for "E off"; degraded mode in that ablation | PB-20 | None; ask | open |
-| OQ-47 | Pilot plan unset values: PF3 error pattern and rate, windows and fault times, offered load (capacity is calibrated later, in PB-24), repetitions, comparable-result margin, maximum return time, A/A runs, who builds the slowdown control | PB-50 | None; ask | open |
+| OQ-47 | Pilot plan unset values: PF3 error pattern and rate, windows and fault times, offered load (capacity is calibrated later, in PB-24), repetitions, comparable-result margin, maximum return time, A/A runs, who builds the slowdown control; how selection runs differ from screening and which settings pass; AC-49 pass criterion and action on failure; whether an included variant joins that check | PB-50 | None; ask | open |
 | OQ-48 | Enhanced latency baseline: design choice, new parameters, and criterion values W and n | PB-51 | None; ask | open |
-| OQ-49 | Approve ADR-11, the pilot plan, the proposed blueprint text, NFR-12 amendment, NFR-27, NFR-28, AC-43 to AC-50 and PB-48 to PB-52 before implementation | PB-48 | No implementation without approval (EV-59) | open |
+| OQ-49 | Approve ADR-11, the pilot plan, the proposed blueprint text, the NFR-03, NFR-12 and NFR-18 amendments, NFR-27, NFR-28, AC-43 to AC-50, the PB-20, PB-24 and PB-29 changes and PB-48 to PB-52 before implementation | PB-48 | No implementation without approval (EV-59) | open |
+| OQ-50 | PF5 (all backends fail), and possibly PF1, cannot reach NFR-02's 10,000 successful requests per pilot run: which length and validity rule applies to fault runs? | PB-50 | None; ask (EV-62) | open |
+| OQ-51 | Which signal sets and clears the worker workload fault? SIGUSR1 and SIGUSR2 already switch the readiness fault | PB-49 | None; ask (EV-63) | open |
+| OQ-52 | ADR-11 U-5: does HALF-OPEN to CLOSED start the ~30 s slow start of blueprint §04 and AC-25? | PB-48 | None; ask (EV-63) | open |

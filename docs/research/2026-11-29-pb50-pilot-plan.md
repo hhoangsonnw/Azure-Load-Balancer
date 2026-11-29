@@ -22,7 +22,8 @@ Probes in flight per backend 1; ejected backends at most 1; fixed cooldown.
 ## 3. Scenarios
 
 The fault mode (PB-49) makes workload routes return 500 while `/healthz` and `/readyz` return 200,
-switched by a signal. The existing readiness fault is unchanged.
+switched by a signal. Which signal is open (OQ-51): SIGUSR1 and SIGUSR2 already switch the readiness
+fault. The existing readiness fault is unchanged.
 
 | ID | Injected on one backend unless stated | Measures | Unset |
 |---|---|---|---|
@@ -41,8 +42,9 @@ The fault start is placed at a random point of the probe cycle (EV-45), from the
 
 Separate seeds, run IDs and configuration files; results under `results/pilot/`; no pilot run is
 reused as evaluation data. The proxy restarts for every run. Policy and setting order are randomised
-within blocks (NFR-05). Run length and validity follow NFR-01 and NFR-02. Raw output and event files
-are kept.
+within blocks (NFR-05). Run length and validity follow NFR-01 and NFR-02, but PF5 cannot reach
+NFR-02's 10,000 successful requests, and PF1 may not, depending on its window: **open** (OQ-50,
+EV-62). Raw output and event files are kept.
 
 ## 5. Selection priorities [owner], and what they still need
 
@@ -72,6 +74,8 @@ Issues to settle before any run:
 3. Priority 5: first run mechanism-off against mechanism-off to measure paired P95 variation. The
    number of such runs is **unset**.
 4. Priority 3 is guaranteed by construction (fail-open); the pilot verifies it.
+5. How stage 3 runs differ from stage 2 runs (seeds, repetitions) and which settings pass screening
+   are **unset** (OQ-47).
 
 ## 6. Enhanced latency baseline: inclusion criterion [P]
 
@@ -84,11 +88,15 @@ variant in formal evaluation only if all hold:
 3. In PF6, its P95 is within the validated tolerance of `lrt`'s.
 
 **W** and **n** are unset. If the criterion fails, the result is reported and the variant is left out.
+PB-51 runs checks 2 and 3 and records the decision before PB-24 (AC-48). What the stage 4 check
+(AC-49) requires to pass, what follows a failure, and whether an included variant joins it are
+**unset** (OQ-47).
 
 ## 7. Run count and the load problem
 
 Stage 2 with all six scenarios: (9 settings + off) × 3 policies × 6 scenarios = **180 runs per
-repetition**, each with at least 10,000 successful requests (NFR-02). Repetitions are unset.
+repetition**, each with at least 10,000 successful requests (NFR-02; see OQ-50 for the fault runs).
+Repetitions are unset, and stage 3 runs are not counted here.
 
 - **Offered load is unset, and circular today:** sustainable capacity is calibrated in PB-24, which
   now comes after this pilot. Options: a short capacity measurement at the start of PB-50, or a fixed

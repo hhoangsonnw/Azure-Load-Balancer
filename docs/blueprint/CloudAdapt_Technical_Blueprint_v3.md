@@ -170,7 +170,7 @@ Prior work: Prequal selects servers on requests-in-flight and latency, not CPU, 
 
 ### Stability and fairness
 
-Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data is older than 6 s, fall back to Least Requests for that decision and count it. Overloaded workers report slowly, so fallbacks cluster when HALB matters most: report the fallback rate and flag runs above 5% of decisions. Rotate ties; ramp new or recovered workers over ~30 s. No retries of non-idempotent requests; disable automatic retries. No eligible worker → HTTP 503. RQ2 ablations: full HALB vs fixed weights, vs no request classes, vs minimum over all workers instead of P2C, and error term on/off × passive ejection on/off (EV-59). [5, 7]
+Exclude unhealthy, draining or undiscovered instances. If a worker’s CPU data is older than 6 s, fall back to Least Requests for that decision and count it. Overloaded workers report slowly, so fallbacks cluster when HALB matters most: report the fallback rate and flag runs above 5% of decisions. Rotate ties; ramp new or recovered workers over ~30 s. No retries of non-idempotent requests; disable automatic retries. No eligible worker → HTTP 503. RQ2 ablations: full HALB vs fixed weights, vs no request classes, vs minimum over all workers instead of P2C, and error term on/off × passive ejection on/off (proposed, EV-59, pending owner approval). [5, 7]
 
 Passive ejection decides whether a worker may receive normal traffic; HALB’s error term E only changes the preference among eligible workers (ADR-11 §9). *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
 
@@ -271,7 +271,7 @@ Per scenario and policy, report every run’s paired difference against Least Re
 
 > CSV fields: run_id, utc_start, location, scenario, seed, policy, ingress, cpu_limits, offered_rps, attempts, successes, dropped, p50_ms, p95_ms, p99_ms, cpu_sd, fallback_rate, credits_min, detection_s, repair_s, cost_usd, run_valid, invalid_reason, git_commit, config_hash. Keep raw k6 outputs and event logs.
 
-With passive health configured, each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes, with times); the CSV fields do not change. *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
+With passive health configured, each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes and the fault injected and cleared times, with backend and cause); time to ejection and time to return are measured from those fault times; the CSV fields do not change. *(Proposed revision, EV-59, ADR-11; pending owner approval.)*
 
 ## 08  /  Phase plan and Azure budget
 
