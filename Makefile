@@ -9,6 +9,7 @@ vet:
 
 test:
 	go test ./...
+	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_runs.py
 
 test-integration:
 	go test -tags integration -count=1 -run TestStoppedWorkerExcluded -v .

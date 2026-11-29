@@ -1,0 +1,231 @@
+package runrecord
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func testEnvironment() environment {
+	env := environment{
+		Name: "run", Scenario: "pilot-A", StartedAt: "2026-11-29T10:00:00Z",
+		GitCommit: strings.Repeat("a", 40), ConfigHash: strings.Repeat("b", 64),
+		Containers: []container{
+			{Name: "cloudadapt-k6-run", Status: "exited", CPUSet: "0,1"},
+			{Name: "worker3", Status: "running", CPUSet: "5"},
+			{Name: "worker2", Status: "running", CPUSet: "4"},
+			{Name: "worker1", Status: "running", CPUSet: "3", NanoCPUs: 1500000000, CPUQuota: 200000, CPUPeriod: 100000},
+			{Name: "proxy", Status: "running", CPUSet: "2"},
+		},
+	}
+	env.Load.Policy, env.Load.Seed, env.Load.Rate = "rr", json.RawMessage("0"), "200"
+	return env
+}
+
+func testSummary(attempts, successes, dropped string) metrics {
+	return metrics{
+		"http_reqs{scenario:measure}":          {"count": json.RawMessage(attempts)},
+		"measured_successful_requests":         {"count": json.RawMessage(successes)},
+		"dropped_iterations{scenario:measure}": {"count": json.RawMessage(dropped)},
+		"measured_success_duration":            {"p(50)": json.RawMessage("0"), "p(95)": json.RawMessage("1.23456789"), "p(99)": json.RawMessage("3")},
+	}
+}
+
+func TestRunRecordFields(t *testing.T) {
+	env := testEnvironment()
+	row, result := evaluate(env, testSummary("100", "99", "0"), nil, []float64{0, 160}, "")
+	const expectedHeader = "run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash"
+	want := append(strings.Split("run|2026-11-29T10:00:00Z|local|pilot-A|0|rr|not_applicable|proxy=cpuset:2;worker1=cpuset:3,cpus:1.5,quota:200000/100000;worker2=cpuset:4;worker3=cpuset:5;k6=cpuset:0,1|200|100|99|0|0|1.23456789|3|unavailable|not_applicable|not_applicable|not_applicable|not_applicable|not_applicable|true|not_applicable", "|"), env.GitCommit, env.ConfigHash)
+	if !slices.Equal(row, want) || !result.Valid || result.Mean != 80.0 || result.Peak != 160.0 || result.Dropped != 0.0 {
+		t.Fatalf("row = %q, want %q; checks = %+v", row, want, result)
+	}
+	path := filepath.Join(t.TempDir(), "runs.csv")
+	if err := Append(path, row); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(path, "run"); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("preflight duplicate: %v", err)
+	}
+	if err := Append(path, row); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("append duplicate: %v", err)
+	}
+	second := slices.Clone(row)
+	second[0], second[5] = "another", ""
+	if err := Append(path, second); err == nil {
+		t.Fatal("empty field accepted")
+	}
+	second[5] = "rr"
+	if err := Append(path, second); err != nil {
+		t.Fatal(err)
+	}
+	final, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(final))).ReadAll()
+	if err != nil || !reflect.DeepEqual(records, [][]string{strings.Split(expectedHeader, ","), row, second}) ||
+		!strings.HasPrefix(string(final), string(first)) {
+		t.Fatalf("unexpected CSV: %v\n%s", err, final)
+	}
+	wrong := filepath.Join(t.TempDir(), "runs.csv")
+	writeFixture(t, wrong, "wrong,header\n")
+	if err := Append(wrong, row); err == nil {
+		t.Fatal("wrong header accepted")
+	}
+
+	env.Load.Policy = "halb"
+	row, result = evaluate(env, testSummary("0", "0", "0"), nil, []float64{0}, "")
+	if !slices.Equal(row[9:15], []string{"0", "0", "0", unavailable, unavailable, unavailable}) ||
+		row[16] != unavailable || result.Dropped != unavailable || !result.Valid {
+		t.Fatalf("zero-count record = %q, checks = %+v", row, result)
+	}
+}
+
+func TestRunValidity(t *testing.T) {
+	tests := []struct {
+		name, signal string
+		change       func(*environment, metrics)
+		samples      []float64
+		badSummary   bool
+		reasons      []string
+	}{
+		{name: "exact boundaries with list", samples: []float64{160}},
+		{name: "exact boundaries with range", samples: []float64{160}, change: func(e *environment, m metrics) { e.Containers[0].CPUSet = "0-1" }},
+		{name: "one CPU spike", samples: []float64{0, 160.01}, reasons: []string{"generator CPU peak 160.01% exceeds 160%"}},
+		{name: "no sample", reasons: []string{"no samples"}},
+		{name: "dropped above boundary", samples: []float64{1}, change: func(e *environment, m metrics) {
+			m["http_reqs{scenario:measure}"]["count"] = json.RawMessage("98")
+		}, reasons: []string{"1 dropped, 98 attempts"}},
+		{name: "failed exit", samples: []float64{1}, change: func(e *environment, m metrics) { e.K6ExitCode = 99 }, reasons: []string{"k6 exit code 99"}},
+		{name: "stopped worker", samples: []float64{1}, change: func(e *environment, m metrics) { e.Containers[1].Status = "exited" }, reasons: []string{"lab check failed: worker3 is exited"}},
+		{name: "missing worker", samples: []float64{1}, change: func(e *environment, m metrics) { e.Containers = e.Containers[:4] }, reasons: []string{"no inspectable container"}},
+		{name: "empty cpuset", samples: []float64{1}, change: func(e *environment, m metrics) { e.Containers[0].CPUSet = "" }, reasons: []string{"invalid cpuset"}},
+		{name: "missing summary", samples: []float64{1}, badSummary: true, reasons: []string{"summary missing or unreadable"}},
+		{name: "missing metric", samples: []float64{1}, change: func(e *environment, m metrics) { delete(m, "measured_success_duration") }, reasons: []string{"summary missing metrics"}},
+		{name: "dirty inputs", samples: []float64{1}, change: func(e *environment, m metrics) { e.GitCommit += "-dirty" }, reasons: []string{"uncommitted changes"}},
+		{name: "signal", samples: []float64{1}, signal: "SIGINT", reasons: []string{"interrupted by SIGINT"}},
+		{name: "combined", signal: "SIGTERM", badSummary: true, change: func(e *environment, m metrics) {
+			e.K6ExitCode = 99
+			e.Containers[1].Status = "exited"
+			e.GitCommit += "-dirty"
+		}, reasons: []string{"no samples", "exit code 99", "lab check failed", "summary missing or unreadable", "uncommitted changes", "interrupted by SIGTERM"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env, summary := testEnvironment(), testSummary("99", "97", "1")
+			if tc.change != nil {
+				tc.change(&env, summary)
+			}
+			var summaryErr error
+			if tc.badSummary {
+				summaryErr = os.ErrNotExist
+			}
+			row, result := evaluate(env, summary, summaryErr, tc.samples, tc.signal)
+			if result.Valid != (len(tc.reasons) == 0) || len(result.Reasons) != len(tc.reasons) {
+				t.Fatalf("checks = %+v, want reasons %q", result, tc.reasons)
+			}
+			for i, reason := range tc.reasons {
+				if !strings.Contains(result.Reasons[i], reason) {
+					t.Errorf("reason %d = %q, want %q", i, result.Reasons[i], reason)
+				}
+			}
+			if len(tc.reasons) > 0 && (row[21] != "false" || row[22] != strings.Join(result.Reasons, "; ")) {
+				t.Errorf("invalid CSV fields = %q", row[21:23])
+			}
+			if tc.badSummary && !slices.Equal(row[9:15], []string{unavailable, unavailable, unavailable, unavailable, unavailable, unavailable}) {
+				t.Errorf("missing summary fields = %q", row[9:15])
+			}
+		})
+	}
+}
+
+func TestConfigHash(t *testing.T) {
+	root := t.TempDir()
+	proxy := filepath.Join(root, "config", "proxy.compose.json")
+	worker := filepath.Join(root, "config", "worker.json")
+	writeFixture(t, worker, `{"a":{"y":0,"x":2}}`)
+	writeFixture(t, proxy, `{"a":1e2,"b":["test",4]}`)
+	original, err := ConfigHash(root)
+	if err != nil || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(original) {
+		t.Fatalf("hash = %q, err = %v", original, err)
+	}
+	writeFixture(t, worker, `{ "a": { "x":2, "y":0 } }`)
+	for _, tc := range []struct {
+		config string
+		same   bool
+	}{
+		{`{"a":1e2,"b":["test",4]}`, true},
+		{`{"b": ["test", 4], "a": 1e2}`, true},
+		{`{"a":100,"b":["test",4]}`, false},
+		{`{"a":1e2,"b":["test",5]}`, false},
+		{`{"a":1e2,"b":["test",4],"c":{}}`, false},
+		{`{"a":1e2}`, false},
+	} {
+		writeFixture(t, proxy, tc.config)
+		hash, err := ConfigHash(root)
+		if err != nil || (hash == original) != tc.same {
+			t.Errorf("%s: hash = %q, same = %v, err = %v", tc.config, hash, tc.same, err)
+		}
+	}
+	writeFixture(t, proxy, `{} {}`)
+	if _, err := ConfigHash(root); err == nil {
+		t.Fatal("trailing config data accepted")
+	}
+}
+
+func TestGitCommit(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "--quiet")
+	config := filepath.Join(root, "config", "worker.json")
+	writeFixture(t, config, "{}")
+	git("add", "--", "config/worker.json")
+	git("-c", "user.name=Pilot Test", "-c", "user.email=pilot@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "initial")
+	want := git("rev-parse", "HEAD")
+	check := func(suffix string) {
+		t.Helper()
+		got, err := GitCommit(root)
+		if err != nil || got != want+suffix {
+			t.Fatalf("commit = %q, want %q: %v", got, want+suffix, err)
+		}
+	}
+	check("")
+	writeFixture(t, filepath.Join(root, "notes.md"), "outside inputs")
+	check("")
+	writeFixture(t, config, "{ }")
+	check("-dirty")
+	writeFixture(t, config, "{}")
+	writeFixture(t, filepath.Join(root, "experiments", "new.js"), "untracked")
+	check("-dirty")
+}
+
+func writeFixture(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

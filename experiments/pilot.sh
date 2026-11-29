@@ -17,40 +17,77 @@ WARMUP=${WARMUP-30s}
 [[ $WARMUP =~ ^0*([3-5][0-9]|60)s$ ]] || fail 2 'WARMUP must be in whole seconds from 30s to 60s'
 export POLICY=${POLICY:-rr} SEED=${SEED:-1}
 
+scenario=${SCENARIO-pilot}
+[[ $scenario =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $scenario != unavailable && $scenario != not_applicable ]] ||
+    fail 2 'SCENARIO must be a non-reserved identifier ([A-Za-z0-9][A-Za-z0-9._-]*)'
+
 name=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 raw=$root/results/raw
-env_file=$raw/$name-env.json
-summary_file=$raw/$name-summary.json
+run_dir=$raw/$name
+csv=$root/results/runs.csv
+env_file=$run_dir/env.json
+summary_file=$run_dir/summary.json
 
-check_outputs() {
-    local file
-    for file in "$env_file" "$summary_file"; do
-        [[ ! -e $file && ! -L $file ]] || fail 2 "Output already exists: $file"
-    done
+check_folder() {
+    [[ ! -e $run_dir && ! -L $run_dir ]] || fail 2 "Output already exists: $run_dir"
 }
 
-check_outputs
+check_folder
 # The Compose project and its published ports are shared by every run name.
 lock=$raw/.pilot-lock
 mkdir "$lock" || fail 1 "Cannot acquire the pilot lock: $lock"
 compose=(docker compose -f "$root/deploy/compose.yaml" --project-name cloudadapt)
+lab_started=no
+recording=no
+summary_writable=no
+run_pid= tee_pid= sampler_pid=
+interrupted= signal_status=
+k6_container=cloudadapt-k6-$name
+
+interrupt() {
+    if [[ -n $run_pid ]]; then
+        if [[ -z $interrupted ]]; then
+            interrupted=$1
+            signal_status=$2
+            # Signal k6 itself so it can flush its summary before Compose exits.
+            docker kill --signal "$1" "$k6_container" >/dev/null 2>&1 ||
+                kill -TERM "$run_pid" 2>/dev/null || :
+        fi
+    elif [[ $recording == no ]]; then
+        exit "$2"
+    fi
+}
 cleanup() {
+    local pid
+    for pid in "$sampler_pid" "$run_pid" "$tee_pid"; do
+        if [[ -n $pid ]]; then
+            kill -TERM "$pid" 2>/dev/null || :
+            wait "$pid" 2>/dev/null || :
+        fi
+    done
+    if [[ $summary_writable == yes ]]; then
+        chmod go-w "$summary_file" || printf '%s\n' "Could not restrict $summary_file" >&2
+    fi
     if [[ $lab_started == yes ]]; then
         # Compose treats the finished one-off k6 container as an orphan.
         "${compose[@]}" --profile pilot down --remove-orphans ||
             printf '%s\n' 'Could not remove the pilot containers' >&2
     fi
+    rm -f "$lock/runrecord" "$lock/k6-output" "$lock/inspect-error"
     rmdir "$lock"
 }
-lab_started=no
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-check_outputs
+trap 'interrupt SIGINT 130' INT
+trap 'interrupt SIGTERM 143' TERM
+trap 'interrupt SIGHUP 129' HUP
 
-started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+check_folder
+(cd "$root" && go build -o "$lock/runrecord" ./cmd/runrecord)
+"$lock/runrecord" check "$csv" "$name"
+identity=$("$lock/runrecord" identity "$root")
+read -r git_commit config_hash <<< "$identity"
+
 services=(proxy worker1 worker2 worker3)
 lab_started=yes
 "${compose[@]}" --profile pilot down --remove-orphans
@@ -65,36 +102,79 @@ for ((attempt = 1; attempt <= 30; attempt++)); do
     sleep 1
 done
 
-k6_container=cloudadapt-k6-$name
+mkdir -m 755 "$run_dir"
+# k6 runs as a different, non-root UID. Give it write access only to the export.
+: > "$summary_file"
+summary_writable=yes
+chmod a+w "$summary_file"
+mkfifo "$lock/k6-output"
+: > "$run_dir/k6_cpu.log"
+tee "$run_dir/k6.log" < "$lock/k6-output" &
+tee_pid=$!
+"$lock/runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" &
+sampler_pid=$!
+started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 k6_exit_code=0
-"${compose[@]}" --profile pilot run --no-deps --name "$k6_container" k6 run \
+"${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
     -e TARGET=http://proxy:8080 -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
-    -e "DURATION=$DURATION" -e "VUS=$VUS" \
-    "--summary-export=/results/$name-summary.json" /scripts/pilot.js || k6_exit_code=$?
+    -e "DURATION=$DURATION" -e "VUS=$VUS" --log-format=raw \
+    "--summary-export=/results/$name/summary.json" /scripts/pilot.js > "$lock/k6-output" 2>&1 &
+run_pid=$!
+recording=yes
+wait "$run_pid" || k6_exit_code=$?
+if [[ -n $interrupted ]]; then
+    # A trap can make wait return before Compose has exited.
+    wait "$run_pid" || k6_exit_code=$?
+fi
+run_pid=
+run_exit_status=${signal_status:-$k6_exit_code}
+archive_failure() {
+    local status=$run_exit_status
+    [[ $status != 0 ]] || status=1
+    fail "$status" "$1"
+}
+kill -TERM "$sampler_pid" 2>/dev/null || :
+wait "$sampler_pid" || :
+sampler_pid=
+logs_failed=no
+if chmod go-w "$summary_file"; then
+    summary_writable=no
+else
+    logs_failed=yes
+fi
+wait "$tee_pid" || logs_failed=yes
+tee_pid=
+"${compose[@]}" logs --no-color --timestamps "${services[@]}" > "$run_dir/services.log" 2>&1 || logs_failed=yes
 
-docker_info=$(docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}')
-container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}}}'
+docker_info=$(docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}') || docker_info=null
+container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}},"nano_cpus":{{json .HostConfig.NanoCpus}},"cpu_quota":{{json .HostConfig.CpuQuota}},"cpu_period":{{json .HostConfig.CpuPeriod}}}'
 containers=
 separator=
-invalid_lab=no
 for service in "${services[@]}" "$k6_container"; do
     if [[ $service == "$k6_container" ]]; then
         container=$k6_container
     else
         container=$("${compose[@]}" ps -a -q "$service") || container=
     fi
-    if [[ -z $container ]] || ! metadata=$(docker inspect --format "$container_format" "$container"); then
+    if [[ -z $container ]] || ! metadata=$(docker inspect --format "$container_format" "$container" 2>"$lock/inspect-error"); then
+        if [[ -n $container ]]; then cat "$lock/inspect-error" >&2; fi
         printf '%s has no inspectable container\n' "$service" >&2
-        invalid_lab=yes
+        # A missing container can still have run if its raw output shows k6 started.
+        if [[ $service == "$k6_container" && ! -s $summary_file && ! -s $run_dir/k6_cpu.log ]] &&
+            grep -Eq 'No such (object|container)' "$lock/inspect-error" &&
+            ! grep -Eq 'execution: local$|^measure_start$' "$run_dir/k6.log"; then
+            archive_failure 'k6 container never started'
+        fi
         continue
+    fi
+    if [[ $service == "$k6_container" && $metadata == *',"status":"created","cpuset_cpus":'* ]]; then
+        archive_failure 'k6 container never started'
     fi
     if [[ $service != "$k6_container" && $metadata != *',"status":"running","cpuset_cpus":'* ]]; then
         printf '%s is not running\n' "$service" >&2
-        invalid_lab=yes
     fi
-    if [[ $metadata == *'"cpuset_cpus":""}' ]]; then
+    if [[ $metadata == *'"cpuset_cpus":"",'* ]]; then
         printf '%s has an empty cpuset_cpus\n' "$service" >&2
-        invalid_lab=yes
     fi
     containers=$containers$separator$metadata
     separator=,
@@ -120,9 +200,12 @@ rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
-        "$name" "$started_at" "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+        "$name" "$started_at" "$git_commit" "$config_hash" "$scenario" \
+        "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$containers" "$k6_exit_code" > "$env_file"
-)
-[[ $k6_exit_code == 0 ]] || exit "$k6_exit_code"
-[[ $invalid_lab == no ]] || exit 1
+) || archive_failure "Could not write $env_file"
+valid=$("$lock/runrecord" write "$run_dir" "$csv" "$interrupted") || archive_failure "Could not write run record for $name"
+[[ $run_exit_status == 0 ]] || exit "$run_exit_status"
+[[ $logs_failed == no ]] || fail 1 "Could not capture all logs for $name"
+[[ $valid == true ]]
