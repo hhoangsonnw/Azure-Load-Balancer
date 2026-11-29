@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -87,6 +90,10 @@ func TestPilotScript(t *testing.T) {
 	if output, err := exec.Command("go", "build", "-o", recordTool, "./cmd/runrecord").CombinedOutput(); err != nil {
 		t.Fatalf("build runrecord: %v\n%s", err, output)
 	}
+	signalStub, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name, env, diagnostic, existing string
 		exit, k6Exit                    int
@@ -119,7 +126,10 @@ func TestPilotScript(t *testing.T) {
 		{name: "tee-failed", env: "TEE_FAIL=1", exit: 1},
 		{name: "empty-k6-log", env: "EMPTY_K6_LOG=1", exit: 1},
 		{name: "empty-services-log", env: "EMPTY_LOGS=1", exit: 1},
-		{name: "signal-during-capture", env: "CAPTURE_SIGNAL=TERM"},
+		{name: "signal-during-capture", env: "SIGNAL_PHASE=capture"},
+		{name: "signal-during-metadata", env: "SIGNAL_PHASE=metadata"},
+		{name: "signal-during-teardown", env: "SIGNAL_PHASE=teardown"},
+		{name: "terminal-tostop"},
 		{name: "stats-failed", env: "STATS_FAIL=1", exit: 1},
 		{name: "inspect-failed", env: "INSPECT_FAIL=1", exit: 1},
 		{name: "custom-load", env: "POLICY=quote\"\\\n\t\x01"},
@@ -156,12 +166,15 @@ func TestPilotScript(t *testing.T) {
 			}
 			write(scriptPath, script)
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
-			write(filepath.Join(bin, "tee"), []byte(`#!/bin/bash
+			// Exercise the native tee with tostop. A Bash wrapper can reset SIGTTOU.
+			if tc.name != "terminal-tostop" {
+				write(filepath.Join(bin, "tee"), []byte(`#!/bin/bash
 set -e
 /usr/bin/tee "$@"
 if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 [[ -z ${TEE_FAIL:-} ]]
 `))
+			}
 			write(filepath.Join(bin, "curl"), []byte("#!/bin/bash\nprintf 'curl %s\\n' \"$*\" >> \"$CALL_LOG\"\nprintf '%s' \"${HTTP_CODE:-200}\"\n"))
 			write(filepath.Join(bin, "sleep"), []byte("#!/bin/bash\nprintf 'sleep %s\\n' \"$*\" >> \"$CALL_LOG\"\n"))
 			write(filepath.Join(root, "config", "proxy.compose.json"), []byte("{}"))
@@ -205,15 +218,44 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, scriptPath, args...)
+			launch := `export PILOT_PID=$$; exec "$@"`
+			cmd := exec.CommandContext(ctx, "/bin/bash", append([]string{"-c", launch, "pilot-test", scriptPath}, args...)...)
+			if tc.name == "terminal-tostop" {
+				pty, err := exec.LookPath("script")
+				if err != nil {
+					t.Skip("script is required for the terminal tostop test")
+				}
+				launch = `printf '%s\n' "$$" > "$CALL_LOG.pilot"; stty -onlcr tostop && exec "$PILOT_SCRIPT" terminal-tostop`
+				if runtime.GOOS == "darwin" {
+					cmd = exec.CommandContext(ctx, pty, "-q", "/dev/null", "/bin/bash", "-c", launch)
+				} else {
+					cmd = exec.CommandContext(ctx, pty, "-q", "-e", "-c", launch, "/dev/null")
+				}
+				cmd.WaitDelay = time.Second
+				cmd.Cancel = func() error {
+					// script starts its own session. Reap the fixture's jobs if tee stops.
+					if data, err := os.ReadFile(log + ".pilot"); err == nil {
+						if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 1 {
+							_ = exec.Command("pkill", "-KILL", "-P", strconv.Itoa(pid)).Run()
+							_ = syscall.Kill(pid, syscall.SIGKILL)
+						}
+					}
+					return cmd.Process.Kill()
+				}
+				extraEnv = append(extraEnv, "PILOT_SCRIPT="+scriptPath)
+			}
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Dir = dir
 			cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "RATE=200", "VUS=50", "DURATION=60s",
+				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "PILOT_SIGNAL_STUB=" + signalStub,
+				"RATE=200", "VUS=50", "DURATION=60s",
 				fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			output, err := cmd.Output()
+			if ctx.Err() != nil {
+				t.Fatalf("pilot timed out: %v\nstdout:\n%s\nstderr:\n%s", ctx.Err(), output, &stderr)
+			}
 			exit := 0
 			if err != nil {
 				var status *exec.ExitError
@@ -273,6 +315,11 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			}
 			checkPilotEnv(t, runDir, tc.name, trace, tc.k6Exit)
 			checkPilotArtifacts(t, runDir, csvPath, tc.name, trace, string(output), tc.exit)
+			if tc.name == "signal-during-teardown" {
+				if got, err := os.ReadFile(log + ".down"); err != nil || string(got) != "removed\n" {
+					t.Errorf("Compose down did not finish: %q (%v)", got, err)
+				}
+			}
 			if pidData, err := os.ReadFile(log + ".pid"); err == nil {
 				var pid int
 				if _, err := fmt.Sscanf(string(pidData), "%d", &pid); err != nil {
@@ -286,6 +333,30 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			}
 		})
 	}
+}
+
+func TestPilotSignalStub(t *testing.T) {
+	if os.Getenv("PILOT_RAISE_STUB_SIGNALS") != "yes" {
+		t.Skip("invoked by the Docker stub")
+	}
+	pid, err := strconv.Atoi(os.Getenv("PILOT_PID"))
+	if err != nil || pid <= 1 {
+		t.Fatalf("invalid pilot PID %d: %v", pid, err)
+	}
+	// Like Docker, opt in to delivery even when Bash inherited an ignored signal.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		if err := syscall.Kill(-pid, sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-signals:
+			os.Exit(128 + int(sig))
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	os.Exit(0)
 }
 
 func TestPilotK6Script(t *testing.T) {
@@ -502,6 +573,9 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 
 const pilotDockerStub = `#!/bin/bash
 set -eu
+terminal_signals() {
+    PILOT_RAISE_STUB_SIGNALS=yes GORACE=atexit_sleep_ms=0 "$PILOT_SIGNAL_STUB" -test.run='^TestPilotSignalStub$'
+}
 case "$1" in
     compose)
         [[ $2 == -f && $3 == */deploy/compose.yaml && $4 == --project-name && $5 == cloudadapt ]]
@@ -559,13 +633,19 @@ case "$1" in
                     fi
                     exit "${K6_EXIT:-0}"
                 fi
+                if [[ $3 == down && ${SIGNAL_PHASE:-} == teardown && -f $CALL_LOG.pid ]]; then
+                    terminal_signals
+                    printf 'removed\n' > "$CALL_LOG.down"
+                fi
                 ;;
             logs)
-                if [[ -n ${CAPTURE_SIGNAL:-} ]]; then
-                    group=$(ps -o pgid= -p "$PPID" | tr -d ' ')
-                    kill -s "$CAPTURE_SIGNAL" -- "-$group"
+                if [[ ${SIGNAL_PHASE:-} == capture ]]; then
+                    printf 'lab '
+                    terminal_signals
+                    printf 'event\n'
+                elif [[ -z ${EMPTY_LOGS:-} ]]; then
+                    printf 'lab event\n'
                 fi
-                if [[ -z ${EMPTY_LOGS:-} ]]; then printf 'lab event\n'; fi
                 [[ -z ${LOGS_FAIL:-} ]]
                 ;;
             down) ;;
@@ -574,10 +654,12 @@ case "$1" in
         ;;
     info)
         [[ $2 == --format && $3 == *'.ServerVersion'*'.OperatingSystem'*'.NCPU'*'.MemTotal'* ]]
+        if [[ ${SIGNAL_PHASE:-} == metadata ]]; then terminal_signals; fi
         printf '%s\n' '{"server_version":"stub-version","operating_system":"Stub \"Docker\"","ncpu":8,"mem_total_bytes":8589934592}'
         ;;
     kill)
         [[ $2 == --signal ]]
+        if [[ -n ${GROUP_SIGNAL:-} ]]; then terminal_signals; fi
         touch "$CALL_LOG.killed"
         ;;
     stats)
