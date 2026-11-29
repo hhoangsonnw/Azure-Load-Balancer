@@ -4,6 +4,10 @@ Date: 2026-11-29. Related: PB-15, PB-48, AC-15, AC-43, OQ-42, EV-55 to EV-57.
 **Status: proposal. Nothing here is implemented.** The owner chose to finish PB-15 as built, temporarily
 (EV-55), and does not accept these limitations as permanent.
 
+**Superseded in part (EV-59):** the design is now `docs/adr/ADR-11-passive-health.md` and the pilot is
+`docs/research/2026-11-29-pb50-pilot-plan.md`. Sections 3 to 7 below are the first proposal; sections
+1, 2 and the sources remain the record of findings and prior work.
+
 ## 1. Findings
 
 `lrt` is built to its approved contract (EV-54): only successful replies are measured, a backend with
