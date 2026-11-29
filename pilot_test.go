@@ -113,6 +113,15 @@ func TestPilotScript(t *testing.T) {
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
 		{name: "interrupted-hup", env: "SIGNAL=HUP", k6Exit: 129, exit: 129},
+		{name: "group-interrupted-term", env: "GROUP_SIGNAL=TERM", k6Exit: 105, exit: 143},
+		{name: "measure-never-started", env: "SKIP_MEASURE=1", exit: 1},
+		{name: "capture-failed", env: "LOGS_FAIL=1", exit: 1},
+		{name: "tee-failed", env: "TEE_FAIL=1", exit: 1},
+		{name: "empty-k6-log", env: "EMPTY_K6_LOG=1", exit: 1},
+		{name: "empty-services-log", env: "EMPTY_LOGS=1", exit: 1},
+		{name: "signal-during-capture", env: "CAPTURE_SIGNAL=TERM"},
+		{name: "stats-failed", env: "STATS_FAIL=1", exit: 1},
+		{name: "inspect-failed", env: "INSPECT_FAIL=1", exit: 1},
 		{name: "custom-load", env: "POLICY=quote\"\\\n\t\x01"},
 		{name: "k6-threshold-failed", k6Exit: 99, exit: 99},
 		{name: "stopped-worker-k6-failed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", k6Exit: 99, exit: 99},
@@ -147,6 +156,12 @@ func TestPilotScript(t *testing.T) {
 			}
 			write(scriptPath, script)
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
+			write(filepath.Join(bin, "tee"), []byte(`#!/bin/bash
+set -e
+/usr/bin/tee "$@"
+if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
+[[ -z ${TEE_FAIL:-} ]]
+`))
 			write(filepath.Join(bin, "curl"), []byte("#!/bin/bash\nprintf 'curl %s\\n' \"$*\" >> \"$CALL_LOG\"\nprintf '%s' \"${HTTP_CODE:-200}\"\n"))
 			write(filepath.Join(bin, "sleep"), []byte("#!/bin/bash\nprintf 'sleep %s\\n' \"$*\" >> \"$CALL_LOG\"\n"))
 			write(filepath.Join(root, "config", "proxy.compose.json"), []byte("{}"))
@@ -191,6 +206,7 @@ func TestPilotScript(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, scriptPath, args...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Dir = dir
 			cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "RATE=200", "VUS=50", "DURATION=60s",
@@ -402,7 +418,27 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		t.Errorf("unexpected validity, row: %q", rows[1])
 	}
 	k6Output := "warmup\nmeasure_start\n"
-	if got := read(filepath.Join(runDir, "k6.log")); got != k6Output || !strings.Contains(output, got) {
+	wantSamples, wantStats, wantPeak := "160.00%\n", 2, any(160.0)
+	if name == "group-interrupted-term" {
+		k6Output += "summary flushed after docker kill\n"
+	}
+	if name == "measure-never-started" {
+		k6Output, wantSamples, wantStats, wantPeak = "warmup\n", "", 0, "unavailable"
+		for _, field := range rows[1][9:15] {
+			if field != "unavailable" {
+				t.Errorf("measure never started, got measured fields %q", rows[1][9:15])
+				break
+			}
+		}
+	}
+	if name == "inspect-failed" {
+		wantStats = 1
+	}
+	k6Log := k6Output
+	if name == "empty-k6-log" {
+		k6Log = ""
+	}
+	if got := read(filepath.Join(runDir, "k6.log")); got != k6Log || !strings.Contains(output, k6Output) {
 		t.Errorf("console log = %q, output = %q", got, output)
 	}
 	summaryPath := filepath.Join(runDir, "summary.json")
@@ -414,28 +450,46 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 	} else if info.Mode().Perm()&0o022 != 0 {
 		t.Errorf("summary remains writable by other users: %v", info.Mode())
 	}
-	if got := read(filepath.Join(runDir, "services.log")); got != "lab event\n" ||
+	serviceOutput := "lab event\n"
+	if name == "empty-services-log" {
+		serviceOutput = ""
+	}
+	if got := read(filepath.Join(runDir, "services.log")); got != serviceOutput ||
 		!strings.Contains(trace, "logs --no-color --timestamps proxy worker1 worker2 worker3\n") {
 		t.Errorf("event log = %q; trace:\n%s", got, trace)
 	}
 	var result struct {
 		Samples int      `json:"generator_cpu_samples"`
-		Peak    float64  `json:"generator_cpu_peak_pct"`
+		Peak    any      `json:"generator_cpu_peak_pct"`
+		Dropped any      `json:"dropped_share"`
 		Valid   bool     `json:"run_valid"`
 		Reasons []string `json:"invalid_reasons"`
 	}
 	data := read(filepath.Join(runDir, "checks.json"))
-	if err := json.Unmarshal([]byte(data), &result); err != nil || result.Samples != 1 || result.Peak != 160 || result.Valid != (exit == 0) {
+	if err := json.Unmarshal([]byte(data), &result); err != nil || result.Samples != strings.Count(wantSamples, "\n") ||
+		result.Peak != wantPeak || result.Valid != (exit == 0) || (name == "measure-never-started" && result.Dropped != "unavailable") {
 		t.Errorf("unexpected checks: %v, %s", err, data)
 	}
-	if got := read(filepath.Join(runDir, "k6_cpu.log")); got != "160.00%\n" ||
-		strings.Count(trace, "stats measure\n") != 2 || strings.Contains(trace, "stats warmup") {
+	if got := read(filepath.Join(runDir, "k6_cpu.log")); got != wantSamples ||
+		strings.Count(trace, "stats measure\n") != wantStats || strings.Contains(trace, "stats warmup") {
 		t.Errorf("sample log = %q; trace:\n%s", got, trace)
 	}
 	wantReason := "not_applicable"
 	switch {
 	case strings.HasPrefix(name, "interrupted-"):
 		wantReason = "interrupted by SIG" + strings.ToUpper(strings.TrimPrefix(name, "interrupted-"))
+	case name == "group-interrupted-term":
+		wantReason = "interrupted by SIGTERM"
+	case name == "measure-never-started":
+		wantReason = "measured phase never started"
+	case name == "capture-failed", name == "tee-failed":
+		wantReason = "run capture failed"
+	case name == "empty-k6-log":
+		wantReason = "k6.log missing, empty, or unreadable"
+	case name == "empty-services-log":
+		wantReason = "services.log missing or empty"
+	case name == "stats-failed", name == "inspect-failed":
+		wantReason = "CPU sampling failed"
 	case strings.HasPrefix(name, "stopped-worker"), name == "missing-worker", name == "uninspectable-worker", name == "missing-cpuset":
 		wantReason = "lab check failed"
 	case name == "k6-threshold-failed":
@@ -479,12 +533,26 @@ case "$1" in
                         fi
                     done
                     [[ $(ls -ld "$out" | cut -c9) == w ]]
-                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
                     printf 'warmup\n'
+                    if [[ -n ${SKIP_MEASURE:-} ]]; then
+                        printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":0},"measured_successful_requests":{"count":0},"dropped_iterations{scenario:measure}":{"count":0}}}' > "$out"
+                        exit 0
+                    fi
+                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
                     /bin/sleep 0.25
                     touch "$CALL_LOG.measure"
                     printf 'measure_start\n' >&2
                     until [[ -f $CALL_LOG.stopped ]]; do /bin/sleep 0.02; done
+                    if [[ -f $CALL_LOG.sampler ]]; then
+                        until ! kill -0 "$(cat "$CALL_LOG.sampler")" 2>/dev/null; do /bin/sleep 0.02; done
+                    fi
+                    if [[ -n ${GROUP_SIGNAL:-} ]]; then
+                        trap 'printf "compose received the group signal\n"; exit 42' TERM
+                        group=$(ps -o pgid= -p "$PPID" | tr -d ' ')
+                        kill -s "$GROUP_SIGNAL" -- "-$group"
+                        until [[ -f $CALL_LOG.killed ]]; do /bin/sleep 0.02; done
+                        printf 'summary flushed after docker kill\n'
+                    fi
                     if [[ -n ${SIGNAL:-} ]]; then
                         kill -s "$SIGNAL" "$PPID"
                         until [[ -f $CALL_LOG.killed ]]; do /bin/sleep 0.02; done
@@ -492,7 +560,14 @@ case "$1" in
                     exit "${K6_EXIT:-0}"
                 fi
                 ;;
-            logs) printf 'lab event\n' ;;
+            logs)
+                if [[ -n ${CAPTURE_SIGNAL:-} ]]; then
+                    group=$(ps -o pgid= -p "$PPID" | tr -d ' ')
+                    kill -s "$CAPTURE_SIGNAL" -- "-$group"
+                fi
+                if [[ -z ${EMPTY_LOGS:-} ]]; then printf 'lab event\n'; fi
+                [[ -z ${LOGS_FAIL:-} ]]
+                ;;
             down) ;;
             *) exit 70 ;;
         esac
@@ -516,12 +591,25 @@ case "$1" in
             touch "$CALL_LOG.first"
             printf '160.00%%\n'
         else
+            if [[ -n ${STATS_FAIL:-} ]]; then
+                printf '%s\n' "$PPID" > "$CALL_LOG.sampler"
+                touch "$CALL_LOG.stopped"
+                exit 73
+            fi
             touch "$CALL_LOG.stopped"
             printf '190.00%%\n'
         fi
         ;;
     inspect)
         if [[ $2 == --format && $3 == '{{.State.Running}}' ]]; then
+            if [[ -n ${INSPECT_FAIL:-} && -f $CALL_LOG.first ]]; then
+                if [[ -f $CALL_LOG.inspected ]]; then
+                    printf '%s\n' "$PPID" > "$CALL_LOG.sampler"
+                    touch "$CALL_LOG.stopped"
+                    exit 74
+                fi
+                touch "$CALL_LOG.inspected"
+            fi
             if [[ -f $CALL_LOG.stopped ]]; then printf 'false\n'; else printf 'true\n'; fi
             exit 0
         fi

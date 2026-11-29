@@ -50,6 +50,7 @@ interrupt() {
         if [[ -z $interrupted ]]; then
             interrupted=$1
             signal_status=$2
+            trap '' INT TERM HUP
             # Signal k6 itself so it can flush its summary before Compose exits.
             docker kill --signal "$1" "$k6_container" >/dev/null 2>&1 ||
                 kill -TERM "$run_pid" 2>/dev/null || :
@@ -109,6 +110,8 @@ summary_writable=yes
 chmod a+w "$summary_file"
 mkfifo "$lock/k6-output"
 : > "$run_dir/k6_cpu.log"
+# Give each background job its own process group so only the script handles terminal signals.
+set -m
 tee "$run_dir/k6.log" < "$lock/k6-output" &
 tee_pid=$!
 "$lock/runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" &
@@ -118,14 +121,18 @@ k6_exit_code=0
 "${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
     -e TARGET=http://proxy:8080 -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
     -e "DURATION=$DURATION" -e "VUS=$VUS" --log-format=raw \
-    "--summary-export=/results/$name/summary.json" /scripts/pilot.js > "$lock/k6-output" 2>&1 &
+    "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null > "$lock/k6-output" 2>&1 &
 run_pid=$!
+set +m
 recording=yes
 wait "$run_pid" || k6_exit_code=$?
 if [[ -n $interrupted ]]; then
     # A trap can make wait return before Compose has exited.
+    k6_exit_code=0
     wait "$run_pid" || k6_exit_code=$?
 fi
+# Preserve capture and the CSV append if a terminal signal arrives after k6 exits.
+trap '' INT TERM HUP
 run_pid=
 run_exit_status=${signal_status:-$k6_exit_code}
 archive_failure() {
@@ -134,7 +141,9 @@ archive_failure() {
     fail "$status" "$1"
 }
 kill -TERM "$sampler_pid" 2>/dev/null || :
-wait "$sampler_pid" || :
+sampling_failed=no
+# SIGTERM can arrive before the sampler installs its signal handler.
+wait "$sampler_pid" || [[ $? == 143 ]] || sampling_failed=yes
 sampler_pid=
 logs_failed=no
 if chmod go-w "$summary_file"; then
@@ -205,7 +214,8 @@ vus=${VUS#"${VUS%%[!0]*}"}
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
-valid=$("$lock/runrecord" write "$run_dir" "$csv" "$interrupted") || archive_failure "Could not write run record for $name"
+valid=$("$lock/runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed") ||
+    archive_failure "Could not write run record for $name"
 [[ $run_exit_status == 0 ]] || exit "$run_exit_status"
 [[ $logs_failed == no ]] || fail 1 "Could not capture all logs for $name"
 [[ $valid == true ]]

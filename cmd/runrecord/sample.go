@@ -2,9 +2,9 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/runrecord"
 )
 
 func sampleCPU(logPath, cpuPath, container, durationText string) error {
@@ -35,14 +37,33 @@ func sampleCPU(logPath, cpuPath, container, durationText string) error {
 
 	measuring, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
-	running := func() bool {
+	running := func() (bool, error) {
 		status, err := exec.CommandContext(measuring, "docker", "inspect", "--format", "{{.State.Running}}", container).Output()
-		return err == nil && strings.TrimSpace(string(status)) == "true"
+		if err != nil {
+			return false, fmt.Errorf("inspect k6 for CPU sampling: %w", err)
+		}
+		return strings.TrimSpace(string(status)) == "true", nil
 	}
-	for running() {
-		sample, err := exec.CommandContext(measuring, "docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}", container).Output()
-		if err != nil || !running() || measuring.Err() != nil {
+	for active, err := running(); ; active, err = running() {
+		if measuring.Err() != nil {
 			break
+		}
+		if err != nil || !active {
+			return err
+		}
+		sample, err := exec.CommandContext(measuring, "docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}", container).Output()
+		if measuring.Err() != nil {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read k6 CPU stats: %w", err)
+		}
+		active, err = running()
+		if measuring.Err() != nil {
+			break
+		}
+		if err != nil || !active {
+			return err
 		}
 		if _, err := cpuLog.Write(sample); err != nil {
 			return err
@@ -78,7 +99,7 @@ func waitForMeasure(ctx context.Context, path string) error {
 		part, err := reader.ReadBytes('\n')
 		line = append(line, part...)
 		if err == nil {
-			if bytes.Equal(bytes.TrimSpace(line), []byte("measure_start")) {
+			if strings.TrimSpace(string(line)) == runrecord.MeasureStart {
 				return nil
 			}
 			line = line[:0]

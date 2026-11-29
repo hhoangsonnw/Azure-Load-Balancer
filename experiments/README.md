@@ -55,10 +55,13 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
 - When invalid, `run_valid` is `false` and `invalid_reason` joins all distinct reasons with `; `, naming the measured value where there is one:
   - Generator CPU: ANY sample > 80% of k6's CPUs, limit = 80 * number of CPUs in k6's applied cpuset (160 for "0,1"; exactly 160 is valid) (NFR-01).
   - No generator CPU sample at all (not measured).
+  - CPU sampling failed while measuring, even if earlier samples were captured.
   - Dropped share: `dropped / (attempts + dropped) > 0.01` (exactly 1% is valid; compared with integers) (NFR-01).
   - k6 exit code not 0 (includes exit 99 when fewer than 10,000 successful requests were recorded in measurement).
   - Lab check failed (the PB-16 checks: a service not running, a container missing, an empty cpuset).
   - k6 summary missing, unreadable, or lacking a needed metric (its values are `unavailable`).
+  - The measured phase never started (`attempts`, `successes`, `dropped`, the latency percentiles, and `dropped_share` are `unavailable`).
+  - Run capture failed, or `k6.log` or `services.log` is missing or empty.
   - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
   - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).
 

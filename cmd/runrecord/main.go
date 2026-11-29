@@ -43,8 +43,8 @@ func run(args []string) (int, error) {
 				return 1, err
 			}
 			return 0, nil
-		case args[0] == "write" && len(args) == 4:
-			valid, err := runrecord.Write(args[1], args[2], args[3])
+		case args[0] == "write" && len(args) == 6:
+			valid, err := runrecord.Write(args[1], args[2], args[3], args[4] == "yes", args[5] == "yes")
 			if err != nil {
 				return 1, err
 			}
@@ -52,5 +52,5 @@ func run(args []string) (int, error) {
 			return 0, nil
 		}
 	}
-	return 2, errors.New("expected identity ROOT, check CSV ID, sample LOG CPU_LOG CONTAINER DURATION, or write DIR CSV SIGNAL")
+	return 2, errors.New("expected identity ROOT, check CSV ID, sample LOG CPU_LOG CONTAINER DURATION, or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED")
 }

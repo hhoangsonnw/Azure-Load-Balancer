@@ -41,7 +41,7 @@ func testSummary(attempts, successes, dropped string) metrics {
 
 func TestRunRecordFields(t *testing.T) {
 	env := testEnvironment()
-	row, result := evaluate(env, testSummary("100", "99", "0"), nil, []float64{0, 160}, "")
+	row, result := evaluate(env, testSummary("100", "99", "0"), nil, []float64{0, 160}, "", true, nil)
 	const expectedHeader = "run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash"
 	want := append(strings.Split("run|2026-11-29T10:00:00Z|local|pilot-A|0|rr|not_applicable|proxy=cpuset:2;worker1=cpuset:3,cpus:1.5,quota:200000/100000;worker2=cpuset:4;worker3=cpuset:5;k6=cpuset:0,1|200|100|99|0|0|1.23456789|3|unavailable|not_applicable|not_applicable|not_applicable|not_applicable|not_applicable|true|not_applicable", "|"), env.GitCommit, env.ConfigHash)
 	if !slices.Equal(row, want) || !result.Valid || result.Mean != 80.0 || result.Peak != 160.0 || result.Dropped != 0.0 {
@@ -86,7 +86,7 @@ func TestRunRecordFields(t *testing.T) {
 	}
 
 	env.Load.Policy = "halb"
-	row, result = evaluate(env, testSummary("0", "0", "0"), nil, []float64{0}, "")
+	row, result = evaluate(env, testSummary("0", "0", "0"), nil, []float64{0}, "", true, nil)
 	if !slices.Equal(row[9:15], []string{"0", "0", "0", unavailable, unavailable, unavailable}) ||
 		row[16] != unavailable || result.Dropped != unavailable || !result.Valid {
 		t.Fatalf("zero-count record = %q, checks = %+v", row, result)
@@ -132,7 +132,7 @@ func TestRunValidity(t *testing.T) {
 			if tc.badSummary {
 				summaryErr = os.ErrNotExist
 			}
-			row, result := evaluate(env, summary, summaryErr, tc.samples, tc.signal)
+			row, result := evaluate(env, summary, summaryErr, tc.samples, tc.signal, true, nil)
 			if result.Valid != (len(tc.reasons) == 0) || len(result.Reasons) != len(tc.reasons) {
 				t.Fatalf("checks = %+v, want reasons %q", result, tc.reasons)
 			}
@@ -161,23 +161,26 @@ func TestConfigHash(t *testing.T) {
 	if err != nil || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(original) {
 		t.Fatalf("hash = %q, err = %v", original, err)
 	}
-	writeFixture(t, worker, `{ "a": { "x":2, "y":0 } }`)
 	for _, tc := range []struct {
-		config string
-		same   bool
+		name, proxyJSON, workerJSON string
+		same                        bool
 	}{
-		{`{"a":1e2,"b":["test",4]}`, true},
-		{`{"b": ["test", 4], "a": 1e2}`, true},
-		{`{"a":100,"b":["test",4]}`, false},
-		{`{"a":1e2,"b":["test",5]}`, false},
-		{`{"a":1e2,"b":["test",4],"c":{}}`, false},
-		{`{"a":1e2}`, false},
+		{"worker key order and whitespace", `{"a":1e2,"b":["test",4]}`, `{ "a": { "x":2, "y":0 } }`, true},
+		{"proxy key order and whitespace", `{"b": ["test", 4], "a": 1e2}`, `{"a":{"y":0,"x":2}}`, true},
+		{"proxy number text", `{"a":100,"b":["test",4]}`, `{"a":{"y":0,"x":2}}`, false},
+		{"proxy value", `{"a":1e2,"b":["test",5]}`, `{"a":{"y":0,"x":2}}`, false},
+		{"proxy added field", `{"a":1e2,"b":["test",4],"c":{}}`, `{"a":{"y":0,"x":2}}`, false},
+		{"proxy removed field", `{"a":1e2}`, `{"a":{"y":0,"x":2}}`, false},
+		{"worker value only", `{"a":1e2,"b":["test",4]}`, `{"a":{"y":0,"x":3}}`, false},
 	} {
-		writeFixture(t, proxy, tc.config)
-		hash, err := ConfigHash(root)
-		if err != nil || (hash == original) != tc.same {
-			t.Errorf("%s: hash = %q, same = %v, err = %v", tc.config, hash, tc.same, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			writeFixture(t, proxy, tc.proxyJSON)
+			writeFixture(t, worker, tc.workerJSON)
+			hash, err := ConfigHash(root)
+			if err != nil || (hash == original) != tc.same {
+				t.Errorf("hash = %q, same = %v, err = %v", hash, tc.same, err)
+			}
+		})
 	}
 	writeFixture(t, proxy, `{} {}`)
 	if _, err := ConfigHash(root); err == nil {
@@ -203,21 +206,37 @@ func TestGitCommit(t *testing.T) {
 	git("add", "--", "config/worker.json")
 	git("-c", "user.name=Pilot Test", "-c", "user.email=pilot@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "initial")
 	want := git("rev-parse", "HEAD")
-	check := func(suffix string) {
+	check := func(t *testing.T, suffix string) {
 		t.Helper()
 		got, err := GitCommit(root)
 		if err != nil || got != want+suffix {
 			t.Fatalf("commit = %q, want %q: %v", got, want+suffix, err)
 		}
 	}
-	check("")
-	writeFixture(t, filepath.Join(root, "notes.md"), "outside inputs")
-	check("")
-	writeFixture(t, config, "{ }")
-	check("-dirty")
-	writeFixture(t, config, "{}")
-	writeFixture(t, filepath.Join(root, "experiments", "new.js"), "untracked")
-	check("-dirty")
+	check(t, "")
+	for _, tc := range []struct {
+		path, suffix string
+	}{
+		{"notes.md", ""},
+		{"cmd/proxy/main.go", "-dirty"},
+		{"internal/router/proxy.go", "-dirty"},
+		{"config/worker.json", "-dirty"},
+		{"deploy/compose.yaml", "-dirty"},
+		{"experiments/new.js", "-dirty"},
+		{"go.mod", "-dirty"},
+		{"go.sum", "-dirty"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			path := filepath.Join(root, tc.path)
+			writeFixture(t, path, "{ }")
+			check(t, tc.suffix)
+			if path == config {
+				writeFixture(t, config, "{}")
+			} else if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func writeFixture(t *testing.T, path, contents string) {
