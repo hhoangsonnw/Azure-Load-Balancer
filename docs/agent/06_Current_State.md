@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-28 (P1.1 audit fixes)
+**Last updated:** 2026-11-29 (PB-13 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-13 (learning tier, owner-led): k6 constant-arrival-rate script against the lab (AC-13). PB-18 is also unblocked; PB-14 has its dependencies done but waits for OQ-23.
+**Next ready item:** PB-14 (smooth weighted RR and Least Requests, AC-14), after the owner answers OQ-23. PB-16, PB-17 and PB-18 are also unblocked.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -22,6 +22,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
+- k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No run record, CPU measurement or validity rule yet (PB-16, PB-17).
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
@@ -45,6 +46,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: PB-12 done (AC-12, EV-42). P1.1 complete (PB-01 to PB-12). Estimates are reference only; progress is judged by output.
 - 2026-11-28: owner-requested P1.1 audit (EV-43), four decisions (EV-44), corrections (EV-45); fixes on branch `audit-p1.1`.
 - 2026-11-29: P1.1 audit closed after two fix rounds, READY TO MERGE (EV-46, EV-49, EV-50). Open and non-blocking: audit F-07, F-25.
+- 2026-11-29: PB-13 done (AC-13, EV-51). The owner asked the agent to write and run the k6 script.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -85,4 +87,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-32 | Verification N-02: how must the AC-09 test check that the load was spread through t0 + 10 s, not just counted per 5 s window? | Audit fixes | None; ask (EV-47) | answered: at least 19 requests in every 1 s slot from the stop to 10 s (EV-48) |
 | OQ-33 | Verification N-03: add the deferred backend-assignment evidence to AC-19 (PB-18)? | PB-18 | None; ask (EV-47) | answered: added to AC-19 (EV-48) |
 | OQ-34 | Verification F-17: commit the owner's `.claude/settings.json` change (push and merge prompts removed)? | Audit fixes | None; ask (EV-47) | answered: commit it (EV-48) |
-| OQ-35 | PB-13 learning run: arrival rate, duration and pre-allocated VUs (no document gives them) | PB-13 | Owner picks while doing PB-13 and records them in the evidence | open |
+| OQ-35 | PB-13 learning run: arrival rate, duration and pre-allocated VUs (no document gives them) | PB-13 | Owner picks while doing PB-13 and records them in the evidence | answered: 20 requests/s, 30 s, 10 VUs; forced-drop run 500 requests/s, 1 VU, 5 s (EV-51) |

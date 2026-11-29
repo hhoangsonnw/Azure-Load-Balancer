@@ -19,7 +19,7 @@ here exists and that none is missing.
 ## B. NFRs → work
 | NFR | AC | PB | Evidence |
 |---|---|---|---|
-| NFR-01 | AC-13, AC-18, AC-28, AC-42 | PB-13, PB-17, PB-25, PB-26, PB-28, PB-29, PB-47 | |
+| NFR-01 | AC-13, AC-18, AC-28, AC-42 | PB-13, PB-17, PB-25, PB-26, PB-28, PB-29, PB-47 | EV-51 (partial) |
 | NFR-02 | AC-16, AC-42 | PB-16, PB-47 | |
 | NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47 | EV-25 (partial) |
 | NFR-04 | AC-18, AC-27, AC-29, AC-42 | PB-17, PB-24, PB-27, PB-47 | |

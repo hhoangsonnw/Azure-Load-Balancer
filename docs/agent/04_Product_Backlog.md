@@ -28,7 +28,7 @@ Record actual hours when an item is done.
 | PB-10 | EP-02 | Active-work reserve/release around ServeHTTP on success, error and cancel paths | 3 | done | AC-11 | PB-03, PB-09 | 0.6 |
 | PB-11 | EP-02 | Integration test on the Compose lab: stopped worker excluded within 5 s (P1.1 exit) | 3 | done | AC-09 | PB-06, PB-08, PB-10 | 0.6 |
 | PB-12 | EP-02 | Re-estimate: actual vs estimate for PB-01..11; review remaining Phase 1 estimates | 1 | done | AC-12 | PB-11 | 0.1 |
-| PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | doing | AC-13 | PB-11 | |
+| PB-13 | EP-03 | Learning: k6 constant-arrival-rate script against the lab; export summary JSON; read dropped iterations | 3 | done | AC-13 | PB-11 | 0.2 |
 | PB-14 | EP-03 | Smooth weighted RR and Least Requests (rotating ties) | 3 | todo | AC-14 | PB-11 | |
 | PB-15 | EP-03 | Least Response Time (EWMA) and P2C (seeded RNG) | 3 | todo | AC-15 | PB-14 | |
 | PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | todo | AC-16 | PB-13 | |
