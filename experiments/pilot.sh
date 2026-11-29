@@ -12,7 +12,7 @@ fail() {
 [[ $# == 1 && $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail 2 'Usage: experiments/pilot.sh <name> ([a-z0-9][a-z0-9-]*)'
 [[ ${RATE-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'RATE must be a positive integer'
 [[ ${VUS-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'VUS must be a positive integer'
-[[ ${DURATION-} =~ ^[0-9]+s$ ]] || fail 2 'DURATION must be in whole seconds (e.g. 60s)'
+[[ ${DURATION-} =~ ^0*[1-9][0-9]*s$ ]] || fail 2 'DURATION must be a positive whole number of seconds (e.g. 60s)'
 WARMUP=${WARMUP-30s}
 [[ $WARMUP =~ ^0*([3-5][0-9]|60)s$ ]] || fail 2 'WARMUP must be in whole seconds from 30s to 60s'
 export POLICY=${POLICY:-rr} SEED=${SEED:-1}
@@ -33,7 +33,7 @@ check_outputs() {
 check_outputs
 # The Compose project and its published ports are shared by every run name.
 lock=$raw/.pilot-lock
-mkdir "$lock" || fail 1 'Cannot acquire the pilot lock'
+mkdir "$lock" || fail 1 "Cannot acquire the pilot lock: $lock"
 compose=(docker compose -f "$root/deploy/compose.yaml" --project-name cloudadapt)
 cleanup() {
     if [[ $lab_started == yes ]]; then
@@ -53,7 +53,7 @@ check_outputs
 started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 services=(proxy worker1 worker2 worker3)
 lab_started=yes
-"${compose[@]}" down
+"${compose[@]}" --profile pilot down --remove-orphans
 "${compose[@]}" up -d --build "${services[@]}"
 
 for ((attempt = 1; attempt <= 30; attempt++)); do
@@ -73,20 +73,29 @@ k6_exit_code=0
     "--summary-export=/results/$name-summary.json" /scripts/pilot.js || k6_exit_code=$?
 
 docker_info=$(docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}')
-container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}}}'
+container_format='{{.State.Status}} {"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}}}'
 containers=
 separator=
-missing_cpuset=no
+invalid_lab=no
 for service in "${services[@]}" "$k6_container"; do
     if [[ $service == "$k6_container" ]]; then
         container=$k6_container
     else
-        container=$("${compose[@]}" ps -q "$service")
+        container=$("${compose[@]}" ps -a -q "$service") || container=
     fi
-    metadata=$(docker inspect --format "$container_format" "$container")
+    if [[ -z $container ]] || ! metadata=$(docker inspect --format "$container_format" "$container"); then
+        printf '%s has no inspectable container\n' "$service" >&2
+        invalid_lab=yes
+        continue
+    fi
+    if [[ $service != "$k6_container" && ${metadata%% *} != running ]]; then
+        printf '%s is not running\n' "$service" >&2
+        invalid_lab=yes
+    fi
+    metadata=${metadata#* }
     if [[ $metadata == *'"cpuset_cpus":""}' ]]; then
         printf '%s has an empty cpuset_cpus\n' "$service" >&2
-        missing_cpuset=yes
+        invalid_lab=yes
     fi
     containers=$containers$separator$metadata
     separator=,
@@ -116,5 +125,5 @@ vus=${VUS#"${VUS%%[!0]*}"}
         "$name" "$started_at" "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$containers" "$k6_exit_code" > "$env_file"
 )
-[[ $missing_cpuset == no ]] || exit 1
-exit "$k6_exit_code"
+[[ $k6_exit_code == 0 ]] || exit "$k6_exit_code"
+[[ $invalid_lab == no ]] || exit 1

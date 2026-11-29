@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,7 +82,7 @@ func TestPilotScript(t *testing.T) {
 	}
 	tests := []struct {
 		name, env, diagnostic, existing string
-		exit                            int
+		exit, k6Exit                    int
 	}{
 		{name: "missing-name", diagnostic: "Usage:", exit: 2},
 		{name: "extra-argument", diagnostic: "Usage:", exit: 2},
@@ -92,6 +93,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "invalid-vus", env: "VUS=-1", diagnostic: "VUS", exit: 2},
 		{name: "missing-duration", env: "DURATION=", diagnostic: "DURATION", exit: 2},
 		{name: "invalid-duration", env: "DURATION=1m", diagnostic: "DURATION", exit: 2},
+		{name: "zero-duration", env: "DURATION=0s", diagnostic: "DURATION", exit: 2},
 		{name: "short-warmup", env: "WARMUP=29s", diagnostic: "WARMUP", exit: 2},
 		{name: "long-warmup", env: "WARMUP=61s", diagnostic: "WARMUP", exit: 2},
 		{name: "fractional-warmup", env: "WARMUP=30.5s", diagnostic: "WARMUP", exit: 2},
@@ -100,7 +102,10 @@ func TestPilotScript(t *testing.T) {
 		{name: "locked-project", diagnostic: "Cannot acquire the pilot lock", exit: 1},
 		{name: "success"},
 		{name: "custom-load", env: "POLICY=quote\"\\\n\t\x01"},
-		{name: "k6-threshold-failed", env: "K6_EXIT=99", exit: 99},
+		{name: "k6-threshold-failed", k6Exit: 99, exit: 99},
+		{name: "stopped-worker-k6-failed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", k6Exit: 99, exit: 99},
+		{name: "stopped-worker-k6-passed", env: "STOPPED_SERVICE=worker2", diagnostic: "worker2 is not running", exit: 1},
+		{name: "missing-worker", env: "MISSING_SERVICE=worker2", diagnostic: "worker2 has no inspectable container", exit: 1},
 		{name: "missing-cpuset", env: "NO_CPUSET=worker2", diagnostic: "worker2 has an empty cpuset_cpus", exit: 1},
 		{name: "unready-proxy", env: "HTTP_CODE=503", diagnostic: "after 30 attempts", exit: 1},
 		{name: "failed-build", env: "UP_EXIT=1", exit: 1},
@@ -151,7 +156,7 @@ func TestPilotScript(t *testing.T) {
 			case "invalid-name":
 				args[0] = "../invalid"
 			case "custom-load":
-				extraEnv = append(extraEnv, "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s")
+				extraEnv = append(extraEnv, "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s")
 			case "locked-project":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -163,7 +168,7 @@ func TestPilotScript(t *testing.T) {
 			}
 			cmd := exec.Command(scriptPath, args...)
 			cmd.Dir = dir
-			cmd.Env = append([]string{"PATH=" + bin, "CALL_LOG=" + log, "RATE=200", "VUS=50", "DURATION=60s"}, extraEnv...)
+			cmd.Env = append([]string{"PATH=" + bin, "CALL_LOG=" + log, "RATE=200", "VUS=50", "DURATION=60s", fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			output, err := cmd.Output()
@@ -188,13 +193,18 @@ func TestPilotScript(t *testing.T) {
 						t.Fatalf("existing output changed: %q (%v)", got, err)
 					}
 				}
+				if tc.name == "locked-project" {
+					if info, err := os.Stat(lock); err != nil || !info.IsDir() || !strings.Contains(stderr.String(), tc.diagnostic+": "+lock) {
+						t.Fatalf("expected existing lock directory %q on stderr and on disk: %v\n%s", lock, err, &stderr)
+					}
+				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			trace := string(calls)
-			if !strings.HasPrefix(trace, "down\nup -d --build proxy worker1 worker2 worker3\n") ||
+			if !strings.HasPrefix(trace, "--profile pilot down --remove-orphans\nup -d --build proxy worker1 worker2 worker3\n") ||
 				!strings.HasSuffix(trace, "--profile pilot down --remove-orphans\n") {
 				t.Fatalf("expected fresh setup and teardown:\n%s", trace)
 			}
@@ -210,22 +220,37 @@ func TestPilotScript(t *testing.T) {
 				}
 				return
 			}
-			checkPilotEnv(t, raw, tc.name, trace)
+			checkPilotEnv(t, raw, tc.name, trace, tc.k6Exit)
 		})
 	}
 }
 
-func checkPilotEnv(t *testing.T, raw, name, trace string) {
+func TestPilotK6Script(t *testing.T) {
+	script, err := os.ReadFile("experiments/k6/pilot.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"measured_successful_requests: ['count>=10000']", "scenario.name === 'measure'"} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("pilot.js is missing %q", want)
+		}
+	}
+	if !regexp.MustCompile(`measure:\s*\{[^}]*startTime: __ENV\.WARMUP`).Match(script) {
+		t.Error("pilot.js measure scenario must start after __ENV.WARMUP")
+	}
+}
+
+func checkPilotEnv(t *testing.T, raw, name, trace string, wantExit int) {
 	t.Helper()
 	k6Name := "cloudadapt-k6-" + name
-	policy, seed, rate, vus, warmup := "rr", "1", "200", "50", "30s"
+	policy, seed, rate, vus, warmup, duration := "rr", "1", "200", "50", "30s", "60s"
 	wantSeed := "1"
 	if name == "custom-load" {
-		policy, seed, rate, vus, warmup = "quote\"\\\n\t\x01", "0x2", "0200", "050", "60s"
+		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0x2", "0200", "050", "60s", "060s"
 		wantSeed = `"0x2"`
 	}
 	wantRun := "--profile pilot run --no-deps --name " + k6Name + " k6 run -e TARGET=http://proxy:8080 -e RATE=" + rate +
-		" -e WARMUP=" + warmup + " -e DURATION=60s -e VUS=" + vus + " --summary-export=/results/" + name + "-summary.json /scripts/pilot.js\n"
+		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --summary-export=/results/" + name + "-summary.json /scripts/pilot.js\n"
 	if !strings.Contains(trace, wantRun) || !strings.Contains(trace, "seed="+seed+"\n") ||
 		!strings.Contains(trace, "http://127.0.0.1:18080/light\n"+wantRun) {
 		t.Fatalf("unexpected pilot invocation:\n%s", trace)
@@ -260,10 +285,6 @@ func checkPilotEnv(t *testing.T, raw, name, trace string) {
 	if err := decoder.Decode(&manifest); err != nil || !json.Valid(contents) {
 		t.Fatalf("invalid environment JSON: %v\n%s", err, contents)
 	}
-	wantExit := 0
-	if name == "k6-threshold-failed" {
-		wantExit = 99
-	}
 	if _, err := time.Parse(time.RFC3339, manifest.StartedAt); err != nil || !strings.HasSuffix(manifest.StartedAt, "Z") ||
 		manifest.Name != name || manifest.ExitCode != wantExit {
 		t.Errorf("invalid run identity or exit code:\n%s", contents)
@@ -273,12 +294,15 @@ func checkPilotEnv(t *testing.T, raw, name, trace string) {
 		t.Errorf("unexpected Docker metadata: %+v", docker)
 	}
 	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed ||
-		load.Rate != 200 || load.Warmup != warmup || load.Duration != "60s" || load.VUs != 50 {
+		load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 {
 		t.Errorf("unexpected load metadata: %+v", load)
 	}
 	wantCPU := map[string]string{"proxy": "2", "worker1": "3", "worker2": "4", "worker3": "5", k6Name: "0,1"}
 	if name == "missing-cpuset" {
 		wantCPU["worker2"] = ""
+	}
+	if name == "missing-worker" {
+		delete(wantCPU, "worker2")
 	}
 	for _, container := range manifest.Containers {
 		cpus, exists := wantCPU[container.Name]
@@ -301,7 +325,15 @@ case "$1" in
         printf '%s\n' "$*" >> "$CALL_LOG"
         case "$1" in
             up) [[ -n $POLICY ]]; printf 'seed=%s\n' "$SEED" >> "$CALL_LOG"; exit "${UP_EXIT:-0}" ;;
-            ps) [[ $2 == -q ]]; printf 'id-%s\n' "$3" ;;
+            ps)
+                if [[ $2 == -a ]]; then
+                    shift
+                elif [[ $3 == "${STOPPED_SERVICE:-}" ]]; then
+                    exit 0
+                fi
+                [[ $2 == -q ]]
+                if [[ $3 != "${MISSING_SERVICE:-}" ]]; then printf 'id-%s\n' "$3"; fi
+                ;;
             --profile) if [[ $3 == run ]]; then exit "${K6_EXIT:-0}"; fi ;;
             down) ;;
             *) exit 70 ;;
@@ -323,6 +355,11 @@ case "$1" in
             *) exit 71 ;;
         esac
         if [[ $name == "${NO_CPUSET:-}" ]]; then cpu=; fi
+        if [[ $3 == *'.State.Status'* ]]; then
+            status=running
+            if [[ $name == "${STOPPED_SERVICE:-}" || $name == cloudadapt-k6-* ]]; then status=exited; fi
+            printf '%s ' "$status"
+        fi
         printf '{"name":"%s","image":"stub:%s","cpuset_cpus":"%s"}\n' "$name" "$name" "$cpu"
         ;;
     *) exit 72 ;;
