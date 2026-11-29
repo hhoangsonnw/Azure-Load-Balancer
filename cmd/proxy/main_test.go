@@ -84,6 +84,18 @@ func TestPolicyFlag(t *testing.T) {
 	}
 }
 
+func TestOmittedWeightDefaultsToOne(t *testing.T) {
+	cfg, err := parseConfig([]string{"-config", "../../config/proxy.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, backend := range cfg.Backends {
+		if backend.Weight != 1 {
+			t.Errorf("backend %q weight = %d, want 1", backend.Name, backend.Weight)
+		}
+	}
+}
+
 func TestComposeConfigParity(t *testing.T) {
 	host, err := parseConfig([]string{"-config", "../../config/proxy.json"})
 	if err != nil {
