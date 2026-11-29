@@ -1,13 +1,13 @@
 # ADR-11: shared passive failure detection and temporary ejection
 
-**Status:** proposed. Direction approved (EV-59); owner decisions of EV-64 and EV-67 applied.
+**Status:** proposed. Direction approved (EV-59); owner decisions of EV-64, EV-67 and EV-70 applied.
 Final approval is open (OQ-49). **Nothing is implemented.** Background:
 `docs/research/2026-11-29-failure-aware-routing.md`. Pilot plan:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 
-Marks: **[O]** owner decision (EV-59, EV-64 or EV-67). **[P]** engineering proposal, approved only
+Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal, approved only
 by OQ-49 or the OQ it names. **[D]** deliberately deferred. **[V]** measured in a scratch
-experiment (EV-65, EV-68). §10 lists decisions, proposals, deferrals and limitations.
+experiment (EV-65, EV-68, EV-71). §10 lists decisions, proposals, deferrals and limitations.
 
 ## 1. Context
 
@@ -107,6 +107,16 @@ reply is an ordinary successful reply, so `lrt` observes it.
 | Proxy rejection (no outcome) | 404, 400, 413, 503 before selection; anything without upstream contact, such as `CONNECT /light` or a non-ASCII `Upgrade` token (both 502 today) [V], or a transport header check | none; releases a reservation | not sampled |
 | Ambiguous | server read timeout on the request body; refused 101 upgrade; any other deadline expiry; everything not listed | neutral; releases a probe | not sampled |
 
+Which rows are decided: connect errors, backend timeouts, upstream 5xx and attributable upstream
+body-read failures are failures; complete 2xx and 3xx replies are successes; 4xx, client cancel,
+client body errors and ambiguous cases are neutral; rejected requests give no outcome. [O] Every
+other detail of the table, including the refused 101, the server read timeout, write errors and the
+split between client and ambiguous, is [P].
+
+A response-header timeout that follows a completed transmission is a backend failure. A completed
+transmission means the proxy handed the whole request to its operating system; it does **not** show
+that the backend application read it. [O]
+
 A backend that stops reading an upload is never classed as a client failure on that evidence; where
 attribution is not reliable the result is ambiguous. [O] A server read timeout is ambiguous because
 the proxy cannot see exactly when that timer expired, so it cannot tell a slow client from a read
@@ -125,7 +135,9 @@ The outcome is applied once, by a deferred call when the handler returns, so it 
 
 Attribution is observed at `RoundTrip` and at body reads, **never inferred from `ErrorHandler`**. It
 needs facts the proxy does not record today: upstream contact, whether the client's request body was
-fully read, and whether a client read, an upstream read or a downstream write is in progress. A
+fully read, whether the request was transmitted (`httptrace` `WroteRequest` reporting no error; a
+report with an error, or none, means not transmitted) [V], and whether a client read, an upstream
+read or a downstream write is in progress. A
 request without a body counts as fully read. Both bodies and the response writer are wrapped.
 `context.Canceled` is never a backend failure on its own. Today's log line that blames the backend
 for client-caused errors is corrected in the same item.
@@ -176,25 +188,51 @@ Under the lock. The first matching row applies.
 The proxy writes one JSON line per event to its log: `ejected`, `ejection_blocked`, `half_open`,
 `probe_start`, `probe_result` (class or `rejected`), `closed`, `streak_reset` (a success ended a run
 of failures; carries its length), `outcome_ignored` (stale or fail-open), `fail_open_start`,
-`fail_open_end`. `ejected` carries the length of the failure run. Fields: UTC time, milliseconds
-since proxy start, backend, generation, outcome class and cause.
+`fail_open_end`, and, with or without passive health, `readiness_changed`, written when the registry
+eligibility changes and stamped with that moment. `ejected` carries the length of the failure run.
+Fields: UTC time, milliseconds since proxy start, backend, generation, outcome class and cause.
 
 - A `half_open` line also carries the time the cooldown ended, because the state changes only at the
   next selection.
 - A **fail-open interval** starts at the first selection that routes a request by step 5 of §4, and
   ends at the first later selection that finds `N` not empty or `R` empty (cause: none ready). A
   selection that only takes a reservation neither starts nor ends one.
-- The run tooling adds `run_start`, `run_end`, `readiness_changed` (from the health checker's
-  existing log line), `fault_injected` and `fault_cleared`. Fault times are the UTC times in the
-  worker's log lines that report the change. Fail-open events and fault times are approved. [O]
+- The run tooling adds `run_start`, `run_end`, `fault_injected` and `fault_cleared`. A fault line's
+  time is the UTC time at which the worker logged receiving the activation or deactivation signal
+  (§14), or, for a stopped worker, the E07 origin below. It also carries the requested (scheduled)
+  time and the difference; `fault_cleared` carries
+  the requests the worker received and failed while active. A burst that used up its count is logged
+  too, but that moment is never used as the recovery start. Fail-open events and fault times are
+  approved. [O]
 - An open interval ends at `run_end`. Time in each state is derived from these lines. Time to
   ejection is `ejected` minus `fault_injected`; time to return is `closed` minus `fault_cleared`.
 
 Every run with the block present has an event file, also when no passive event occurred; every E05
 run records ejection, probation, recovery and fail-open events. [O] A matched E05 run with the block
-absent has the file too, holding only the tooling's lines. [P] The proxy restarts for each run
-(state reset, NFR-05), and the run tooling stores the events as `results/raw/<run_id>/events.jsonl`.
-The main CSV fields are unchanged.
+absent has the file too, with the tooling's lines and `readiness_changed`. The proxy restarts for
+each run (state reset, NFR-05), and the run tooling stores the events as
+`results/raw/<run_id>/events.jsonl`. The main CSV fields are unchanged.
+
+### Detection and exclusion times (E07)
+
+Three separate measures, in seconds from the **fault origin**. All come from state-change events,
+never from request outcomes; the last bad assignment (blueprint "failover") is a different measure
+and is never used as an exclusion time. [O]
+
+| Name | Event that ends it | Where | State |
+|---|---|---|---|
+| `detection_s` (**primary**) | first `readiness_changed` to not ready for that backend | CSV and event file | primary measure [O] |
+| `passive_ejection_s` | first `ejected` for that backend | event file | recorded separately [O] |
+| `effective_exclusion_s` | first moment the backend is not ready, or is ejected while no fail-open interval is open | event file | recorded separately [O]; definition [P] |
+
+- **Origin [P]:** in the local lab, the time of Docker's `die` event for the stopped worker (the same
+  clock as the proxy container); on Azure, the time the tooling issues the stop, on the machine that
+  runs the proxy.
+- The tooling writes the three values in one `detection_summary` line. [P]
+- **Representation [P]:** a number, including a measured `0`; `not_applicable` when the run has no
+  fault, or the mechanism does not exist in it (`passive_ejection_s` with passive health off);
+  `unavailable` when it applies but no qualifying event occurred before `run_end`. A run with missing
+  telemetry is invalid (blueprint §07), not `unavailable`.
 
 ## 9. HALB error term and slow start
 
@@ -211,14 +249,14 @@ so `E` works with passive health off. Built and tested in PB-20 (AC-54).
 | Case | Rule |
 |---|---|
 | Samples | Success = 0 and backend failure = 1, from any ticket: normal, probe, fail-open or stale. Nothing else is a sample |
-| New backend | No estimate until its first sample |
+| New backend | No estimate until its first sample, and the first sample sets it (0 or 1); averaging starts with the second. No starting value is assumed |
 | Idle | After 10 s without a sample (the window §04 uses for latency) the estimate is discarded: no data again. It is never moved toward zero |
 | Scoring without data | If either of the two candidates has no estimate, that choice uses no error term and no degraded multiplier for both |
 | Ejected | No normal traffic; the same rules apply. Probe and late samples update it |
 | Requests finishing during ejection | Sampled: they are real observations, although passive health ignores them as stale |
 | Probe | Sampled like any request; success does not reset the estimate |
-| Pool estimate (degraded mode) | One EWMA, factor 0.2, fed by the same samples. An interval without samples neither advances nor resets the on/off counts |
-| Error awareness off | `wE` = 0, the other weights rescaled to sum to 1, degraded mode never on. Passive health unaffected. Rescaling cannot change which of two candidates wins |
+| Pool estimate (degraded mode) | One EWMA, factor 0.2, fed by the same samples and set by its first one. An interval without samples neither advances nor resets the on/off counts |
+| Error awareness off | Configuration field `halb.error_awareness` (default true), part of `config_hash`. Off: `wE` = 0, the other weights rescaled to sum to 1, degraded mode never on. Passive health unaffected. Rescaling cannot change which of two candidates wins |
 
 No zero-error observation is invented for a backend that was not sampled. [O] Latency idle decay
 (AC-22) and the degraded-mode thresholds (AC-24) are unchanged. **This replaces blueprint §04's
@@ -226,10 +264,10 @@ No zero-error observation is invented for a backend that was not sampled. [O] La
 
 Ablation: error awareness on/off × passive ejection on/off. [O]
 
-**Slow start [O]:** HALB ramps a backend over about 30 s with the one PB-22 mechanism after an
-active-readiness recovery and after a successful probe, starting no earlier than that recovery.
-The five baselines, and a latency variant, select as ordinary after either. [O] If both recoveries
-apply, the ramp starts at the later one, and a newly added worker ramps like a recovered one. [P]
+**Slow start [O]:** HALB ramps a backend over about 30 s with the one PB-22 mechanism when it is
+newly added, after an active-readiness recovery and after a successful probe, starting no earlier
+than that event. The five baselines, and a latency variant, keep their documented selection. [O] If
+two of these apply, the ramp starts at the later one. [P]
 
 ## 10. Decisions, proposals, deferrals and limitations
 
@@ -245,17 +283,21 @@ apply, the ramp starts at the later one, and a newly added worker ramps like a r
 
 **Owner decisions** are the lines marked [O]. **Engineering proposals** are the lines marked [P].
 
-**Deliberately deferred [D]:** fault signal pair and error count (OQ-51); fault delay and count
-bounds (OQ-14); pilot values and selection rule (OQ-47); latency-variant values (OQ-48); whether
-`lrt` and its variant share one EWMA factor in formal evaluation (OQ-57).
+**Proposed, approved separately from OQ-49:** error-term rules (OQ-46); pilot values and selection
+rule (OQ-47); fault signal pair and burst method (OQ-51).
+
+**Deliberately deferred [D], no value proposed:** fault delay and count bounds (OQ-14);
+latency-variant values (OQ-48); whether `lrt` and its variant share one EWMA factor in formal
+evaluation (OQ-57).
 
 | ID | Limitation accepted by the owner |
 |---|---|
 | L-1 | An ejected, not-ready backend can hold the only cap slot for the rest of a run (EV-64, EV-67). A second backend failing while `/readyz` passes is then not ejected, and under `lrt` one failing from the start takes all normal traffic. Passive health does **not** remove every sinkholing scenario in this configuration |
+| L-2 | A backend that stops reading an upload is judged by transmission (EV-70). Transmitted: the response-header timeout makes it a backend failure, although nothing shows whether the application read the data. Not transmitted, and responsibility not established: ambiguous, and it is not ejected for it. Which happens depends on request size and operating system |
+| L-10 | A stalled client upload holds the handler, its in-flight count and any reservation until the server read timeout ends the read, even when the forwarding deadline expired earlier. No other cancellation mechanism is added (EV-70) |
 
 | ID | Limitation proposed for acceptance (OQ-49) |
 |---|---|
-| L-2 | A backend that stops reading an upload gets an ambiguous result and is not ejected for it (follows the EV-67 rule) |
 | L-3 | A slow client that used most of the deadline: if expiry falls in a backend wait, the backend is blamed |
 | L-4 | A dial failure caused by the proxy host itself counts against the backend |
 | L-5 | Outcomes apply when the handler returns, which a slow client can delay up to the server write timeout |
@@ -263,6 +305,7 @@ bounds (OQ-14); pilot values and selection rule (OQ-47); latency-variant values 
 | L-7 | The passive pilot runs `lrt` with the untuned factor 0.2, and PB-52 runs HALB with provisional values before PB-24 calibrates |
 | L-8 | linux/amd64 signal behaviour was seen only under emulation on an arm64 host |
 | L-9 | The deadline also applies in formal evaluation: a request that would now succeed after more than 15 s of forwarding is cut. Whether that counts against the backend depends on §13; it can be client or ambiguous |
+| L-11 | Pilot screening has one repetition, so its PF2 recovery value reflects one draw of the fault length and the screening cut can drop a setting that selection would prefer |
 
 | ID | Risk | Handling |
 |---|---|---|
@@ -284,7 +327,8 @@ remeasurement**, compared with idle decay. [O]
 | Failing backend | Ejection handles it | Same |
 
 The comparison uses a deterministic starvation test of each design on a test prototype, the number
-of new parameters and behaviour with ejection on, before either becomes a policy. [P] The variant is
+of new parameters and behaviour with ejection on, before either becomes a policy. A design that
+needs values PB-24 calibrates cannot be selected. [P] The variant is
 evaluated with the EWMA factor 0.2, and its inclusion does not wait for PB-24. [O] The inclusion
 criterion, exploration parameters and evaluation budget are recorded before any formal result is
 examined, and PB-51 runs the check. [O] An included variant runs the same formal scenarios as plain
@@ -319,10 +363,12 @@ deadlines, passing the deadline to workers.
 - So a backend silent before its headers, after a request that was written at once, ends at **10 s by
   the response-header timeout**, not at 15 s. The deadline can come first when sending the request
   took long enough. [V]
-- A stalled client upload ends at the earlier of the read timeout and the deadline, normally the read
-  timeout, which cancels the upstream request through the client's context. [V] If instead the
-  **backend** stops reading the upload, the server is not reading the client, so the read timeout
-  does not fire and the deadline ends it. [V]
+- A **stalled client upload** keeps the handler until the server read timeout ends the client read (or
+  the client disconnects), **whether the deadline is shorter or longer**. An earlier expiry does not
+  interrupt that read. [O] [V] This is limitation L-10.
+- If the **backend** stops reading an upload, the result depends on transmission. When the operating
+  system accepted the whole request, the response-header timeout ends it: a backend failure. When it
+  did not, the deadline ends it: ambiguous unless the client-read row below applies. [O] [V]
 - The configuration is rejected unless `response_header_timeout < deadline` and
   `read_timeout + deadline < write_timeout` (10 < 15; 10 + 15 < 30), so a 502 can still be written
   after an expiry. [P]
@@ -333,14 +379,19 @@ deadlines, passing the deadline to workers.
 backend**. It does **not** bound the handler. A download the client does not read ends at the server
 write timeout; the upstream request is cancelled at the deadline. [V] The in-flight count and any
 reservation are released when the handler returns. In the measured cases it returned when the timer
-governing the blocked operation fired (deadline for a backend wait, read timeout for a stalled
-upload, write timeout for an unread download); no general upper bound is proven. [V]
+governing the blocked operation fired (header timeout or deadline for a backend wait, read timeout
+for a stalled client upload, write timeout for an unread download); no general upper bound is
+proven. [V]
 
 Measured (HTTP/1.1, Go 1.27.4, loopback, shortened values): header timeout 200 ms under a 400 ms
 deadline ended at 201 ms; a 500 ms header timeout after a 1 s upload ended at 1.5 s; with an 800 ms
 upload and a 1 s deadline the deadline ended it at 1.0 s; stall mid-reply ended at the deadline;
-stalled upload with read 1 s under a 1.5 s deadline ended at 1.0 s; a 1 MiB upload the backend never
-read, read 2 s, deadline 3 s, ended at 3.0 s; unread download ended at the write timeout.
+stalled client upload, read 1 s under a 1.5 s deadline, ended at 1.0 s, and with a 300 ms deadline
+under a 1.5 s read timeout at 1.5 s; unread download ended at the write timeout. A backend that never
+read an upload, header timeout 1 s, deadline 3 s, on macOS and in a linux/arm64 container: 1 KiB was
+transmitted and ended at 1 s on both; 1 MiB was transmitted on Linux (1 s) and not on macOS (3 s);
+64 MiB was transmitted on neither (3 s). The test limit was raised for the large bodies; the lab
+limit is 1 MiB.
 
 **Attribution.** An expiry is not automatically a backend failure. [O] The first matching row
 applies; a status ≥ 500 already received stays a backend failure (§5). [P]
@@ -348,15 +399,15 @@ applies; a status ≥ 500 already received stays a backend failure (§5). [P]
 | At the moment of expiry | Class |
 |---|---|
 | Client body not fully read, and a read of the client's body that began before the expiry is in progress | Client (upload) |
-| Client body not fully read, otherwise (for example the backend stopped reading) | Ambiguous |
-| Waiting for response headers | Backend failure |
+| Request not reported transmitted, otherwise (for example the backend stopped reading) | Ambiguous |
+| Request transmitted, waiting for response headers | Backend failure |
 | An upstream body read that began before the expiry is in progress | Backend failure |
 | A downstream write is in progress | Client (download) |
 | Anything else, such as a read begun after the expiry | Ambiguous |
 
 With the current values the first row is rarely reachable, since the read timeout usually fires
-first. A client cancel is a different signal (the client's context), and is never relabelled as a
-deadline.
+first. When the deadline expired first, the class it gave stands over a later read timeout. A client
+cancel is a different signal (the client's context), and is never relabelled as a deadline.
 `lrt` keeps testing the client's context, and a cut reply is not a latency sample.
 
 ## 14. Worker workload fault (PB-49, AC-46)
@@ -370,7 +421,7 @@ deadline.
   for normal workload time. [O] Margin: delay plus the no-fault P99 at most half the response-header
   timeout. [P]
 
-**Signal pair [D], OQ-51.** The named candidates were SIGALRM and SIGHUP. Measured [V]: SIGHUP ends
+**Signal pair [P], approved under OQ-51.** The named candidates were SIGALRM and SIGHUP. Measured [V]: SIGHUP ends
 the process today (exit 129 in a container), so handling it would stop a terminal hang-up from ending
 a host-run worker. **Proposed instead [P]: SIGALRM activates, SIGVTALRM deactivates.** Neither does
 anything to a Go process without a handler, both are delivered repeatedly with `signal.Notify`, and
@@ -384,5 +435,6 @@ enlarged, or signals sent close together can be dropped.
 **Proposals, not requirements [P]:** a worker block `"workload_fault": {"profile":
 "error"|"slowdown", "delay_ms": n, "error_count": n}`, omitted meaning `error` with no count;
 `error_count` fails the next n workload requests after activation and then clears itself, for bursts
-(OQ-51); upper bounds for delay and count (OQ-14). Each change is logged with its UTC time; the
-worker's log has no timestamps today.
+(OQ-51); upper bounds for delay and count (OQ-14). The worker logs each activation and
+deactivation signal with its UTC receipt time, whether or not it changes anything, a used-up
+burst, and the requests received and failed while active; its log has no timestamps today.
