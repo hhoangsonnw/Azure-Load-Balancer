@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (owner decisions applied to the passive-health design, EV-64, EV-65; awaiting approval, OQ-49)
+**Last updated:** 2026-11-29 (second design review: BLOCK, EV-66; OQ-49 cannot be approved yet)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17 and PB-18 are also unblocked. PB-53 (forwarding deadline) and PB-48 (passive health) must not start before the owner approves the revised design (OQ-49); PB-54, PB-20 and PB-24 depend on this chain.
 
@@ -55,6 +55,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: owner approved the failure-handling direction with refinements (EV-59); design revised on branch `pb-48-passive-health-design` (documents only, EV-60, EV-61).
 - 2026-11-29: review of the passive-health revision returned FIX (16 defects); documents corrected, OQ-50 to OQ-52 added (EV-62, EV-63). Nothing implemented.
 - 2026-11-29: owner decided OQ-43, OQ-44, OQ-50 and OQ-52 and set direction on OQ-45 to OQ-48 and OQ-51 (EV-64); design, pilot plan and backlog revised, PB-53 and PB-54 added. Deadline and signal behaviour measured (EV-65). Nothing implemented.
+- 2026-11-29: second independent review of the revised design (806f8e2) returned BLOCK: two source conflicts (OQ-54, OQ-55) and 13 new defects (EV-66). Design documents not changed after the review; ADR-11 §13, AC-51 and NFR-29 hold two known wrong statements.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -74,7 +75,7 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-11 | Can the owner create a Reader-only service principal on this subscription? | PB-37 | None; owner tries | open |
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
-| OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-24 | None; ask (EV-25) | open |
+| OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms) so a bad config fails at startup | PB-49 | None; ask (EV-25) | open |
 | OQ-15 | What does the proxy return for a request whose route is not in the route-to-class mapping (404, or a default class)? | PB-09 | None; ask. PB-07 `Classify` only reports not-mapped | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
 | OQ-16 | Initial eligibility of a configured backend before its first readiness probe (eligible, or not until 2 successes)? | PB-08 | None; ask. PB-07 registry starts not eligible (fail closed) until the caller sets it | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
 | OQ-17 | Idle connections per backend in the proxy transport (config value; Go's default is 2 per host) | PB-09 | None; ask (EV-33) | answered: 100 idle connections per backend (EV-36) |
@@ -106,12 +107,14 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-43 | ADR-11 U-1: does an ejected backend that is not actively ready still use the ejection cap? | PB-48 | None; ask. Proposed: yes | answered: the backend counts toward the cap and keeps its state; trade-off accepted (EV-64) |
 | OQ-44 | ADR-11 U-2: with no end-to-end deadline (OQ-23), a backend that stalls mid-reply is never ejected and a hung probe holds it HALF-OPEN: probe deadline, request deadline, or accept? | PB-48 | None; ask | answered: configurable forwarding deadline for all requests, 15 s proposed default (EV-64); exact rules approved with OQ-49 |
 | OQ-45 | ADR-11 U-3: approve the proposed points (refused 101 neutral; fail-open outcomes ignored for state but seen by E; probe outcome applied while not ready; `lrt` observes probes; fail-open traffic to a HALF-OPEN backend during its probe; claim order with several HALF-OPEN; first upstream failure wins; no outcome without RoundTrip) | PB-48 | None; ask | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved with OQ-49 |
-| OQ-46 | ADR-11 §9: approve the proposed error-term behaviour while idle or ejected (halfway toward the new-worker default every 10 s), the new-worker default value, and the meaning of error awareness off | PB-20 | None; ask | open; principle decided: error EWMA kept apart from ejection, 2×2 ablation (EV-64) |
-| OQ-47 | Pilot plan: approve the §7 criteria (which turn priorities 2 to 6 into rejection tests) and set the §12 values for PB-54, PB-50 and PB-52 | PB-50 | None; ask | open; candidates, bursts, load characterization and policies decided (EV-64) |
+| OQ-46 | ADR-11 §9: approve the proposed error-term behaviour while idle or ejected (halfway toward the new-worker default every 10 s), the new-worker default value, and the meaning of error awareness off; does an ejected backend count in the pool error average that drives degraded mode? | PB-20 | None; ask | open; principle decided: error EWMA kept apart from ejection, 2×2 ablation (EV-64) |
+| OQ-47 | Pilot plan: approve the §7 criteria (which turn priorities 2 to 6 into rejection tests) and set the §12 values for PB-54, PB-50 and PB-52 | PB-54 | None; ask | open; candidates, bursts, load characterization and policies decided (EV-64) |
 | OQ-48 | Enhanced latency baseline: exploration interval, W, n, P95 tolerance, evaluation budget and PF4 values | PB-51 | None; ask | open; bounded remeasurement against idle decay, with the inclusion check in PB-51, decided (EV-64) |
 | OQ-49 | Approve ADR-11 (including its proposed rules and limitations), the pilot plan, the proposed blueprint text, NFR-02, NFR-03, NFR-12 and NFR-18 amendments, NFR-27 to NFR-29, AC-17 and AC-25 changes, AC-43 to AC-52, the PB-20, PB-22, PB-24 and PB-29 changes and PB-48 to PB-54 before implementation | PB-48 | No implementation without approval (EV-59) | open |
 | OQ-50 | PF5 (all backends fail), and possibly PF1, cannot reach NFR-02's 10,000 successful requests per pilot run: which length and validity rule applies to fault runs? | PB-50 | None; ask (EV-62) | answered: fixed duration and offered rate for deliberately all-failing runs (EV-64); values in OQ-47 |
 | OQ-51 | Which signal sets and clears the worker workload fault? SIGUSR1 and SIGUSR2 already switch the readiness fault | PB-49 | None; ask (EV-63) | answered in principle (EV-64); SIGALRM on and SIGHUP off tested (EV-65), adopted with OQ-49 |
 | OQ-52 | ADR-11 U-5: does HALF-OPEN to CLOSED start the ~30 s slow start of blueprint §04 and AC-25? | PB-48 | None; ask (EV-63) | answered: HALB ramps after a successful probe with the PB-22 mechanism; baselines unchanged (EV-64) |
 | OQ-53 | Does the readiness slow start of NFR-13, AC-25 and blueprint §04 apply to the five baselines, or only to HALB? | PB-22 | None; ask (EV-64) | open |
-| OQ-54 | Is passive health on in the frozen evaluation configuration? AC-49 implies yes; it also changes what E07 detection measures | PB-24 | None; ask (EV-64) | open |
+| OQ-54 | Is passive health on in the frozen evaluation configuration? AC-49 implies yes; it also changes what E07 detection measures; if on, are ejection counts reported for every E05 run behind H1? | OQ-49 | None; ask (EV-64) | open |
+| OQ-55 | PF1 and PF2 cannot reach NFR-02's 10,000 successful requests under `lrt` with passive health off, because the broken backend is never sampled (EV-56 F-A): extend the fixed duration and rate rule to these runs, or drop those cells? | OQ-49 | None; ask (EV-66) | open |
+| OQ-56 | Enhanced latency baseline: is the `lrt` factor swept before PB-51's inclusion decision or is the decision made at 0.2, and does an included variant join the formal evaluation scenarios? | PB-51 | None; ask (EV-66) | open |
