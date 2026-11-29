@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-17 done on branch `pb-17-run-record`, awaiting owner review and merge, EV-88)
+**Last updated:** 2026-11-29 (PB-17 done and merged into `main`, EV-88, EV-89)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-47 (normal tier): weak-worker method pilot for E05 (AC-42, ADR-10); the owner picks a method at its end. PB-18 (learning) and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main` after PB-17 is merged. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-47 (normal tier): weak-worker method pilot for E05 (AC-42, ADR-10); the owner picks a method at its end. PB-18 (learning) and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -68,6 +68,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: owner ordered the merge of PB-16 into `main` and the cleanup of its temporary worktrees and branches; no push ordered (EV-81).
 - 2026-11-30: PB-17 blocked after two review FIX rounds and the fallback round: the pilot script can hang after k6 (EV-84).
 - 2026-11-30: PB-17 done (AC-17, AC-18, EV-82 to EV-88): the owner approved one extra fix round for the hang and accepted a late Ctrl-C marking a run invalid.
+- 2026-11-30: owner ordered the merge of PB-17 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-89).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
