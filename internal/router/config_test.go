@@ -1,7 +1,9 @@
 package router
 
 import (
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -70,6 +72,42 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if class, ok := cfg.Routes.Classify("/light"); !ok || class != ClassLight {
 				t.Errorf("Classify(/light) = %q, %t", class, ok)
+			}
+		})
+	}
+}
+
+func TestLoadConfigBackendWeight(t *testing.T) {
+	for _, tt := range []struct {
+		name, field string
+		want        int
+		wantError   string
+	}{
+		{name: "omitted", want: 1},
+		{name: "null", field: `,"weight":null`, want: 1},
+		{name: "valid", field: `,"weight":5`, want: 5},
+		{name: "max sum", field: `,"weight":` + strconv.Itoa(math.MaxInt-2), want: math.MaxInt - 2},
+		{name: "zero", field: `,"weight":0`, wantError: "backends[0].weight"},
+		{name: "negative", field: `,"weight":-1`, wantError: "backends[0].weight"},
+		{name: "fraction", field: `,"weight":1.5`, wantError: "weight"},
+		{name: "string", field: `,"weight":"1"`, wantError: "weight"},
+		{name: "overflowing sum", field: `,"weight":` + strconv.Itoa(math.MaxInt), wantError: "sum of backend weights"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			const name = `"name":"worker1"`
+			input := strings.Replace(routerConfig, name, name+tt.field, 1)
+			cfg, err := LoadConfig(strings.NewReader(input))
+			if tt.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+					t.Fatalf("error = %v, want %q", err, tt.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Backends[0].Weight; got != tt.want {
+				t.Errorf("weight = %d, want %d", got, tt.want)
 			}
 		})
 	}
