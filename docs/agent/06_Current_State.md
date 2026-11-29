@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (owner closed the second-review decisions, EV-67; design revised, EV-68; third review pending; OQ-49 open)
+**Last updated:** 2026-11-29 (third design review: FIX, 6 major findings, EV-69; no OQ-49 approval package yet)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17 and PB-18 are also unblocked; the approved AC-17 wording is on branch `pb-48-passive-health-design`, so PB-17 needs the owner to authorize integration first (PB-15, then the design branch). PB-53 and PB-48 are `blocked` until OQ-49; PB-54, PB-20 and PB-24 depend on this chain.
 
@@ -57,6 +57,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: owner decided OQ-43, OQ-44, OQ-50 and OQ-52 and set direction on OQ-45 to OQ-48 and OQ-51 (EV-64); design, pilot plan and backlog revised, PB-53 and PB-54 added. Deadline and signal behaviour measured (EV-65). Nothing implemented.
 - 2026-11-29: second independent review of the revised design (806f8e2) returned BLOCK: two source conflicts (OQ-54, OQ-55) and 13 new defects (EV-66). Design documents not changed after the review; ADR-11 §13, AC-51 and NFR-29 hold two known wrong statements.
 - 2026-11-29: owner accepted the BLOCK verdict and decided OQ-53 to OQ-56 and the deadline, fail-open and recording rules (EV-67); design, pilot plan and criteria revised, AC-53 to AC-55 added, OQ-57 raised; timers and signals measured (EV-68). Scope frozen; nothing implemented.
+- 2026-11-29: third independent review of 23a64c2 returned FIX: no blocker, 6 major and 8 minor findings (EV-69). Design documents not changed after the review; the text on stalled and unread uploads (ADR-11 §13, AC-51) and pilot plan §4 and §7.3 are known wrong or undecidable.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -120,3 +121,5 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-55 | PF1 and PF2 cannot reach NFR-02's 10,000 successful requests under `lrt` with passive health off, because the broken backend is never sampled (EV-56 F-A): extend the fixed duration and rate rule to these runs, or drop those cells? | OQ-49 | None; ask (EV-66) | answered: fixed duration, rate, fault timing and paired seeds for all PF1 and PF2 configurations (EV-67) |
 | OQ-56 | Enhanced latency baseline: is the `lrt` factor swept before PB-51's inclusion decision or is the decision made at 0.2, and does an included variant join the formal evaluation scenarios? | PB-51 | None; ask (EV-66) | answered: factor 0.2, no dependency on PB-24; an included variant runs the scenarios plain `lrt` runs; PB-52 depends on PB-51 (EV-67) |
 | OQ-57 | An included latency variant is evaluated at factor 0.2, while the blueprint sweeps plain `lrt`'s factor on later pilots: in formal runs, do both keep 0.2, or may they differ (reported as a confound)? | PB-24 | None; ask (EV-67) | open |
+| OQ-58 | Does only HALB ramp a newly added or replacement worker, or does every policy? | PB-22 | None; ask (EV-69) | open |
+| OQ-59 | With passive health on, what does `detection_s` measure in E07: readiness exclusion, passive ejection, or the first of both? | PB-24 | None; ask (EV-69) | open |
