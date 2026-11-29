@@ -64,6 +64,7 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - Run capture failed, or `k6.log` or `services.log` is missing or empty.
   - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
   - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).
+    A Ctrl-C after the load test has stopped but before the `docker compose run` command has exited still counts as an interrupt: the run is marked invalid although its measurement is complete. Rerun it under a new name.
 
 Script exit status:
 - k6's exit code if k6 failed (e.g. 99);
