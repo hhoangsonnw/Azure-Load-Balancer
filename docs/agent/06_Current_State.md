@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-13 done)
+**Last updated:** 2026-11-29 (PB-14 done)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-14 (smooth weighted RR and Least Requests, AC-14), after the owner answers OQ-23. PB-16, PB-17 and PB-18 are also unblocked.
+**Next ready item:** PB-15 (normal tier): Least Response Time and P2C (AC-15). PB-16, PB-17 and PB-18 are also unblocked.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -22,11 +22,12 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
+- Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. No end-to-end request deadline yet (OQ-23; revisit before failure experiments).
 - k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No run record, CPU measurement or validity rule yet (PB-16, PB-17).
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- Policies other than Round Robin, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
+- Least Response Time, P2C and HALB, metrics on the proxy, any experiment results. `make lab` is a stub that exits 1.
 
 ## Last session
 - 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
@@ -47,6 +48,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-28: owner-requested P1.1 audit (EV-43), four decisions (EV-44), corrections (EV-45); fixes on branch `audit-p1.1`.
 - 2026-11-29: P1.1 audit closed after two fix rounds, READY TO MERGE (EV-46, EV-49, EV-50). Open and non-blocking: audit F-07, F-25.
 - 2026-11-29: PB-13 done (AC-13, EV-51). The owner asked the agent to write and run the k6 script.
+- 2026-11-29: PB-14 done (AC-14, EV-52, EV-53). QA found weighted Round Robin drifting after health changes; fixed and re-checked.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
