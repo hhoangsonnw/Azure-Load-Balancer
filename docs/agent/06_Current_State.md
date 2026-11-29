@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-16 done on branch `pb-16-cpu-pinning`, awaiting owner review and merge, EV-80)
+**Last updated:** 2026-11-29 (PB-16 done and merged into `main`, EV-80, EV-81)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-17 (run record, `config_hash`, validity rules; AC-17, AC-18). PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main` after PB-16 is merged. PB-47 waits for PB-17. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs PB-17, PB-53 and OQ-47 (load values), PB-20 needs OQ-46. `main` equals `origin/main` at `ff4e9a2` (pushed after EV-78): push only on the owner's word.
+**Next ready item:** PB-17 (run record, `config_hash`, validity rules; AC-17, AC-18). PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-47 waits for PB-17. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs PB-17, PB-53 and OQ-47 (load values), PB-20 needs OQ-46. `origin/main` was at `ff4e9a2` when PB-16 was merged (EV-81); check `git status` for what is not pushed, and push only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -64,6 +64,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: owner approved OQ-49 at d7561e1 (EV-77); PB-53 and PB-48 unblocked. Approval marks updated; no other content changed. Nothing implemented.
 - 2026-11-29: owner ordered the merge of PB-15 and then the design branch into `main`; both fast-forwards, not pushed (EV-78).
 - 2026-11-29: PB-16 done (AC-16, EV-79, EV-80). Two review FIX rounds, then one fallback round and PASS.
+- 2026-11-29: owner ordered the merge of PB-16 into `main` and the cleanup of its temporary worktrees and branches; no push ordered (EV-81).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
