@@ -15,7 +15,7 @@ here exists and that none is missing.
 | RQ5 | Does autoscaling lower cost per success? | — | — (Phase 3, EP-09) | E09 | |
 | Baselines | Six policies behave as specified | AC-10, AC-14, AC-15, AC-21 | PB-09, PB-14, PB-15, PB-20 | E01–E04 | EV-37, EV-53, EV-58 (partial) |
 | Delivery | Estimates reviewed after P1.1 | AC-12 | PB-12 | — | EV-42 |
-| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52 | PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | |
+| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | |
 
 ## B. NFRs → work
 | NFR | AC | PB | Evidence |
@@ -46,6 +46,6 @@ here exists and that none is missing.
 | NFR-24 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
 | NFR-25 | AC-06, AC-32, AC-35 | PB-06, PB-31, PB-36, PB-40 | EV-29 (partial) |
 | NFR-26 | AC-35 | PB-36, PB-40 | |
-| NFR-27 | AC-43, AC-44, AC-45 | PB-48 | |
-| NFR-28 | AC-46, AC-50 | PB-29, PB-49 | |
+| NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | |
+| NFR-28 | AC-29, AC-46, AC-50, AC-55 | PB-27, PB-29, PB-49, PB-52 | |
 | NFR-29 | AC-51 | PB-53 | |
