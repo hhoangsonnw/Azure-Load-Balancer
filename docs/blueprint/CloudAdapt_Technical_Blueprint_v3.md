@@ -273,7 +273,7 @@ Per scenario and policy, report every run’s paired difference against Least Re
 
 > CSV fields: run_id, utc_start, location, scenario, seed, policy, ingress, cpu_limits, offered_rps, attempts, successes, dropped, p50_ms, p95_ms, p99_ms, cpu_sd, fallback_rate, credits_min, detection_s, repair_s, cost_usd, run_valid, invalid_reason, git_commit, config_hash. Keep raw k6 outputs and event logs.
 
-Each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes, readiness changes and the fault injected and cleared times, with backend and cause); time to ejection and time to return are measured from those fault times; the CSV fields do not change. In the CSV, a value that could not be measured is unavailable, a field with no meaning for the run is not_applicable, and a measured zero is 0 (EV-67). *(Event direction approved, EV-59, EV-64; format pending OQ-49.)*
+Each run also keeps a structured event file, results/raw/<run_id>/events.jsonl (ejections, blocked ejections, probes, recoveries, fail-open changes, readiness changes and the fault injected and cleared times, with backend and cause); time to ejection and time to return are measured from those fault times; the CSV fields do not change. In the CSV, a value that could not be measured is unavailable, a field with no meaning for the run is not_applicable, and a measured zero is 0 (EV-67). *(Event direction approved, EV-59, EV-64; format and coverage pending OQ-49.)*
 
 ## 08  /  Phase plan and Azure budget
 

@@ -7,7 +7,7 @@ Final approval is open (OQ-49). **Nothing is implemented.** Background:
 
 Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal, approved only
 by OQ-49 or the OQ it names. **[D]** deliberately deferred. **[V]** measured in a scratch
-experiment (EV-65, EV-68, EV-71, EV-73). §10 lists decisions, proposals, deferrals and limitations.
+experiment (EV-65, EV-68, EV-71, EV-73, EV-74). §10 lists decisions, proposals, deferrals and limitations.
 
 ## 1. Context
 
@@ -195,8 +195,9 @@ Fields: UTC time, milliseconds since proxy start, backend, generation, outcome c
 - A **fail-open interval** starts at the first selection that routes a request by step 5 of §4, and
   ends at the first later selection that finds `N` not empty or `R` empty (cause: none ready). A
   selection that only takes a reservation neither starts nor ends one.
-- Every faulted run ends with every fault deactivated, after `run_end` where the scenario has no
-  earlier switch-off, so each activation has a `fault_cleared` line with its counts.
+- Every run with a worker workload fault ends with that fault deactivated, after `run_end` where the
+  scenario has no earlier switch-off, so each activation has a `fault_cleared` line with its counts.
+  A stopped worker has neither. [P]
 - The run tooling adds `run_start`, `run_end`, `fault_injected` and `fault_cleared`. A fault line's
   time is the UTC time at which the worker logged receiving the activation or deactivation signal
   (§14), or, for a stopped worker, the E07 origin below. It also carries the requested (scheduled)
@@ -301,7 +302,7 @@ evaluation (OQ-57).
 
 | ID | Limitation proposed for acceptance (OQ-49) |
 |---|---|
-| L-3 | A slow client that used most of the deadline: if expiry falls in a backend wait, the backend is blamed |
+| L-3 | A slow client that used most of the deadline: if expiry falls while a reply body is being read from the backend, the backend is blamed. Before response headers it is not (L-13) |
 | L-4 | A dial failure caused by the proxy host itself counts against the backend |
 | L-5 | Outcomes apply when the handler returns, which a slow client can delay up to the server write timeout |
 | L-6 | Under concurrency a burst of N worker failures may not be applied as N consecutive ones |
@@ -309,8 +310,9 @@ evaluation (OQ-57).
 | L-8 | linux/amd64 signal behaviour was seen only under emulation on an arm64 host |
 | L-9 | The deadline also applies in formal evaluation: a request that would now succeed after more than 15 s of forwarding is cut. Whether that counts against the backend depends on §13; it can be client or ambiguous |
 | L-11 | Pilot screening has one repetition, so its PF2 recovery value reflects one draw of the fault length and the screening cut can drop a setting that selection would prefer |
-| L-12 | Which side of L-2 a given upload falls on depends on request size and operating system, and can vary between runs (EV-71) |
-| L-13 | A backend silent before its headers is not blamed when the deadline expires before the response-header timeout, which needs a request that took more than 5 s to send |
+| L-12 | Which side of L-2 a given upload falls on depends on request size and operating system, and can vary between runs: with 1 MiB unread on macOS, one set of 12 runs ended 7 at the header timeout and 5 at the deadline, another all 12 at the deadline (EV-74) |
+| L-13 | A backend silent before its headers is not blamed when the deadline expires before the response-header timeout. With the default values (deadline 15 s, response-header timeout 10 s) that needs more than 5 s from the start of forwarding to send the request |
+| L-14 | If the backend has sent its response headers and a read of its reply body is in progress when the deadline expires, the backend is blamed even though the upload to it was not finished. The ambiguous result for an unfinished upload (§13) applies only before response headers |
 
 | ID | Risk | Handling |
 |---|---|---|
@@ -373,7 +375,8 @@ deadlines, passing the deadline to workers.
   interrupt that read. [O] [V] This is limitation L-10.
 - If the **backend** stops reading an upload, the result depends on whether the proxy could send the
   whole request. When it could, the response-header timeout ends the wait: a backend failure. When it
-  could not, the deadline ends it: ambiguous unless the client-read row below applies. [O] [V]
+  could not, the deadline ends it: before response headers, ambiguous unless the client-read row below
+  applies (after them, see L-14). [O] [V]
 - The configuration is rejected unless `response_header_timeout < deadline` and
   `read_timeout + deadline < write_timeout` (10 < 15; 10 + 15 < 30), so a 502 can still be written
   after an expiry. [P]
@@ -394,8 +397,8 @@ upload and a 1 s deadline the deadline ended it at 1.0 s; stall mid-reply ended 
 stalled client upload, read 1 s under a 1.5 s deadline, ended at 1.0 s, and with a 300 ms deadline
 under a 1.5 s read timeout at 1.5 s; unread download ended at the write timeout. A backend that never
 read an upload, header timeout 1 s, deadline 3 s, on macOS and in a linux/arm64 container: 1 KiB
-ended at the header timeout on both; 1 MiB did on Linux and varied between runs on macOS; 64 MiB
-ended at the deadline on both. The test limit was raised for the large bodies; the lab limit is
+ended at the header timeout on both; 1 MiB did on Linux, while on macOS it fell on either side
+(EV-74); 64 MiB ended at the deadline on both. The test limit was raised for the large bodies; the lab limit is
 1 MiB.
 
 **Attribution.** An expiry is not automatically a backend failure. [O] The first matching row
