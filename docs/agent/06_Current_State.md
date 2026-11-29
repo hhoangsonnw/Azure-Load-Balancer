@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-16 started; `main` pushed to `origin/main` at `ff4e9a2`)
+**Last updated:** 2026-11-29 (PB-16 done on branch `pb-16-cpu-pinning`, awaiting owner review and merge, EV-80)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-16 (normal tier): CPU pinning in Compose and a pilot-run procedure (AC-16). PB-17, PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs OQ-47 (load values), PB-20 needs OQ-46. `main` equals `origin/main` at `ff4e9a2` (pushed after EV-78): push only on the owner's word.
+**Next ready item:** PB-17 (run record, `config_hash`, validity rules; AC-17, AC-18). PB-18 and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main` after PB-16 is merged. PB-47 waits for PB-17. PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14, PB-54 needs PB-17, PB-53 and OQ-47 (load values), PB-20 needs OQ-46. `main` equals `origin/main` at `ff4e9a2` (pushed after EV-78): push only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -25,7 +25,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. No end-to-end request deadline yet (OQ-23; revisit before failure experiments).
 - `lrt` and `p2c` (EV-54, EV-58): `-policy lrt` (EWMA of successful full replies per backend and class, factor `lrt_ewma_alpha`, default 0.2) and `p2c` (`-seed`, default 1); the proxy feeds samples through the optional `LatencyObserver`.
 - **Known `lrt` limitations, open (EV-56, PB-48 to PB-52):** a backend that only fails stays "fastest" (F-A); a fast backend that starts failing keeps its average (F-B); a slower-measured backend is never remeasured (F-C). Do not use `lrt` results as a final baseline until resolved. Design (approved, EV-77; not implemented): `docs/adr/ADR-11-passive-health.md`; pilot: `docs/research/2026-11-29-pb50-pilot-plan.md`.
-- k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No run record, CPU measurement or validity rule yet (PB-16, PB-17).
+- k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`. No CSV run record, generator-CPU measurement or validity rule yet (PB-17).
+- Pilot procedure (EV-80): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` recreates the lab, runs `experiments/k6/pilot.js` in the Compose `k6` service (profile `pilot`) and writes `results/raw/<name>-env.json` and `-summary.json`, never overwriting. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused (Docker Desktop 8 CPUs / 8 GiB, not enforced by the script). Warm-up 30 s default; fewer than 10,000 measured successes exits 99. Use a run only if `k6_exit_code` is 0, five containers have a cpuset and the four services are `running`. Read only `{scenario:measure}` counts: their `rate` field is averaged over the whole run. A worker excluded by health checks while still running is not detected.
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
@@ -62,6 +63,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-29: narrow re-review of 0f1df36 returned FIX (2 major, 6 minor, EV-72); corrected, with the E07 origin and the transmission signal checked (EV-73). Nothing implemented.
 - 2026-11-29: owner approved OQ-49 at d7561e1 (EV-77); PB-53 and PB-48 unblocked. Approval marks updated; no other content changed. Nothing implemented.
 - 2026-11-29: owner ordered the merge of PB-15 and then the design branch into `main`; both fast-forwards, not pushed (EV-78).
+- 2026-11-29: PB-16 done (AC-16, EV-79, EV-80). Two review FIX rounds, then one fallback round and PASS.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
