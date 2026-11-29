@@ -4,8 +4,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
 )
 
 func TestParseConfig(t *testing.T) {
@@ -50,6 +53,37 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
+func TestPolicyFlag(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		want router.Policy
+	}{
+		{name: "default", want: new(router.RoundRobin)},
+		{name: "rr", args: []string{"-policy", "rr"}, want: new(router.RoundRobin)},
+		{name: "wrr", args: []string{"-policy", "wrr"}, want: new(router.SmoothWRR)},
+		{name: "lr", args: []string{"-policy", "lr"}, want: new(router.LeastRequests)},
+		{name: "unknown", args: []string{"-policy", "other"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := parseConfig(append([]string{"-config", "../../config/proxy.json"}, tt.args...))
+			if tt.want == nil {
+				if err == nil || !strings.Contains(err.Error(), "rr, wrr, or lr") {
+					t.Fatalf("invalid policy error = %v, want all supported values", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := cfg.newPolicy(router.NewRegistry(cfg.Backends))
+			if reflect.TypeOf(got) != reflect.TypeOf(tt.want) {
+				t.Errorf("policy = %T, want %T", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestComposeConfigParity(t *testing.T) {
 	host, err := parseConfig([]string{"-config", "../../config/proxy.json"})
 	if err != nil {
@@ -79,6 +113,9 @@ func TestComposeConfigParity(t *testing.T) {
 	for i, backend := range compose.Backends {
 		if backend.Name != host.Backends[i].Name || backend.URL.String() != wantURLs[i] {
 			t.Errorf("Compose backend %d = %s %s, want %s %s", i, backend.Name, backend.URL, host.Backends[i].Name, wantURLs[i])
+		}
+		if backend.Weight != host.Backends[i].Weight {
+			t.Errorf("Compose backend %d weight = %d, want %d", i, backend.Weight, host.Backends[i].Weight)
 		}
 	}
 }

@@ -12,25 +12,42 @@ import (
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
 )
 
-func parseConfig(args []string) (router.Config, error) {
+type proxyConfig struct {
+	router.Config
+	newPolicy func(*router.Registry) router.Policy
+}
+
+func parseConfig(args []string) (proxyConfig, error) {
 	flags := flag.NewFlagSet("proxy", flag.ContinueOnError)
 	path := flags.String("config", "", "path to a JSON config file (required)")
 	listen := flags.String("listen", "", "override the HTTP listen address")
+	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr)")
 	if err := flags.Parse(args); err != nil {
-		return router.Config{}, err
+		return proxyConfig{}, err
+	}
+	var newPolicy func(*router.Registry) router.Policy
+	switch *policy {
+	case "rr":
+		newPolicy = func(*router.Registry) router.Policy { return new(router.RoundRobin) }
+	case "wrr":
+		newPolicy = func(*router.Registry) router.Policy { return new(router.SmoothWRR) }
+	case "lr":
+		newPolicy = func(reg *router.Registry) router.Policy { return router.NewLeastRequests(reg) }
+	default:
+		return proxyConfig{}, fmt.Errorf("invalid -policy %q: expected rr, wrr, or lr", *policy)
 	}
 	if *path == "" {
-		return router.Config{}, errors.New("-config is required")
+		return proxyConfig{}, errors.New("-config is required")
 	}
 
 	file, err := os.Open(*path)
 	if err != nil {
-		return router.Config{}, err
+		return proxyConfig{}, err
 	}
 	defer file.Close()
 	cfg, err := router.LoadConfig(file)
 	if err != nil {
-		return router.Config{}, fmt.Errorf("config %q: %w", *path, err)
+		return proxyConfig{}, fmt.Errorf("config %q: %w", *path, err)
 	}
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "listen" {
@@ -38,9 +55,9 @@ func parseConfig(args []string) (router.Config, error) {
 		}
 	})
 	if cfg.Listen == "" {
-		return router.Config{}, errors.New("listen address required (-listen or config listen)")
+		return proxyConfig{}, errors.New("listen address required (-listen or config listen)")
 	}
-	return cfg, nil
+	return proxyConfig{Config: cfg, newPolicy: newPolicy}, nil
 }
 
 func main() {
@@ -53,6 +70,6 @@ func main() {
 	}
 	registry := router.NewRegistry(cfg.Backends)
 	go health.NewChecker(cfg.Backends, registry, nil).Run(context.Background())
-	handler := router.NewProxy(cfg, registry, new(router.RoundRobin))
-	log.Fatal(router.NewServer(cfg, handler).ListenAndServe())
+	handler := router.NewProxy(cfg.Config, registry, cfg.newPolicy(registry))
+	log.Fatal(router.NewServer(cfg.Config, handler).ListenAndServe())
 }

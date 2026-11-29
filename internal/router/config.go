@@ -21,8 +21,9 @@ const (
 
 // Backend and its URL are immutable after loading.
 type Backend struct {
-	Name string
-	URL  *url.URL
+	Name   string
+	URL    *url.URL
+	Weight int
 }
 
 type Routes map[string]Class
@@ -60,8 +61,9 @@ func LoadConfig(r io.Reader) (Config, error) {
 	var fields *struct {
 		Listen   json.RawMessage `json:"listen"`
 		Backends []*struct {
-			Name string `json:"name"`
-			URL  string `json:"url"`
+			Name   string `json:"name"`
+			URL    string `json:"url"`
+			Weight *int   `json:"weight"`
 		} `json:"backends"`
 		Routes    Routes           `json:"routes"`
 		Server    *ServerConfig    `json:"server"`
@@ -82,6 +84,7 @@ func LoadConfig(r io.Reader) (Config, error) {
 
 	backends := make([]*Backend, 0, len(fields.Backends))
 	names := make(map[string]struct{}, len(fields.Backends))
+	totalWeight := 0
 	for i, backend := range fields.Backends {
 		if backend == nil {
 			return Config{}, fmt.Errorf("backends[%d] must be an object", i)
@@ -100,8 +103,19 @@ func LoadConfig(r io.Reader) (Config, error) {
 		if (path != "" && path != "/") || target.User != nil || target.ForceQuery || target.RawQuery != "" || strings.Contains(backend.URL, "#") {
 			return Config{}, fmt.Errorf("backends[%d].url must have an empty or root path and no userinfo, query or fragment", i)
 		}
+		weight := 1
+		if backend.Weight != nil {
+			weight = *backend.Weight
+		}
+		if weight < 1 {
+			return Config{}, fmt.Errorf("backends[%d].weight must be at least 1", i)
+		}
+		if weight > math.MaxInt-totalWeight {
+			return Config{}, errors.New("sum of backend weights must fit in an int")
+		}
+		totalWeight += weight
 		names[backend.Name] = struct{}{}
-		backends = append(backends, &Backend{Name: backend.Name, URL: target})
+		backends = append(backends, &Backend{Name: backend.Name, URL: target, Weight: weight})
 	}
 
 	if len(fields.Routes) == 0 {
