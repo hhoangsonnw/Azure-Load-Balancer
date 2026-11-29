@@ -4,6 +4,7 @@
 A pilot run executes a warm-up phase (30–60 s) followed by a measurement phase. The warm-up phase is excluded from measurement, and the measurement phase requires at least 10,000 successful requests after warm-up (NFR-02).
 
 ## Before a run
+- The host needs Docker, Go, and git.
 - Docker Desktop resources must be fixed at 8 CPUs and 8 GiB RAM and not changed between runs.
 - Close heavy applications.
 - The run recreates the lab, so a running lab is stopped.
@@ -26,28 +27,79 @@ Run the pilot script:
 RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 ```
 
-- `<name>` matches `[a-z0-9][a-z0-9-]*`.
+- `<name>` is the `run_id` and matches `[a-z0-9][a-z0-9-]*`.
 - `RATE`, `DURATION`, and `VUS` are required.
 - `WARMUP` defaults to `30s` and must be a whole number of seconds written `<n>s` from 30s to 60s (NFR-02).
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
+- `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
 - The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
+- Never overwrite: if `results/raw/<name>/` exists, or `results/runs.csv` already has that `run_id`, the script exits 2 before Docker is called. A name is used once.
 
 ### Outputs
-- `results/raw/<name>-env.json`: records Docker CPU and memory, each container's Docker `status` and applied `cpuset_cpus`, the load settings, and the k6 exit code.
-- `results/raw/<name>-summary.json`: k6 summary export.
+Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17):
 
-Files are never overwritten, so use a new name per run. Exit 99 means too few successful requests (< 10,000 in measurement).
-Use a run only if `k6_exit_code` is `0`, all five containers are listed with nonempty `cpuset_cpus`, and `proxy`, `worker1`, `worker2`, and `worker3` have status `running`. The k6 container normally has status `exited`.
-Exit 1 from the lab checks means the run is invalid. A later nonzero exit during teardown or lock release leaves a record that meets these conditions usable.
+- Folder `results/raw/<name>/` (replaces flat `results/raw/<name>-*.json` for new runs; existing `pb13-*.json` and `pb16-*.json` stay in place):
+  - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`); `started_at` is taken just before k6 starts.
+  - `summary.json`: k6 `--summary-export` (raw k6 output).
+  - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
+  - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
+  - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
+  - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
+- Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
+  `run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash`
+
+## When a run is valid
+The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether a run is valid (NFR-01, AC-18):
+- When valid, `run_valid` is `true` and `invalid_reason` is `not_applicable`.
+- When invalid, `run_valid` is `false` and `invalid_reason` joins all distinct reasons with `; `, naming the measured value where there is one:
+  - Generator CPU: ANY sample > 80% of k6's CPUs, limit = 80 * number of CPUs in k6's applied cpuset (160 for "0,1"; exactly 160 is valid) (NFR-01).
+  - No generator CPU sample at all (not measured).
+  - Dropped share: `dropped / (attempts + dropped) > 0.01` (exactly 1% is valid; compared with integers) (NFR-01).
+  - k6 exit code not 0 (includes exit 99 when fewer than 10,000 successful requests were recorded in measurement).
+  - Lab check failed (the PB-16 checks: a service not running, a container missing, an empty cpuset).
+  - k6 summary missing, unreadable, or lacking a needed metric (its values are `unavailable`).
+  - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
+  - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).
+
+Script exit status:
+- k6's exit code if k6 failed (e.g. 99);
+- The signal code if interrupted (130 for SIGINT, 143 for SIGTERM, 129 for SIGHUP);
+- Otherwise 0 only if `run_valid` is `true`, else 1;
+- If writing the record itself fails: non-zero, error message printed, raw files kept.
 
 ## How to read results
-- Only `{scenario:measure}` metrics and `measured_successful_requests` exclude warm-up. The other metrics include warm-up.
-- The `rate` field of a `{scenario:measure}` metric is its count divided by the WHOLE run including warm-up, so it must not be used. Achieved rate = measured count / DURATION in seconds. Offered rate is RATE.
-- In the summary export, a threshold value of `false` means the threshold was NOT crossed (passed); `true` means it was crossed (failed).
-- In `http_req_failed{scenario:measure}`, `value` is the failed share; `passes` counts failed requests and `fails` counts requests that did not fail.
+- Read results from `results/runs.csv`.
+- No field is ever empty (AC-17). A value that should exist but could not be measured is `unavailable`; a measured zero is `0`. A field with no meaning for the run is `not_applicable`.
+- Field values in `results/runs.csv`:
+  - `run_id`: `<name>`
+  - `utc_start`: `started_at` from `env.json` (UTC RFC 3339)
+  - `location`: `local`
+  - `scenario`: `SCENARIO`
+  - `seed`, `policy`: from load settings
+  - `ingress`: `not_applicable`
+  - `cpu_limits`: for proxy, worker1, worker2, worker3, k6 in that order, joined by `;`, each `<service>=cpuset:<cpuset>` plus `,cpus:<n>` if nano_cpus>0 (n = nano_cpus/1e9) and `,quota:<q>/<period>` if cpu_quota>0; `unavailable` if any container could not be inspected
+  - `offered_rps`: `RATE`
+  - `attempts`: `http_reqs{scenario:measure}.count`
+  - `successes`: `measured_successful_requests.count`
+  - `dropped`: `dropped_iterations{scenario:measure}.count`
+  - `p50_ms`, `p95_ms`, `p99_ms`: p(50), p(95), p(99) of k6 Trend `measured_success_duration` (status-200 requests of measure scenario only), copied without rounding; `unavailable` when `successes` is 0
+  - `cpu_sd`: `unavailable`
+  - `fallback_rate`: `unavailable` if policy is `halb`, else `not_applicable`
+  - `credits_min`, `detection_s`, `repair_s`, `cost_usd`: `not_applicable`
+  - `run_valid`: `true` or `false`
+  - `invalid_reason`: `not_applicable` when valid, else reasons joined by `; `
+  - `git_commit`, `config_hash`: see Provenance below
+- Notes about the k6 summary export (`results/raw/<name>/summary.json`):
+  - Only `{scenario:measure}` metrics and `measured_successful_requests` exclude warm-up. The other metrics include warm-up.
+  - The `rate` field of a `{scenario:measure}` metric is its count divided by the WHOLE run including warm-up, so it must not be used. Achieved rate = measured count / DURATION in seconds. Offered rate is `RATE`.
+  - In the summary export, a threshold value of `false` means the threshold was NOT crossed (passed); `true` means it was crossed (failed).
+  - In `http_req_failed{scenario:measure}`, `value` is the failed share; `passes` counts failed requests and `fails` counts requests that did not fail.
+
+## Provenance
+- `git_commit`: full `git rev-parse HEAD`, taken before images are built. Carries suffix `-dirty` if `git status --porcelain --untracked-files=all -- cmd internal config deploy experiments go.mod go.sum` prints anything.
+- `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": config/proxy.compose.json, "worker": config/worker.json}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
 
 ## Not checked yet
-- Generator CPU <= 80% and dropped iterations <= 1% (NFR-01) and the CSV run record come with PB-17.
-- Read the measured dropped count (`dropped_iterations{scenario:measure}`) by hand until then.
+- `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
 - Make no performance claim.
