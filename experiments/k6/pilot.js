@@ -9,20 +9,20 @@ const measuredSuccessfulRequests = new Counter('measured_successful_requests');
 const measuredSuccessDuration = new Trend('measured_success_duration', true);
 
 const mix = __ENV.MIX || 'light';
-const rawSeed = __ENV.SEED !== undefined && __ENV.SEED !== '' ? __ENV.SEED : '1';
+let seed = 0;
 
 if (mix === 'e04') {
+  const rawSeed = __ENV.SEED !== undefined && __ENV.SEED !== '' ? __ENV.SEED : '1';
   if (!/^\d+$/.test(rawSeed)) {
     throw new Error(`SEED must be a non-negative integer: ${rawSeed}`);
   }
+  const bigSeed = BigInt(rawSeed);
+  const seedLow = Number(bigSeed & 0xffffffffn);
+  const seedHigh = Number((bigSeed >> 32n) & 0xffffffffn);
+  seed = (seedLow ^ Math.imul(seedHigh, 0x9e3779b9)) | 0;
 } else if (mix !== 'light') {
   throw new Error(`Unsupported MIX: ${mix}`);
 }
-
-const bigSeed = BigInt(rawSeed);
-const seedLow = Number(bigSeed & 0xffffffffn);
-const seedHigh = Number((bigSeed >> 32n) & 0xffffffffn);
-const seed = (seedLow ^ Math.imul(seedHigh, 0x9e3779b9)) | 0;
 
 function getEndpoint(i) {
   if (mix === 'light') {
