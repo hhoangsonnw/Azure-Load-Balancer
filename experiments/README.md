@@ -104,6 +104,20 @@ Script exit status:
 - `git_commit`: full `git rev-parse HEAD`, taken before images are built. Carries suffix `-dirty` if `git status --porcelain --untracked-files=all -- cmd internal config deploy experiments go.mod go.sum` prints anything.
 - `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": config/proxy.compose.json, "worker": config/worker.json}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
 
+## Weak-worker pilot (PB-47)
+The weak-worker pilot compares three methods for making worker1 weak under controlled load:
+- Environment variables:
+  - `TARGET`: target base URL (default `http://proxy:8080`; also `http://worker1:8080`, `http://worker2:8080`, or `http://worker3:8080`; other values exit 2 before Docker is called).
+  - `WEAK`: weak-worker method (default `none`, or `a`, `b`, `c`; other values exit 2). Setting `a`, `b`, or `c` applies `deploy/weak-<x>.yaml` after `deploy/compose.yaml` to weaken `worker1`.
+  - `MIX`: workload mix (default `light`, or `e04`; other values exit 2). `light` requests `GET /light` only; `e04` requests 70% `/light`, 20% `/cpu`, and 10% `/io`, where iteration class depends deterministically on `SEED` and iteration index.
+- Weakening methods:
+  - Method A (`deploy/weak-a.yaml`): limits `worker1` with `cpus: 0.5`.
+  - Method B (`deploy/weak-b.yaml`): limits `worker1` with `cpu_period: 10000` (10 ms) and `cpu_quota: 5000` (5 ms).
+  - Method C (`deploy/weak-c.yaml`, `config/worker.weak-c.json`): mounts `config/worker.weak-c.json` read-only over `/config/worker.json` on `worker1`, doubling `cpu_rounds` to 40,000.
+- Outputs:
+  - Each run also writes `workers.json` in `results/raw/<name>/`, recording `GOMAXPROCS` and measured-phase throttling counts (`throttled_periods`, `throttled_time`) per worker.
+- State no performance result.
+
 ## Not checked yet
 - `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
 - Make no performance claim.
