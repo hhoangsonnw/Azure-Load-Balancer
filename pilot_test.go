@@ -122,6 +122,11 @@ func TestPilotScript(t *testing.T) {
 		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
 		{name: "invalid-weak", env: "WEAK=d", diagnostic: "WEAK", exit: 2},
 		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
+		{name: "invalid-seed-hex", env: "SEED=0x2", diagnostic: "SEED", exit: 2},
+		{name: "invalid-seed-underscore", env: "SEED=1_000", diagnostic: "SEED", exit: 2},
+		{name: "invalid-seed-leading-zero", env: "SEED=010", diagnostic: "SEED", exit: 2},
+		{name: "invalid-seed-empty", env: "SEED=", diagnostic: "SEED", exit: 2},
+		{name: "light-hex-seed", env: "SEED=0x2"},
 		{name: "weak-a", env: "WEAK=a"},
 		{name: "weak-b", env: "WEAK=b"},
 		{name: "weak-c", env: "WEAK=c"},
@@ -202,8 +207,10 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				args = append(args, "extra")
 			case "invalid-name":
 				args[0] = "../invalid"
+			case "invalid-seed-hex", "invalid-seed-underscore", "invalid-seed-leading-zero", "invalid-seed-empty":
+				extraEnv = append(extraEnv, "MIX=e04")
 			case "custom-load":
-				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
+				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
 			case "locked-project":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -406,9 +413,12 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 	policy, seed, rate, vus, warmup, duration := "rr", "1", "200", "50", "30s", "60s"
 	wantSeed, wantScenario := "1", "pilot"
 	target, mix := "http://proxy:8080", "light"
-	if name == "custom-load" {
-		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0x2", "0200", "050", "60s", "060s"
-		wantSeed, wantScenario = `"0x2"`, "Smoke.A-1"
+	switch name {
+	case "light-hex-seed":
+		seed, wantSeed = "0x2", `"0x2"`
+	case "custom-load":
+		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0", "0200", "050", "60s", "060s"
+		wantSeed, wantScenario = "0", "Smoke.A-1"
 		target, mix = "http://worker2:8080", "e04"
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
