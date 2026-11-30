@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-11-29 (PB-17 done and merged into `main`, EV-88, EV-89)
+**Last updated:** 2026-11-30 (PB-47 `doing`: tooling reviewed on branch `pb-47-weak-worker`, measurement runs pending, EV-91, EV-92)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-47 (normal tier): weak-worker method pilot for E05 (AC-42, ADR-10); the owner picks a method at its end. PB-18 (learning) and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-47 (normal tier, in progress): weak-worker method pilot for E05 (AC-42, ADR-10). Resume on `pb-47-weak-worker` when the owner says `start runs` with the Mac plugged in and quiet: `caffeinate -i bash .claude/handoff/pb47_runs.sh` (untracked, outside git; capacity climbs then 12 latency runs, EV-91). Run it from a clean tree for the run inputs and do not commit during it. Then build the per-method table from `runs.csv`, `env.json` and `workers.json` (rerun any run with an `unavailable` worker value; record why each climb ended, a generator-CPU ending is only a lower bound; leave out `pb47-qa*` and `pb47-verify*`), add the EV, and the owner picks the method and accepts ADR-10. PB-18 (learning) and PB-53 (forwarding deadline, unblocked by EV-77) are also ready; branch each from `main`. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -69,6 +69,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-30: PB-17 blocked after two review FIX rounds and the fallback round: the pilot script can hang after k6 (EV-84).
 - 2026-11-30: PB-17 done (AC-17, AC-18, EV-82 to EV-88): the owner approved one extra fix round for the hang and accepted a late Ctrl-C marking a run invalid.
 - 2026-11-30: owner ordered the merge of PB-17 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-89).
+- 2026-11-30: PB-47 started; owner chose the capacity method, latency load and repeats (EV-91); tooling built, QA'd and reviewed (PASS for tooling only, EV-92). The owner chose to run the measurements later. Orca child worktrees `pb-47-exec`, `pb-47-assist`, `pb-47-fix` and `pb-47-fix2` still exist.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
