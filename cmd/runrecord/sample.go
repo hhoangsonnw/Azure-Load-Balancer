@@ -16,7 +16,7 @@ import (
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/runrecord"
 )
 
-func sampleCPU(logPath, cpuPath, container, durationText string) error {
+func sampleCPU(logPath, cpuPath, container, durationText string, workersPath ...string) error {
 	duration, err := time.ParseDuration(durationText)
 	if err != nil {
 		return err
@@ -28,7 +28,16 @@ func sampleCPU(logPath, cpuPath, container, durationText string) error {
 		return err
 	}
 	defer cpuLog.Close()
+
+	var sources chan runrecord.WorkerSources
+	if len(workersPath) != 0 {
+		sources = make(chan runrecord.WorkerSources, 1)
+		go func() { sources <- runrecord.FindWorkers(ctx) }()
+	}
 	if err := waitForMeasure(ctx, logPath); err != nil {
+		if sources != nil {
+			fmt.Fprintln(os.Stderr, "worker capture: measured phase unavailable:", err)
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -37,6 +46,29 @@ func sampleCPU(logPath, cpuPath, container, durationText string) error {
 
 	measuring, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
+	var workersDone chan struct{}
+	if sources != nil {
+		workersDone = make(chan struct{})
+		go func() {
+			defer close(workersDone)
+			workerSources := <-sources
+			if err := workerSources.Capture(measuring, workersPath[0]); err != nil {
+				fmt.Fprintln(os.Stderr, "worker capture:", err)
+			}
+		}()
+	}
+	err = measureCPU(measuring, cpuLog, container)
+	if workersDone != nil {
+		if err == nil {
+			// The timer, signal, or a stopped k6 container ended sampling.
+			cancel()
+		}
+		<-workersDone
+	}
+	return err
+}
+
+func measureCPU(measuring context.Context, cpuLog *os.File, container string) error {
 	running := func() (bool, error) {
 		status, err := exec.CommandContext(measuring, "docker", "inspect", "--format", "{{.State.Running}}", container).Output()
 		if err != nil {

@@ -49,8 +49,13 @@ func run(args []string) (int, error) {
 				return 1, err
 			}
 			return 0, nil
-		case args[0] == "sample" && len(args) == 5:
-			if err := sampleCPU(args[1], args[2], args[3], args[4]); err != nil {
+		case args[0] == "workers-init" && len(args) == 2:
+			if err := runrecord.InitWorkers(args[1]); err != nil {
+				return 1, err
+			}
+			return 0, nil
+		case args[0] == "sample" && (len(args) == 5 || len(args) == 6):
+			if err := sampleCPU(args[1], args[2], args[3], args[4], args[5:]...); err != nil {
 				return 1, err
 			}
 			return 0, nil
@@ -63,5 +68,5 @@ func run(args []string) (int, error) {
 			return 0, nil
 		}
 	}
-	return 2, errors.New("expected exec CMD [ARGS...], identity ROOT, check CSV ID, sample LOG CPU_LOG CONTAINER DURATION, or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED")
+	return 2, errors.New("expected exec CMD [ARGS...], identity ROOT, check CSV ID, workers-init FILE, sample LOG CPU_LOG CONTAINER DURATION [WORKERS_FILE], or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED")
 }

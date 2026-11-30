@@ -119,6 +119,12 @@ func TestPilotScript(t *testing.T) {
 		{name: "existing-folder", existing: "folder", diagnostic: "Output already exists", exit: 2},
 		{name: "existing-run-id", existing: "csv", diagnostic: "run_id already exists", exit: 2},
 		{name: "locked-project", diagnostic: "Cannot acquire the pilot lock", exit: 1},
+		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
+		{name: "invalid-weak", env: "WEAK=d", diagnostic: "WEAK", exit: 2},
+		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
+		{name: "weak-a", env: "WEAK=a"},
+		{name: "weak-b", env: "WEAK=b"},
+		{name: "weak-c", env: "WEAK=c"},
 		{name: "success"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
@@ -197,7 +203,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			case "invalid-name":
 				args[0] = "../invalid"
 			case "custom-load":
-				extraEnv = append(extraEnv, "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
+				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0x2", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
 			case "locked-project":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -251,7 +257,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			cmd.Dir = dir
 			cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "PILOT_SIGNAL_STUB=" + signalStub,
-				"RATE=200", "VUS=50", "DURATION=60s",
+				"RATE=200", "VUS=50", "DURATION=60s", "DOCKER_HOST=unix://" + filepath.Join(dir, "missing.sock"),
 				fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
@@ -291,6 +297,18 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				t.Fatal(err)
 			}
 			trace := string(calls)
+			if tc.name == "success" && !strings.Contains(stderr.String(), "worker1") {
+				t.Errorf("expected a worker capture diagnostic, got %s", &stderr)
+			}
+			weak := "none"
+			if strings.HasPrefix(tc.name, "weak-") {
+				weak = strings.TrimPrefix(tc.name, "weak-")
+			}
+			override := "override=" + weak + "\n"
+			if count := strings.Count(trace, override); count != strings.Count(trace, "override=") || count < 3 {
+				t.Fatalf("expected every Compose command to use %q, got:\n%s", override, trace)
+			}
+			trace = strings.ReplaceAll(trace, override, "")
 			if !strings.HasPrefix(trace, "--profile pilot down --remove-orphans\nup -d --build proxy worker1 worker2 worker3\n") ||
 				!strings.HasSuffix(trace, "--profile pilot down --remove-orphans\n") {
 				t.Fatalf("expected fresh setup and teardown:\n%s", trace)
@@ -316,7 +334,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				}
 				return
 			}
-			checkPilotEnv(t, runDir, tc.name, trace, tc.k6Exit)
+			checkPilotEnv(t, runDir, tc.name, weak, trace, tc.k6Exit)
 			checkPilotArtifacts(t, runDir, csvPath, tc.name, trace, string(output), tc.exit)
 			if tc.name == "signal-during-teardown" {
 				if got, err := os.ReadFile(log + ".down"); err != nil || string(got) != "removed\n" {
@@ -382,16 +400,18 @@ func TestPilotK6Script(t *testing.T) {
 	}
 }
 
-func checkPilotEnv(t *testing.T, runDir, name, trace string, wantExit int) {
+func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int) {
 	t.Helper()
 	k6Name := "cloudadapt-k6-" + name
 	policy, seed, rate, vus, warmup, duration := "rr", "1", "200", "50", "30s", "60s"
 	wantSeed, wantScenario := "1", "pilot"
+	target, mix := "http://proxy:8080", "light"
 	if name == "custom-load" {
 		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0x2", "0200", "050", "60s", "060s"
 		wantSeed, wantScenario = `"0x2"`, "Smoke.A-1"
+		target, mix = "http://worker2:8080", "e04"
 	}
-	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=http://proxy:8080 -e RATE=" + rate +
+	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
 		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
 	if !strings.Contains(trace, wantRun) || !strings.Contains(trace, "seed="+seed+"\n") ||
 		!strings.Contains(trace, "http://127.0.0.1:18080/light\n"+wantRun) {
@@ -414,10 +434,10 @@ func checkPilotEnv(t *testing.T, runDir, name, trace string, wantExit int) {
 			MemTotalBytes uint64 `json:"mem_total_bytes"`
 		}
 		Load struct {
-			Policy, Warmup, Duration string
-			Seed                     json.RawMessage
-			Rate                     int `json:"rate_per_s"`
-			VUs                      int
+			Policy, Warmup, Duration, Target, Weak, Mix string
+			Seed                                        json.RawMessage
+			Rate                                        int `json:"rate_per_s"`
+			VUs                                         int
 		}
 		Containers []struct {
 			Name, Image, Status string
@@ -442,7 +462,7 @@ func checkPilotEnv(t *testing.T, runDir, name, trace string, wantExit int) {
 		t.Errorf("unexpected Docker metadata: %+v", docker)
 	}
 	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed ||
-		load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 {
+		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 {
 		t.Errorf("unexpected load metadata: %+v", load)
 	}
 	wantCPU := map[string]string{"proxy": "2", "worker1": "3", "worker2": "4", "worker3": "5", k6Name: "0,1"}
@@ -483,6 +503,21 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 			t.Fatal(err)
 		}
 		return string(data)
+	}
+	var workers map[string]map[string]any
+	if err := json.Unmarshal([]byte(read(filepath.Join(runDir, "workers.json"))), &workers); err != nil || len(workers) != 3 {
+		t.Fatalf("unexpected workers.json: %v, %v", workers, err)
+	}
+	for _, name := range []string{"worker1", "worker2", "worker3"} {
+		fields := workers[name]
+		for _, field := range []string{"periods", "throttled_periods", "throttled_time"} {
+			if fields[field] != "unavailable" {
+				t.Errorf("%s %s = %v, want unavailable", name, field, fields[field])
+			}
+		}
+		if _, ok := fields["gomaxprocs"]; !ok || len(fields) != 4 {
+			t.Errorf("unexpected %s fields: %v", name, fields)
+		}
 	}
 	rows, err := csv.NewReader(strings.NewReader(read(csvPath))).ReadAll()
 	if err != nil || len(rows) != 2 || len(rows[1]) != 25 || rows[1][0] != name {
@@ -581,10 +616,20 @@ terminal_signals() {
 }
 case "$1" in
     compose)
-        [[ $2 == -f && $3 == */deploy/compose.yaml && $4 == --project-name && $5 == cloudadapt ]]
-        raw=${3%/deploy/compose.yaml}/results/raw
-        shift 5
-        printf '%s\n' "$*" >> "$CALL_LOG"
+        [[ $2 == -f && $3 == */deploy/compose.yaml ]]
+        root=${3%/deploy/compose.yaml}
+        raw=$root/results/raw
+        shift 3
+        override=none
+        if [[ $1 == -f ]]; then
+            [[ $2 == "$root"/deploy/weak-[abc].yaml ]]
+            override=${2##*/weak-}
+            override=${override%.yaml}
+            shift 2
+        fi
+        [[ $1 == --project-name && $2 == cloudadapt ]]
+        shift 2
+        printf 'override=%s\n%s\n' "$override" "$*" >> "$CALL_LOG"
         case "$1" in
             up) [[ -n $POLICY ]]; printf 'seed=%s\n' "$SEED" >> "$CALL_LOG"; exit "${UP_EXIT:-0}" ;;
             ps)
@@ -620,9 +665,7 @@ case "$1" in
                     touch "$CALL_LOG.measure"
                     printf 'measure_start\n' >&2
                     until [[ -f $CALL_LOG.stopped ]]; do /bin/sleep 0.02; done
-                    if [[ -f $CALL_LOG.sampler ]]; then
-                        until ! kill -0 "$(cat "$CALL_LOG.sampler")" 2>/dev/null; do /bin/sleep 0.02; done
-                    fi
+                    if [[ -f $CALL_LOG.sampler ]]; then /bin/sleep 0.25; fi
                     if [[ -n ${GROUP_SIGNAL:-} ]]; then
                         trap 'printf "compose received the group signal\n"; exit 42' TERM
                         group=$(ps -o pgid= -p "$PPID" | tr -d ' ')
