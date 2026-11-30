@@ -116,7 +116,6 @@ The weak-worker pilot compares three methods for making worker1 weak under contr
   - Method C (`deploy/weak-c.yaml`, `config/worker.weak-c.json`): mounts `config/worker.weak-c.json` read-only over `/config/worker.json` on `worker1`, doubling `cpu_rounds` to 40,000.
 - Outputs:
   - Each run also writes `workers.json` in `results/raw/<name>/`, recording `GOMAXPROCS` and measured-phase throttling counts (`throttled_periods`, `throttled_time`) per worker.
-- State no performance result.
 
 ## Not checked yet
 - `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
