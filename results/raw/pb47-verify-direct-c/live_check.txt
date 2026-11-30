@@ -1,0 +1,20 @@
+# Last live scrape of worker_http_requests_total during the run, and GET /cpu timings (curl, seconds) taken in the measured phase.
+# The 5 /cpu requests per worker from this check are included in the counts.
+== worker1
+worker_http_requests_total{code="200",path="/cpu"} 403
+worker_http_requests_total{code="200",path="/io"} 194
+worker_http_requests_total{code="200",path="/light"} 1411
+== worker2
+worker_http_requests_total{code="200",path="/cpu"} 5
+== worker3
+== cpu timings
+worker1 200 0.007078
+worker2 200 0.005607
+worker1 200 0.007098
+worker2 200 0.004207
+worker1 200 0.006770
+worker2 200 0.004019
+worker1 200 0.006865
+worker2 200 0.004255
+worker1 200 0.007205
+worker2 200 0.004912
