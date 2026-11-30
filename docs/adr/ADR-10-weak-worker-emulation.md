@@ -29,6 +29,20 @@ an unweakened worker; `go_sched_gomaxprocs_threads` from `/metrics`; throttling 
 (`throttled_periods`, `throttled_time` from the Docker stats API, which works with the shell-less
 image). Warm-up, run size and validity follow NFR-02 and NFR-01.
 
+## Pilot results (EV-93)
+
+Pilot data only. Latency: through the proxy, Round Robin, 1050 requests/s, median of 3 runs, all
+request classes together. GOMAXPROCS was 1 on every worker in every run (one pinned CPU each).
+
+| Setup | Sustainable rate, requests/s (ratio) | P50 / P95 / P99 ms | Weak worker throttled periods at 1050 | P99 ms at 600 / 700, direct (1 run each) |
+|---|---|---|---|---|
+| none | 1400 (1.00) | 0.228 / 21.124 / 22.931 | no quota | 23.8 / 24.0 |
+| A | 700 (0.50) | 0.228 / 21.126 / 22.933 | 0 of 600 | 24.8 / 63.6 |
+| B | 700 (0.50) | 0.229 / 21.143 / 23.020 | 523–559 of about 5000 | 49.7 / 84.8 |
+| C | 800 (0.57) | 0.254 / 21.249 / 24.127 | no quota | 37.0 / 58.9 |
+
+Limits are listed in EV-93. At 1050 requests/s method A did not throttle at all.
+
 ## Decision
 
 Not made yet. The owner picks from the table above: the option closest to half capacity with the
