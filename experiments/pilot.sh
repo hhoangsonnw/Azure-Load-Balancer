@@ -15,11 +15,10 @@ fail() {
 [[ ${DURATION-} =~ ^0*[1-9][0-9]*s$ ]] || fail 2 'DURATION must be a positive whole number of seconds (e.g. 60s)'
 WARMUP=${WARMUP-30s}
 [[ $WARMUP =~ ^0*([3-5][0-9]|60)s$ ]] || fail 2 'WARMUP must be in whole seconds from 30s to 60s'
-export POLICY=${POLICY:-rr} SEED=${SEED:-1}
-
 TARGET=${TARGET-http://proxy:8080}
 WEAK=${WEAK-none}
 MIX=${MIX-light}
+decimal_seed='^(0|[1-9][0-9]*)$'
 case $TARGET in
     http://proxy:8080|http://worker[123]:8080) ;;
     *) fail 2 'TARGET must be http://proxy:8080 or http://worker[123]:8080' ;;
@@ -29,9 +28,13 @@ case $WEAK in
     *) fail 2 'WEAK must be none, a, b, or c' ;;
 esac
 case $MIX in
-    light|e04) ;;
+    light) ;;
+    e04)
+        [[ ${SEED-1} =~ $decimal_seed ]] || fail 2 'SEED must be 0 or a positive decimal integer without leading zeros for MIX=e04'
+        ;;
     *) fail 2 'MIX must be light or e04' ;;
 esac
+export POLICY=${POLICY:-rr} SEED=${SEED:-1}
 
 scenario=${SCENARIO-pilot}
 [[ $scenario =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $scenario != unavailable && $scenario != not_applicable ]] ||
@@ -239,7 +242,7 @@ json_string() {
 
 # Record ordinary seeds as numbers and preserve any other seed flag verbatim.
 seed_json=$SEED
-[[ $SEED =~ ^(0|[1-9][0-9]*)$ ]] || seed_json=$(json_string "$SEED")
+[[ $SEED =~ $decimal_seed ]] || seed_json=$(json_string "$SEED")
 rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
