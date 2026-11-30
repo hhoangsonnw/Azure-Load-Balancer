@@ -17,6 +17,22 @@ WARMUP=${WARMUP-30s}
 [[ $WARMUP =~ ^0*([3-5][0-9]|60)s$ ]] || fail 2 'WARMUP must be in whole seconds from 30s to 60s'
 export POLICY=${POLICY:-rr} SEED=${SEED:-1}
 
+TARGET=${TARGET-http://proxy:8080}
+WEAK=${WEAK-none}
+MIX=${MIX-light}
+case $TARGET in
+    http://proxy:8080|http://worker[123]:8080) ;;
+    *) fail 2 'TARGET must be http://proxy:8080 or http://worker[123]:8080' ;;
+esac
+case $WEAK in
+    none|a|b|c) ;;
+    *) fail 2 'WEAK must be none, a, b, or c' ;;
+esac
+case $MIX in
+    light|e04) ;;
+    *) fail 2 'MIX must be light or e04' ;;
+esac
+
 scenario=${SCENARIO-pilot}
 [[ $scenario =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $scenario != unavailable && $scenario != not_applicable ]] ||
     fail 2 'SCENARIO must be a non-reserved identifier ([A-Za-z0-9][A-Za-z0-9._-]*)'
@@ -38,7 +54,9 @@ check_folder
 lock=$raw/.pilot-lock
 mkdir "$lock" || fail 1 "Cannot acquire the pilot lock: $lock"
 runrecord=$lock/runrecord
-compose=(docker compose -f "$root/deploy/compose.yaml" --project-name cloudadapt)
+compose=(docker compose -f "$root/deploy/compose.yaml")
+[[ $WEAK == none ]] || compose+=(-f "$root/deploy/weak-$WEAK.yaml")
+compose+=(--project-name cloudadapt)
 lab_started=no
 summary_writable=no
 run_pid= tee_pid= sampler_pid=
@@ -117,6 +135,8 @@ for ((attempt = 1; attempt <= 30; attempt++)); do
 done
 
 mkdir -m 755 "$run_dir"
+workers_file=$run_dir/workers.json
+isolated "$runrecord" workers-init "$workers_file" || :
 # k6 runs as a different, non-root UID. Give it write access only to the export.
 : > "$summary_file"
 summary_writable=yes
@@ -129,13 +149,13 @@ exec 4<"$lock/k6-output" 5>"$lock/k6-output" 3>&-
 "$runrecord" exec tee "$run_dir/k6.log" <&4 4<&- 5>&- &
 tee_pid=$!
 exec 4<&-
-"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" </dev/null 5>&- &
+"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" "$workers_file" </dev/null 5>&- &
 sampler_pid=$!
 started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 k6_exit_code=0
 launching=yes
 "$runrecord" exec "${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
-    -e TARGET=http://proxy:8080 -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
+    -e "TARGET=$TARGET" -e "MIX=$MIX" -e "SEED=$SEED" -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
     -e "DURATION=$DURATION" -e "VUS=$VUS" --log-format=raw \
     "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null >&5 5>&- 2>&1 &
 run_pid=${run_pid:-$!} launching=no
@@ -224,10 +244,10 @@ rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"target":"%s","weak":"%s","mix":"%s"},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
         "$name" "$started_at" "$git_commit" "$config_hash" "$scenario" \
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
-        "$rate" "$WARMUP" "$DURATION" "$vus" "$containers" "$k6_exit_code" > "$env_file"
+        "$rate" "$WARMUP" "$DURATION" "$vus" "$TARGET" "$WEAK" "$MIX" "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
 valid=$(isolated "$runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed") ||
     archive_failure "Could not write run record for $name"
