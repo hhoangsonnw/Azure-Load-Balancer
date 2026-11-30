@@ -1,4 +1,5 @@
 // PB-16 (AC-16, NFR-02, NFR-06): pilot load test with warmup and measurement scenarios.
+// PB-47: weak-worker pilot support with seeded MIX (light or e04).
 // TARGET, RATE, WARMUP, DURATION, and VUS are required environment variables.
 import http from 'k6/http';
 import { scenario } from 'k6/execution';
@@ -6,6 +7,39 @@ import { Counter, Trend } from 'k6/metrics';
 
 const measuredSuccessfulRequests = new Counter('measured_successful_requests');
 const measuredSuccessDuration = new Trend('measured_success_duration', true);
+
+const mix = __ENV.MIX || 'light';
+const rawSeed = __ENV.SEED !== undefined && __ENV.SEED !== '' ? __ENV.SEED : '1';
+
+if (mix === 'e04') {
+  if (!/^\d+$/.test(rawSeed)) {
+    throw new Error(`SEED must be a non-negative integer: ${rawSeed}`);
+  }
+} else if (mix !== 'light') {
+  throw new Error(`Unsupported MIX: ${mix}`);
+}
+
+const bigSeed = BigInt(rawSeed);
+const seedLow = Number(bigSeed & 0xffffffffn);
+const seedHigh = Number((bigSeed >> 32n) & 0xffffffffn);
+const seed = (seedLow ^ Math.imul(seedHigh, 0x9e3779b9)) | 0;
+
+function getEndpoint(i) {
+  if (mix === 'light') {
+    return '/light';
+  }
+  let h = Math.imul(i ^ 0xdeadbeef, 0x85ebca6b) ^ Math.imul(seed ^ 0x12345678, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  const u = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  if (u < 0.70) {
+    return '/light';
+  }
+  if (u < 0.90) {
+    return '/cpu';
+  }
+  return '/io';
+}
 
 export const options = {
   scenarios: {
@@ -41,7 +75,8 @@ export default function () {
   if (scenario.name === 'measure' && scenario.iterationInTest === 0) {
     console.log('measure_start');
   }
-  const res = http.get(__ENV.TARGET + '/light');
+  const endpoint = getEndpoint(scenario.iterationInTest);
+  const res = http.get(__ENV.TARGET + endpoint);
   if (scenario.name === 'measure' && res.status === 200) {
     measuredSuccessfulRequests.add(1);
     measuredSuccessDuration.add(res.timings.duration);
