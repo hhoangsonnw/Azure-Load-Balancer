@@ -88,6 +88,7 @@ func main() {
 	registry := router.NewRegistry(cfg.Backends)
 	checker := health.NewChecker(cfg.Backends, registry, nil)
 	go checker.Run(context.Background())
+	go health.NewCPUSampler(cfg.Backends, registry, nil).Run(context.Background())
 	var assignments *slog.Logger
 	if cfg.assignmentLog {
 		assignments = slog.New(slog.NewJSONHandler(os.Stdout, nil))

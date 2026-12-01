@@ -89,7 +89,8 @@ const cpuSeed = "CloudAdapt"
 
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func newMux(cfg Config, fault *atomic.Bool) http.Handler {
+func newMux(cfg Config, fault *atomic.Bool, cpuLimit float64) http.Handler {
+	started := time.Now()
 	mux := http.NewServeMux()
 	registry := prometheus.NewRegistry()
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -102,6 +103,16 @@ func newMux(cfg Config, fault *atomic.Bool) http.Handler {
 		Buckets: prometheus.DefBuckets,
 	}, []string{"path"})
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), collectors.NewGoCollector(), requests, duration)
+	registry.MustRegister(
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "worker_uptime_seconds",
+			Help: "Seconds since the worker handler was built.",
+		}, func() float64 { return time.Since(started).Seconds() }),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "worker_cpu_limit_cores",
+			Help: "CPU available to the worker process in cores.",
+		}, func() float64 { return cpuLimit }),
+	)
 
 	workload := func(path string, handler http.HandlerFunc) {
 		labels := prometheus.Labels{"path": path}

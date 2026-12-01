@@ -79,9 +79,7 @@ func (c *Checker) Status(name string) (state State, since time.Time, ok bool) {
 func (c *Checker) Run(ctx context.Context) {
 	transport := c.transport
 	if transport == nil {
-		cloned := http.DefaultTransport.(*http.Transport).Clone()
-		cloned.Proxy = nil
-		cloned.DisableKeepAlives = true
+		cloned := newBackendTransport()
 		defer cloned.CloseIdleConnections()
 		transport = cloned
 	}
@@ -94,6 +92,13 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 	<-ctx.Done()
 	workers.Wait()
+}
+
+func newBackendTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DisableKeepAlives = true
+	return transport
 }
 
 func (c *Checker) runBackend(ctx context.Context, transport http.RoundTripper, backend *backendStatus) {

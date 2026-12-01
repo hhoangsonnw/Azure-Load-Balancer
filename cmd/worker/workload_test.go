@@ -20,7 +20,7 @@ import (
 
 func TestWorkloadEndpoints(t *testing.T) {
 	cfg := defaultConfig()
-	handler := newMux(cfg, new(atomic.Bool))
+	handler := newMux(cfg, new(atomic.Bool), 1)
 	for _, tc := range []struct {
 		path string
 		size int
@@ -52,7 +52,7 @@ func TestWorkloadEndpoints(t *testing.T) {
 }
 
 func TestRequestID(t *testing.T) {
-	handler := newMux(defaultConfig(), new(atomic.Bool))
+	handler := newMux(defaultConfig(), new(atomic.Bool), 1)
 	generated := regexp.MustCompile(`^[0-9a-f]{32}$`)
 	for _, tc := range []struct {
 		name, id string
@@ -74,7 +74,7 @@ func TestRequestID(t *testing.T) {
 }
 
 func TestWorkloadMethods(t *testing.T) {
-	handler := newMux(defaultConfig(), new(atomic.Bool))
+	handler := newMux(defaultConfig(), new(atomic.Bool), 1)
 	check := func(method, path string, status int, allow string) {
 		t.Helper()
 		res := request(handler, method, path, "valid-id", false)
@@ -101,7 +101,7 @@ func TestWorkloadIgnoresRequestControls(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.CPURounds = 2
 	cfg.CPUBytes = sha256.Size + 1
-	handler := newMux(cfg, new(atomic.Bool))
+	handler := newMux(cfg, new(atomic.Bool), 1)
 	light := request(handler, http.MethodGet, "/light?rounds=1&bytes=1", "", true)
 	if light.Body.Len() != cfg.LightBytes {
 		t.Fatalf("light body length %d, want %d", light.Body.Len(), cfg.LightBytes)
@@ -123,7 +123,7 @@ func TestIOCancellation(t *testing.T) {
 		defer cancel()
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/io", nil)
 		res := httptest.NewRecorder()
-		handler := newMux(defaultConfig(), new(atomic.Bool))
+		handler := newMux(defaultConfig(), new(atomic.Bool), 1)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -144,7 +144,7 @@ func TestIOCompletesAtConfiguredDelay(t *testing.T) {
 		cfg := defaultConfig()
 		cfg.IOWaitMS++
 		delay := time.Duration(cfg.IOWaitMS) * time.Millisecond
-		handler := newMux(cfg, new(atomic.Bool))
+		handler := newMux(cfg, new(atomic.Bool), 1)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -170,7 +170,7 @@ func TestIOCompletesAtConfiguredDelay(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	var fault atomic.Bool
-	handler := newMux(defaultConfig(), &fault)
+	handler := newMux(defaultConfig(), &fault, 1)
 	check := func() {
 		t.Helper()
 		if got := request(handler, http.MethodGet, "/healthz", "", false).Code; got != http.StatusOK {
@@ -207,7 +207,7 @@ func TestHealthz(t *testing.T) {
 
 func TestReadyz(t *testing.T) {
 	var fault atomic.Bool
-	handler := newMux(defaultConfig(), &fault)
+	handler := newMux(defaultConfig(), &fault, 1)
 	for _, tc := range []struct {
 		fault bool
 		want  int
@@ -225,7 +225,7 @@ func TestReadyz(t *testing.T) {
 
 func TestFaultFlagLocalOnly(t *testing.T) {
 	var fault atomic.Bool
-	handler := newMux(defaultConfig(), &fault)
+	handler := newMux(defaultConfig(), &fault, 1)
 	checkHTTP := func(want bool) {
 		t.Helper()
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
@@ -272,7 +272,7 @@ func TestFaultFlagLocalOnly(t *testing.T) {
 }
 
 func TestMetrics(t *testing.T) {
-	handler := newMux(defaultConfig(), new(atomic.Bool))
+	handler := newMux(defaultConfig(), new(atomic.Bool), 1)
 	request(handler, http.MethodGet, "/light", "", false)
 	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
 		request(handler, http.MethodGet, path, "", false)
@@ -297,7 +297,7 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("/metrics contains workload metrics for %s", path)
 		}
 	}
-	isolated := newMux(defaultConfig(), new(atomic.Bool))
+	isolated := newMux(defaultConfig(), new(atomic.Bool), 1)
 	if body := request(isolated, http.MethodGet, "/metrics", "", false).Body.String(); strings.Contains(body, `path="/light"`) {
 		t.Error("/metrics contains /light samples from another mux")
 	}
