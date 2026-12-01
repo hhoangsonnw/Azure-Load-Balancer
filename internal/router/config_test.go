@@ -146,6 +146,52 @@ func TestLoadConfigLRTEWMAAlpha(t *testing.T) {
 	}
 }
 
+func TestLoadConfigForwardDeadline(t *testing.T) {
+	for _, tt := range []struct {
+		name, deadline, header, write string
+		want                          int64
+		fields                        []string
+	}{
+		{name: "omitted", want: 15000},
+		{name: "null", deadline: "null", want: 15000},
+		{name: "explicit", deadline: "12000", want: 12000},
+		{name: "zero", deadline: "0", fields: []string{"transport.forward_deadline_ms"}},
+		{name: "negative", deadline: "-1", fields: []string{"transport.forward_deadline_ms"}},
+		{name: "duration overflow", deadline: "9223372036855", fields: []string{"transport.forward_deadline_ms"}},
+		{name: "header equality", deadline: "10000", fields: []string{"transport.response_header_timeout_ms", "transport.forward_deadline_ms"}},
+		{name: "header one millisecond inside", deadline: "10001", want: 10001},
+		{name: "write equality", deadline: "20000", fields: []string{"server.read_timeout_ms", "transport.forward_deadline_ms", "server.write_timeout_ms"}},
+		{name: "write one millisecond inside", deadline: "19999", want: 19999},
+		{name: "default header equality", header: "15000", fields: []string{"transport.response_header_timeout_ms", "transport.forward_deadline_ms"}},
+		{name: "default write equality", write: "25000", fields: []string{"server.read_timeout_ms", "transport.forward_deadline_ms", "server.write_timeout_ms"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input := routerConfig
+			if tt.deadline != "" {
+				input = strings.Replace(input, `"transport":{`, `"transport":{"forward_deadline_ms":`+tt.deadline+",", 1)
+			}
+			if tt.header != "" {
+				input = strings.Replace(input, `"response_header_timeout_ms":10000`, `"response_header_timeout_ms":`+tt.header, 1)
+			}
+			if tt.write != "" {
+				input = strings.Replace(input, `"write_timeout_ms":30000`, `"write_timeout_ms":`+tt.write, 1)
+			}
+			cfg, err := LoadConfig(strings.NewReader(input))
+			if len(tt.fields) > 0 {
+				for _, field := range tt.fields {
+					if err == nil || !strings.Contains(err.Error(), field) {
+						t.Errorf("error = %v, want field %s", err, field)
+					}
+				}
+				return
+			}
+			if err != nil || cfg.Transport.ForwardDeadlineMS != tt.want {
+				t.Fatalf("deadline = %d, error = %v, want %d", cfg.Transport.ForwardDeadlineMS, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadConfigProxySettings(t *testing.T) {
 	for _, key := range []string{
 		"read_header_timeout_ms", "read_timeout_ms", "write_timeout_ms", "idle_timeout_ms",
