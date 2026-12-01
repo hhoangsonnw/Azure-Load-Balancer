@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-18 done, EV-112, and the README rewrite, EV-113; the owner ordered the merge into `main`, EV-114)
+**Last updated:** 2026-12-02 (PB-19 done on its branch, EV-118; awaiting the owner's merge)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-19 (worker CPU sampling; start by proposing options for OQ-03, the owner picks); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-20 (HALB scoring; branch it after PB-19 is merged; needs OQ-46 answered, and OQ-18 is due with it); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -32,6 +32,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Run record limits, open (EV-88): `cpu_sd` is `unavailable`; sampler coverage has no limit (OQ-68); closing the terminal during k6 loses the k6 summary; commit and config hash are read before the build; SIGKILL leaves no row; a worker excluded by health checks while still running is not detected (EV-80).
 - Weak-worker pilot (EV-92 to EV-95): `experiments/pilot.sh` options `TARGET`, `WEAK` (none, a, b, c) and `MIX` (light, e04), overlays `deploy/weak-{a,b,c}.yaml`, `workers.json` per run (`experiments/README.md`). E05 uses option A, `--cpus 0.5` (ADR-10). Runs `pb47-climb-*` and `pb47-lat-*` are pilot data only (NFR-04); sustainable rate 1400 requests/s unweakened, 700 for A.
 - Monitoring (PB-18, EV-112): the proxy serves `GET /metrics` on its own listener (`internal/metrics`: `proxy_requests_total{backend,class,code}` with code `aborted` for cut replies, `proxy_request_duration_seconds`, `proxy_routing_decisions_total`, `proxy_backend_state` 0/1/2); no route may use `/metrics`. `-assignment-log` (Compose `ASSIGNMENT_LOG`, off by default) writes one JSON line per assignment. `make lab` starts the lab plus Prometheus (19090, 2 s scrape) and Grafana (13000, anonymous viewer; the image's default admin password is unchanged, port bound to 127.0.0.1) on CPUs 6,7; needs 8 Docker CPUs. Dashboard `observability/dashboards/cloudadapt.json`; evidence in `observability/evidence/`. Limits: "Fallback rate" is empty until HALB; passive health state and injected fault times are not shown (PB-49); a pilot run does not stop monitoring (OQ-85).
+- Worker CPU sampling (PB-19, EV-118): `health.NewCPUSampler`, started by `cmd/proxy` under every policy, reads each backend's `/metrics` every 2 s (1 s limit); `Registry.CPU(name)` returns the use of the worker's CPU limit and the sample's age, `ok` false before the first sample. No sample on the first read, after a restart or after a gap over 6 s. PB-20 must cap the ratio (it can exceed 1) and PB-21 treats old or missing data. Limits: a nested cgroup CPU limit (for example systemd `CPUQuota` on a VM) is not seen; nothing exports the sample or its age; the cost of the reads is unmeasured.
 - The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
@@ -52,6 +53,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: README rewritten with test guides and screenshots on the owner's request, on branch `docs-readme-rewrite` (from `pb-18-monitoring`, not merged or pushed, EV-113).
 - 2026-12-01: owner ordered the README fix and the merge of PB-18 and the README into `main`; pushed with branch cleanup as offered (EV-114).
 - 2026-12-01: README Mermaid chart replaced by an architecture picture checked against the running lab, on branch `docs-architecture-diagram` (EV-115); the owner ordered its merge into `main` and the push (EV-116). The owner wants the diagram-design tool used for every diagram.
+- 2026-12-02: PB-19 started (EV-117, the owner picked the mechanism); execute, QA, review FIX, fix, QA, review PASS; done (AC-20, EV-118); awaiting the owner's merge.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
