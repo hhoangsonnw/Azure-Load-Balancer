@@ -1,155 +1,191 @@
 # CloudAdapt
 
-A pluggable L7 load-balancing **testbed**: one Go reverse proxy, six routing policies, and three
-workers, compared under controlled, seeded load. It runs locally with Docker first, then on
-Microsoft Azure.
+A **testbed for HTTP load-balancing policies**, written in Go: one L7 reverse proxy with pluggable
+routing policies, three workers, and seeded load. It runs locally in Docker first, then on
+Microsoft Azure. It is a study tool, not a business application or a production load balancer.
 
-The question it tests: does **HALB** (Hybrid Adaptive Load Balancer), a request-class-aware
-scoring policy, beat the strongest simple baseline, **Least Requests**, when workers have unequal
-capacity? A null or negative result will be reported too.
+**The question:** does **HALB** (Hybrid Adaptive Load Balancer), a request-class-aware scoring
+policy, beat the strongest simple baseline, **Least Requests**, when workers have unequal capacity?
+A null or negative result will be reported too.
 
-> Status: Phase 1 (local) in progress. Nothing is benchmarked yet, and no performance claim is made.
+> **Status:** Phase 1 (local) in progress. HALB is not built yet. There are no evaluation results,
+> and this repository makes no performance claim.
 
-## Policies
+## How it works
 
-| Policy | Idea |
-|---|---|
-| Round Robin | Cycle over eligible workers |
-| Smooth weighted RR | Fixed capacity weights |
-| Least Requests | Fewest in-flight requests (main baseline) |
-| Least Response Time | Lowest smoothed latency |
-| Power of two choices | Sample two, pick the one with fewer in-flight requests |
-| HALB | Sample two, score CPU, latency, active work and errors per request class |
+```mermaid
+flowchart LR
+    client["Client or k6"] -->|HTTP| proxy["Go reverse proxy<br/>127.0.0.1:18080"]
+    proxy --> w1["worker1<br/>:18081"]
+    proxy --> w2["worker2<br/>:18082"]
+    proxy --> w3["worker3<br/>:18083"]
+    proxy -. "GET /readyz every 2 s" .-> w1 & w2 & w3
+```
 
-## Progress
-
-| Step | State |
-|---|---|
-| Toolchain recorded (Go, Docker, Compose, k6) | done |
-| Repo skeleton, `make check` | done |
-| Verified that `ReverseProxy.ServeHTTP` returns after the body is copied | done |
-| Worker workload API: `/light`, `/cpu`, `/io`, request IDs, JSON config | done |
-| Worker `/healthz`, `/readyz`, `/metrics`, signal-only fault flag | done |
-| Docker image and three-worker Compose lab | done |
-| Proxy core: registry, health checks, Round Robin, active-work accounting | done |
-| Lab failover check: after a worker is stopped, client requests stop failing within 5 s (`make test-integration`, needs Docker); which worker each request went to is recorded later, with monitoring | done |
-| Baselines, k6 runs, HALB, Prometheus/Grafana, local experiments | planned (v0.1) |
-| Azure VM Scale Set validation | planned (v0.2) |
-
-## Requirements
-
-- Go 1.27.4 or later
-- Docker Desktop with Compose v2
-- k6 (load generator)
-- Python 3 (trace check)
+Each request path belongs to a **class** (`light`, `cpu` or `io`). The proxy picks an eligible
+worker with the chosen policy and counts the request as active work until the reply is finished.
+A worker becomes eligible after 2 successful readiness probes in a row and stops receiving new
+requests after 2 failures (probe timeout 1 s).
 
 ## Quick start
 
-Start the proxy and the three lab workers:
+Requirements:
+
+- Docker with Compose v2, with **at least 6 CPUs** assigned (the Compose file pins services to CPUs 0–5)
+- Go 1.27.4 or later, for running on the host, tests and experiments
+- Python 3 and git, for `make check` and experiments
+
+Developed and tested on macOS (Apple silicon) with Docker Desktop.
 
 ```sh
+git clone https://github.com/hhoangsonnw/Azure-Load-Balancer
+cd Azure-Load-Balancer
 docker compose -f deploy/compose.yaml up -d --build
+
+curl -i http://127.0.0.1:18080/light
+curl -i http://127.0.0.1:18080/cpu
+curl -i http://127.0.0.1:18080/io
 ```
 
-You can choose the routing policy: values are `rr` (default, Round Robin), `wrr` (smooth weighted Round Robin), `lr` (Least Requests), `lrt` (Least Response Time), and `p2c` (power of two choices). Weights come from an optional "weight" per backend in the proxy config (omitted means 1). Least Response Time's smoothing factor is the optional "lrt_ewma_alpha" in the proxy config (default 0.2). The p2c random seed is set with `-seed` on the host or `SEED=` for Compose (default 1).
+Workers need a few seconds to become eligible. Until then the proxy answers `503`.
 
-In Compose:
+Stop the lab with `docker compose -f deploy/compose.yaml down`.
+
+## Routing policies
+
+| `-policy` | Policy | How it picks a worker |
+|---|---|---|
+| `rr` (default) | Round Robin | Cycles over eligible workers |
+| `wrr` | Smooth weighted Round Robin | Fixed capacity weights (`weight` per backend, default 1) |
+| `lr` | Least Requests (main baseline) | Fewest in-flight requests, ties rotate |
+| `lrt` | Least Response Time | Lowest smoothed latency per worker and class; unmeasured counts as fastest |
+| `p2c` | Power of two choices | Samples two workers, takes the one with fewer in-flight requests |
+| — | HALB (**planned**) | Samples two and scores CPU, latency, active work and errors per class |
+
+Choose a policy for the lab:
 
 ```sh
 POLICY=lr docker compose -f deploy/compose.yaml up -d --build
 ```
 
-To run the proxy on the host instead, stop the Compose proxy first (both use `127.0.0.1:18080`):
+Or run the proxy on the host (stop the Compose proxy first, because both use port 18080):
 
 ```sh
 docker compose -f deploy/compose.yaml stop proxy
 go run ./cmd/proxy -config config/proxy.json -policy lr
 ```
 
-From a second terminal:
+`p2c` takes a random seed (`-seed`, or `SEED=` with Compose; default 1). `lrt` takes an optional
+`lrt_ewma_alpha` in the proxy config (default 0.2).
+
+## Proxy behaviour
+
+| Situation | Result |
+|---|---|
+| Path with no class | `404` |
+| Request body over 1 MiB | `413` |
+| Unreadable chunked body | `400` |
+| No eligible worker | `503` |
+| Worker unreachable, or no reply headers in time | `502` |
+| Reply still unfinished at the forwarding deadline | Connection is cut |
+
+The proxy never retries a request.
+
+Settings are JSON (`config/proxy.json`; `config/proxy.compose.json` for the lab). Defaults used
+there:
+
+| Setting | Value |
+|---|---|
+| Server read header / read / write / idle timeout | 5 s / 10 s / 30 s / 60 s |
+| Upstream dial / response header timeout | 1 s / 10 s |
+| Forwarding deadline (`forward_deadline_ms`) | 15 s |
+| Idle upstream connections per worker / idle timeout | 100 / 30 s |
+
+A config is rejected unless `response header timeout < forwarding deadline` and
+`read timeout + forwarding deadline < write timeout`. The deadline limits waiting on the worker; a
+stalled client upload is still ended by the read timeout, and an unread download by the write timeout.
+
+## Workers and faults
+
+| Endpoint | Behaviour |
+|---|---|
+| `/light` | 256-byte reply |
+| `/cpu` | Fixed CPU work, 1 KiB reply |
+| `/io` | 20 ms wait, 512-byte reply |
+| `/healthz` | Liveness, always `200` |
+| `/readyz` | `200`, or `503` while the fault flag is set |
+| `/metrics` | Prometheus metrics |
+
+Sizes and work are starting values in `config/worker.json`. The fault flag is set only by Unix
+signals:
 
 ```sh
-curl -i http://127.0.0.1:18080/light
-curl -i http://127.0.0.1:18080/cpu
-curl -i http://127.0.0.1:18080/io
+docker kill -s USR1 cloudadapt-worker1-1   # /readyz returns 503; the proxy takes worker1 out
+docker kill -s USR2 cloudadapt-worker1-1   # restore
+docker compose -f deploy/compose.yaml stop worker2   # or stop a worker outright
 ```
 
-Backends become eligible about 2 to 4 seconds after the proxy starts (about 2 seconds when the workers are already running), and workload routes return HTTP 503 while no backend is eligible.
-
-### Standalone worker
-
-Coming in v0.1: `make lab` will start the proxy, three workers, Prometheus and Grafana.
-
-To run one worker on its own, stop the proxy first. This example uses the proxy's lab port, 18080.
+## Experiments
 
 ```sh
-go run ./cmd/worker -config config/worker.json -listen 127.0.0.1:18080
+RATE=200 DURATION=60s VUS=50 experiments/pilot.sh my-first-run
 ```
 
-From a second terminal:
+The script recreates the lab, runs k6 inside Compose, saves raw output to `results/raw/<name>/` and
+appends one row to `results/runs.csv`. A run name is used once. A run is marked invalid if the load
+generator was overloaded, too many requests were dropped, or code or config had uncommitted
+changes. See [`experiments/README.md`](experiments/README.md) for the full procedure and rules.
 
-```sh
-curl -i http://127.0.0.1:18080/light   # 256-byte body, X-Request-ID header
-curl -i http://127.0.0.1:18080/cpu     # fixed CPU work, same 1 KiB body every time
-curl -i http://127.0.0.1:18080/io      # fixed 20 ms wait, 512-byte body
-```
-
-The sizes, CPU rounds and wait time are starting values in `config/worker.json`; they are
-calibrated in pilot runs before any evaluation.
-
-With the worker running, check liveness, routing readiness, and Prometheus metrics.
-Set `pid` to the worker process ID or `container` to its Docker name before sending signals.
-
-```sh
-curl -i http://127.0.0.1:18080/healthz
-curl -i http://127.0.0.1:18080/readyz
-curl http://127.0.0.1:18080/metrics
-
-kill -USR1 "$pid"                   # make /readyz return 503
-kill -USR2 "$pid"                   # restore /readyz to 200
-docker kill -s USR1 "$container"     # set the fault in Docker
-docker kill -s USR2 "$container"     # clear it in Docker
-```
-
-The ports are fixed: proxy 18080, workers 18081–18083, Prometheus 19090 and Grafana 13000, all on 127.0.0.1.
-
-Run the lab:
-
-```sh
-docker compose -f deploy/compose.yaml up -d --build
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18082/healthz
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18083/healthz
-
-docker kill -s USR1 cloudadapt-worker1-1    # fail /readyz on worker1
-docker compose -f deploy/compose.yaml down
-```
+Everything under `results/` so far is learning, verification or pilot data. None of it is an
+evaluation result.
 
 ## Development
 
 ```sh
-make check                # gofmt, go vet, go test, trace check
-go test -race ./...       # tests with the race detector
+make check              # gofmt, go vet, go test, requirement trace check
+go test -race ./...     # tests with the race detector
+make test-integration   # needs Docker: stops a worker and checks the proxy takes it out
 ```
+
+`make test-integration` leaves the lab running. `make lab` is not implemented yet.
 
 ## Repository layout
 
 ```text
-cmd/proxy  cmd/worker               binaries
-internal/  router health discovery metrics
-config/  deploy/  observability/    configuration, Compose, dashboards
-experiments/k6  experiments/analysis   load scripts, notebook
-infra/terraform/                    Azure roots (Phase 2)
-results/                            run records and raw data
-docs/blueprint/                     design blueprint
-docs/agent/                         requirements, backlog, evidence log
-docs/adr/                           architecture decision records
+cmd/                  proxy, worker, runrecord (writes run records)
+internal/             router, health, runrecord
+config/  deploy/      JSON config; Dockerfiles and Compose files
+experiments/          pilot script, k6 scripts, result reading
+results/              run records and raw data
+docs/blueprint/       design blueprint (the plan, not all built)
+docs/adr/             architecture decision records
+docs/agent/           requirements, backlog, evidence log
+infra/terraform/      Azure infrastructure (Phase 2, empty)
+observability/        dashboards (planned, empty)
 ```
+
+## Known limitations
+
+- A worker that passes `/readyz` but fails requests stays in rotation (no passive failure detection yet).
+- `lrt` can keep preferring a worker that only fails, and does not remeasure a worker that once
+  looked slow. Do not treat its results as a final baseline.
+- The proxy exports no metrics, and there is no Prometheus or Grafana yet.
+- Everything runs locally; nothing has been validated on Azure by this code.
+
+## Roadmap
+
+1. Passive failure detection, and monitoring with Prometheus and Grafana
+2. HALB
+3. Calibration, then the frozen local evaluation runs
+4. v0.1: local results and write-up
+5. v0.2: validation on an Azure VM Scale Set
+
+Progress is tracked in [`docs/agent/04_Product_Backlog.md`](docs/agent/04_Product_Backlog.md).
 
 ## Out of scope
 
-No machine learning in routing, no Kubernetes, no production SLA, no real user data, no
-automatic request retries.
+No machine learning in routing, no Kubernetes, no production SLA, no real user data, no automatic
+request retries.
 
 ## License
 
