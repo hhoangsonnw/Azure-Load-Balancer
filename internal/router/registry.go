@@ -85,17 +85,21 @@ func Choose(reg *Registry, routes Routes, p Policy, path string) (*Backend, Clas
 	if !ok {
 		return nil, "", ErrUnmappedRoute
 	}
-	eligible := reg.Eligible()
+	backend, err := pickEligible(p, class, reg.Eligible())
+	return backend, class, err
+}
+
+func pickEligible(p Policy, class Class, eligible []*Backend) (*Backend, error) {
 	if len(eligible) == 0 {
-		return nil, class, ErrNoEligible
+		return nil, ErrNoEligible
 	}
 	// Preserve the original membership even if Pick edits its slice.
 	backend, err := p.Pick(class, slices.Clone(eligible))
 	if err != nil {
-		return nil, class, err
+		return nil, err
 	}
 	if !slices.Contains(eligible, backend) {
-		return nil, class, errors.New("policy picked a backend outside the eligible set")
+		return nil, errors.New("policy picked a backend outside the eligible set")
 	}
-	return backend, class, nil
+	return backend, nil
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,12 +38,19 @@ func (r Routes) Classify(path string) (Class, bool) {
 }
 
 type Config struct {
-	Listen       string
-	Backends     []*Backend
-	Routes       Routes
-	Server       ServerConfig
-	Transport    TransportConfig
-	LRTEWMAAlpha float64
+	Listen        string
+	Backends      []*Backend
+	Routes        Routes
+	Server        ServerConfig
+	Transport     TransportConfig
+	LRTEWMAAlpha  float64
+	PassiveHealth *PassiveHealthConfig
+}
+
+type PassiveHealthConfig struct {
+	ConsecutiveFailures int   `json:"consecutive_failures"`
+	CooldownMS          int64 `json:"cooldown_ms"`
+	MaxEjected          int   `json:"max_ejected"`
 }
 
 type ServerConfig struct {
@@ -75,7 +83,8 @@ func LoadConfig(r io.Reader) (Config, error) {
 			TransportConfig
 			ForwardDeadlineMS *int64 `json:"forward_deadline_ms"`
 		} `json:"transport"`
-		LRTEWMAAlpha *float64 `json:"lrt_ewma_alpha"`
+		LRTEWMAAlpha  *float64        `json:"lrt_ewma_alpha"`
+		PassiveHealth json.RawMessage `json:"passive_health"`
 	}
 	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
@@ -192,5 +201,23 @@ func LoadConfig(r io.Reader) (Config, error) {
 			return Config{}, errors.New("lrt_ewma_alpha must be greater than 0 and at most 1")
 		}
 	}
-	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha}, nil
+	var passive *PassiveHealthConfig
+	if fields.PassiveHealth != nil {
+		decoder := json.NewDecoder(bytes.NewReader(fields.PassiveHealth))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&passive); err != nil {
+			return Config{}, fmt.Errorf("passive_health: %w", err)
+		}
+		switch {
+		case passive == nil:
+			return Config{}, errors.New("passive_health must be an object")
+		case passive.ConsecutiveFailures <= 0:
+			return Config{}, errors.New("passive_health.consecutive_failures must be positive")
+		case passive.CooldownMS <= 0 || passive.CooldownMS > math.MaxInt64/int64(time.Millisecond):
+			return Config{}, errors.New("passive_health.cooldown_ms must be positive and fit in a duration")
+		case passive.MaxEjected <= 0:
+			return Config{}, errors.New("passive_health.max_ejected must be positive")
+		}
+	}
+	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha, PassiveHealth: passive}, nil
 }
