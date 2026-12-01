@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -13,6 +14,11 @@ import (
 
 func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 	observer, _ := policy.(LatencyObserver)
+	deadlineMS := cfg.Transport.ForwardDeadlineMS
+	if deadlineMS == 0 {
+		deadlineMS = defaultForwardDeadlineMS
+	}
+	forwardTimeout := time.Duration(deadlineMS) * time.Millisecond
 	proxies := make(map[*Backend]*httputil.ReverseProxy, len(cfg.Backends))
 	for _, backend := range cfg.Backends {
 		proxies[backend] = &httputil.ReverseProxy{
@@ -105,8 +111,10 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			proxy = &observedProxy
 			start = time.Now()
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), forwardTimeout)
+		defer cancel()
 		defer registry.Reserve(backend.Name)()
-		proxy.ServeHTTP(w, r)
+		proxy.ServeHTTP(w, r.WithContext(ctx))
 		if copied != nil && copied.bodyComplete && !copied.writeFailed && r.Context().Err() == nil {
 			observer.Observe(class, backend, time.Since(start))
 		}

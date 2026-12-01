@@ -19,6 +19,8 @@ const (
 	ClassIO    Class = "io"
 )
 
+const defaultForwardDeadlineMS = 15000
+
 // Backend and its URL are immutable after loading.
 type Backend struct {
 	Name   string
@@ -54,6 +56,7 @@ type ServerConfig struct {
 type TransportConfig struct {
 	DialTimeoutMS           int64 `json:"dial_timeout_ms"`
 	ResponseHeaderTimeoutMS int64 `json:"response_header_timeout_ms"`
+	ForwardDeadlineMS       int64 `json:"forward_deadline_ms"`
 	IdleConnTimeoutMS       int64 `json:"idle_conn_timeout_ms"`
 	MaxIdleConnsPerHost     int   `json:"max_idle_conns_per_host"`
 }
@@ -66,10 +69,13 @@ func LoadConfig(r io.Reader) (Config, error) {
 			URL    string `json:"url"`
 			Weight *int   `json:"weight"`
 		} `json:"backends"`
-		Routes       Routes           `json:"routes"`
-		Server       *ServerConfig    `json:"server"`
-		Transport    *TransportConfig `json:"transport"`
-		LRTEWMAAlpha *float64         `json:"lrt_ewma_alpha"`
+		Routes    Routes        `json:"routes"`
+		Server    *ServerConfig `json:"server"`
+		Transport *struct {
+			TransportConfig
+			ForwardDeadlineMS *int64 `json:"forward_deadline_ms"`
+		} `json:"transport"`
+		LRTEWMAAlpha *float64 `json:"lrt_ewma_alpha"`
 	}
 	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
@@ -145,7 +151,11 @@ func LoadConfig(r io.Reader) (Config, error) {
 	if fields.Transport == nil {
 		return Config{}, errors.New("transport must be an object")
 	}
-	server, transport := *fields.Server, *fields.Transport
+	server, transport := *fields.Server, fields.Transport.TransportConfig
+	transport.ForwardDeadlineMS = defaultForwardDeadlineMS
+	if fields.Transport.ForwardDeadlineMS != nil {
+		transport.ForwardDeadlineMS = *fields.Transport.ForwardDeadlineMS
+	}
 	for _, field := range []struct {
 		name string
 		ms   int64
@@ -156,11 +166,18 @@ func LoadConfig(r io.Reader) (Config, error) {
 		{"server.idle_timeout_ms", server.IdleTimeoutMS},
 		{"transport.dial_timeout_ms", transport.DialTimeoutMS},
 		{"transport.response_header_timeout_ms", transport.ResponseHeaderTimeoutMS},
+		{"transport.forward_deadline_ms", transport.ForwardDeadlineMS},
 		{"transport.idle_conn_timeout_ms", transport.IdleConnTimeoutMS},
 	} {
 		if field.ms <= 0 || field.ms > math.MaxInt64/int64(time.Millisecond) {
 			return Config{}, fmt.Errorf("%s must be positive and fit in a duration", field.name)
 		}
+	}
+	if transport.ResponseHeaderTimeoutMS >= transport.ForwardDeadlineMS {
+		return Config{}, errors.New("transport.response_header_timeout_ms must be less than transport.forward_deadline_ms")
+	}
+	if server.ReadTimeoutMS >= server.WriteTimeoutMS-transport.ForwardDeadlineMS {
+		return Config{}, errors.New("server.read_timeout_ms + transport.forward_deadline_ms must be less than server.write_timeout_ms")
 	}
 	if server.MaxRequestBytes <= 0 {
 		return Config{}, errors.New("server.max_request_bytes must be positive")
