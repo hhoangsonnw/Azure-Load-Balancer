@@ -6,7 +6,39 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
+
+func TestMetricAgePerBackend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reg := NewRegistry([]*Backend{{Name: "first"}, {Name: "second"}})
+		check := func(name string, utilization float64, age time.Duration, ok bool) {
+			t.Helper()
+			got, elapsed, present := reg.CPU(name)
+			if got != utilization || elapsed != age || present != ok {
+				t.Fatalf("CPU(%q) = (%v, %v, %t), want (%v, %v, %t)", name, got, elapsed, present, utilization, age, ok)
+			}
+		}
+		check("first", 0, 0, false)
+		reg.SetCPU("unknown", 1, time.Now())
+		check("unknown", 0, 0, false)
+		reg.SetCPU("first", 0, time.Now())
+		check("first", 0, 0, true)
+		check("second", 0, 0, false)
+
+		time.Sleep(2 * time.Second)
+		reg.SetCPU("second", 0.5, time.Now())
+		check("first", 0, 2*time.Second, true)
+		check("second", 0.5, 0, true)
+
+		time.Sleep(time.Second)
+		check("first", 0, 3*time.Second, true)
+		reg.SetCPU("first", 1, time.Now())
+		check("first", 1, 0, true)
+		check("second", 0.5, time.Second, true)
+	})
+}
 
 func TestRegistryConcurrent(t *testing.T) {
 	cfg, err := LoadConfig(strings.NewReader(routerConfig))

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync/atomic"
 	"syscall"
 )
@@ -56,7 +57,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &fault)}
+	// ponytail: only the cgroup v2 root is checked. Nested limits such as systemd CPUQuota require resolving the process's cgroup.
+	cpuLimit, err := readCPULimit("/sys/fs/cgroup/cpu.max", runtime.NumCPU())
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &fault, cpuLimit)}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

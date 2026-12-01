@@ -28,6 +28,12 @@ type Registry struct {
 	mu       sync.RWMutex
 	eligible map[string]bool
 	active   map[string]*atomic.Int64 // Entries are fixed at construction.
+	cpu      map[string]cpuSample
+}
+
+type cpuSample struct {
+	utilization float64
+	received    time.Time
 }
 
 func NewRegistry(backends []*Backend) *Registry {
@@ -35,6 +41,7 @@ func NewRegistry(backends []*Backend) *Registry {
 		backends: slices.Clone(backends),
 		eligible: make(map[string]bool, len(backends)),
 		active:   make(map[string]*atomic.Int64, len(backends)),
+		cpu:      make(map[string]cpuSample, len(backends)),
 	}
 	for _, backend := range backends {
 		reg.eligible[backend.Name] = false
@@ -56,6 +63,27 @@ func (r *Registry) Active(name string) int {
 		return int(count.Load())
 	}
 	return 0
+}
+
+// SetCPU records a sample for a configured backend.
+func (r *Registry) SetCPU(name string, utilization float64, received time.Time) {
+	if r.active[name] == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cpu[name] = cpuSample{utilization: utilization, received: received}
+}
+
+// CPU returns the latest sample and its age for the named backend, if present.
+func (r *Registry) CPU(name string) (utilization float64, age time.Duration, ok bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	sample, ok := r.cpu[name]
+	if !ok {
+		return 0, 0, false
+	}
+	return sample.utilization, time.Since(sample.received), true
 }
 
 func (r *Registry) SetEligible(name string, eligible bool) error {
