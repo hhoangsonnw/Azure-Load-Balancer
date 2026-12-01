@@ -7,7 +7,7 @@ If a model disappears, use the next one in that list's priority order and add an
 | Tier | Items | Why |
 |---|---|---|
 | learning | PB-01, PB-03, PB-13, PB-18 | The owner learns the tool: owner-led, no workers |
-| risky | PB-08, PB-10, PB-20, PB-21, PB-22 | State machine, active-work accounting, HALB scoring: subtle bugs pass simple tests |
+| risky | PB-08, PB-10, PB-20, PB-21, PB-22, PB-48 | State machine, active-work accounting, HALB scoring: subtle bugs pass simple tests |
 | normal | every other Phase 1 item | |
 Phase 2 items are `outline` and get tiered when refined. Azure changes always need the owner (OR-04).
 

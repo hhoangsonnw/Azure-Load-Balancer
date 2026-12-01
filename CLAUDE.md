@@ -75,6 +75,7 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-11-28 | Normal-tier review on Sonnet; filter Orca JSON | orchestrator SKILL.md, routing.md | /doctor: orchestrator was 10% of usage; owner approved |
 | 2026-11-28 | Learning items need no reviewer; FIX/BLOCK routes; Assist commits; worker restrictions in the spec header; push prompt text | orchestrator, routing, task-spec, tools, pb-reviewer, AGENTS.md | P1.1 audit, owner approved (EV-43, EV-44) |
 | 2026-12-01 | Project skills in `.claude/skills` are links to `.agents/skills` (one copy) | `.claude/skills` | Owner-approved repository cleanup (EV-101) |
+| 2026-12-01 | PB-48 runs in the risky tier | routing.md | State machine and concurrency; owner picked (EV-103) |
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·
