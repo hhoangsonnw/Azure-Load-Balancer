@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-53 `doing` on branch `pb-53-forward-deadline`; owner answered OQ-74, EV-98)
+**Last updated:** 2026-12-01 (PB-53 `done` on branch `pb-53-forward-deadline`, not merged or pushed, EV-97 to EV-99)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-53 (normal tier, in progress): upstream forwarding deadline (AC-51, NFR-11, NFR-14, NFR-29, ADR-11 §13) on `pb-53-forward-deadline`; production code in 8e5204b, no defect found; the tests rewritten in 2d9d34a are being replaced by the 7ab9712 tests with two changed timing values (EV-97, EV-98). Orca run `run_82de6eef6f29`, child worktree `pb-53-exec`. PB-18 (learning, owner-led) is also ready; branch it from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-48 (passive health core, ready once PB-53 is merged) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99) on `pb-53-forward-deadline` and awaits the owner's review and merge; Orca child worktree `pb-53-exec` still exists. PB-47 is done and merged (EV-95, EV-96). PB-54 needs PB-53 merged (and OQ-47 load values); PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -22,7 +22,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Active-work accounting (EV-39): `Registry.Reserve(name)` returns the release func, `Registry.Active(name)` reads the in-flight request count; the proxy reserves right before `ServeHTTP` and releases in a `defer`. No cost units yet (PB-20, EV-38). PB-14: `Choose` and `Reserve` are separate steps, so concurrent picks can see the same counts.
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
-- Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. No end-to-end request deadline yet (OQ-23; revisit before failure experiments).
+- Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. The forwarding deadline came later (OQ-23; PB-53, below).
+- Forwarding deadline (EV-99): `transport.forward_deadline_ms` (15000 when omitted, set in both lab configs, part of `config_hash`), one context deadline per forwarded request; loading requires response-header timeout < deadline and read timeout + deadline < write timeout. No retries; no passive health yet (PB-48).
 - `lrt` and `p2c` (EV-54, EV-58): `-policy lrt` (EWMA of successful full replies per backend and class, factor `lrt_ewma_alpha`, default 0.2) and `p2c` (`-seed`, default 1); the proxy feeds samples through the optional `LatencyObserver`.
 - **Known `lrt` limitations, open (EV-56, PB-48 to PB-52):** a backend that only fails stays "fastest" (F-A); a fast backend that starts failing keeps its average (F-B); a slower-measured backend is never remeasured (F-C). Do not use `lrt` results as a final baseline until resolved. Design (approved, EV-77; not implemented): `docs/adr/ADR-11-passive-health.md`; pilot: `docs/research/2026-11-29-pb50-pilot-plan.md`.
 - k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`.
@@ -74,6 +75,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: PB-47 measurement runs done on the owner's `start runs` (EV-93); the owner picked option A and ADR-10 was accepted (EV-94); OQ-73 raised. PB-47 done (AC-42, EV-95): one review FIX (stale state text), then PASS.
 - 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
 - 2026-12-01: PB-53 started; execute, QA, two review FIX rounds and the fallback round; QA failed the fallback's rewritten tests as weaker proofs; blocked (EV-97, OQ-74).
+- 2026-12-01: owner chose to restore the earlier tests with two changed values (EV-98); QA and review PASS; PB-53 done (AC-51, EV-99).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

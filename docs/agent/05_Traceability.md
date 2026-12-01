@@ -15,7 +15,7 @@ here exists and that none is missing.
 | RQ5 | Does autoscaling lower cost per success? | — | — (Phase 3, EP-09) | E09 | |
 | Baselines | Six policies behave as specified | AC-10, AC-14, AC-15, AC-21 | PB-09, PB-14, PB-15, PB-20 | E01–E04 | EV-37, EV-53, EV-58 (partial) |
 | Delivery | Estimates reviewed after P1.1 | AC-12 | PB-12 | — | EV-42 |
-| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | |
+| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | EV-99 (forwarding deadline only, partial) |
 
 ## B. NFRs → work
 | NFR | AC | PB | Evidence |
@@ -30,10 +30,10 @@ here exists and that none is missing.
 | NFR-08 | AC-40 | PB-41, PB-43 | |
 | NFR-09 | AC-08, AC-09, AC-19 | PB-08, PB-11, PB-18 | EV-35, EV-41, EV-45, EV-46, EV-49 |
 | NFR-10 | AC-24, AC-30, AC-39 | PB-22, PB-28, PB-42 | |
-| NFR-11 | AC-07, AC-10, AC-43, AC-44, AC-51 | PB-07, PB-09, PB-48, PB-53 | EV-30, EV-37 |
+| NFR-11 | AC-07, AC-10, AC-43, AC-44, AC-51 | PB-07, PB-09, PB-48, PB-53 | EV-30, EV-37, EV-99 (partial) |
 | NFR-12 | AC-05, AC-43 | PB-05, PB-48 | EV-27 |
 | NFR-13 | AC-25 | PB-08, PB-22 | EV-35 (two probes, partial) |
-| NFR-14 | AC-03, AC-11, AC-45, AC-51 | PB-03, PB-10, PB-48, PB-53 | EV-22, EV-39 |
+| NFR-14 | AC-03, AC-11, AC-45, AC-51 | PB-03, PB-10, PB-48, PB-53 | EV-22, EV-39, EV-99 (partial) |
 | NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21 | |
 | NFR-16 | AC-34 | PB-33, PB-34, PB-35, PB-38 | |
 | NFR-17 | AC-02, AC-34, AC-36 | PB-02, PB-33, PB-34, PB-35, PB-37, PB-38 | EV-21 (partial) |
@@ -48,4 +48,4 @@ here exists and that none is missing.
 | NFR-26 | AC-35 | PB-36, PB-40 | |
 | NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | |
 | NFR-28 | AC-29, AC-46, AC-50, AC-55 | PB-27, PB-29, PB-49, PB-52 | |
-| NFR-29 | AC-51 | PB-53 | |
+| NFR-29 | AC-51 | PB-53 | EV-99 |
