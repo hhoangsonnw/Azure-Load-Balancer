@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-48 done on branch `pb-48-passive-health`, not merged or pushed, EV-108; cleanup merged and pushed, EV-102)
+**Last updated:** 2026-12-01 (PB-48 done, EV-108; the owner ordered its merge into `main`, the cleanup and the push, EV-109; cleanup merged and pushed, EV-102)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** after PB-48 is merged: PB-18 (learning, owner-led) is ready now; PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-18 (learning, owner-led) is ready now; PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -45,7 +45,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
 - 2026-12-01: README rewritten and repository cleanup applied on the owner's request (EV-101).
 - 2026-12-01: owner ordered the merge of the cleanup into `main` and the push; items 5 to 7 are kept, the owner's uncommitted files stay local (EV-102).
-- 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done, awaiting the owner's merge.
+- 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done (EV-108).
+- 2026-12-01: owner ordered the merge of PB-48 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-109).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
