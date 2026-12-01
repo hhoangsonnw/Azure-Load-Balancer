@@ -19,6 +19,91 @@ const routerConfig = `{
 	"transport":{"dial_timeout_ms":1000,"response_header_timeout_ms":10000,"idle_conn_timeout_ms":30000,"max_idle_conns_per_host":100}
 }`
 
+func TestLoadConfigHALB(t *testing.T) {
+	const refs = `"reference_latency_ms":{"light":0.5,"cpu":2.25,"io":3}`
+	const capacity = `"capacity_units":5`
+	const costs = `"cost_units":{"light":3,"cpu":7,"io":11}`
+	const errorFlag = `"error_awareness":false`
+	const full = "{" + refs + "," + capacity + "," + costs + "," + errorFlag + "}"
+	load := func(block string) (Config, error) {
+		return LoadConfig(strings.NewReader(strings.Replace(routerConfig, "{", `{"halb":`+block+",", 1)))
+	}
+
+	t.Run("absent", func(t *testing.T) {
+		cfg, err := LoadConfig(strings.NewReader(routerConfig))
+		if err != nil || cfg.HALB != nil {
+			t.Fatalf("HALB = %v, error = %v, want absent", cfg.HALB, err)
+		}
+	})
+	t.Run("defaults", func(t *testing.T) {
+		cfg, err := load("{" + refs + "," + capacity + "}")
+		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{1, 4, 2}, true}
+		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
+			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
+		}
+	})
+	t.Run("full", func(t *testing.T) {
+		cfg, err := load(full)
+		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{3, 7, 11}, false}
+		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
+			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
+		}
+	})
+	reject := func(t *testing.T, input, field string) {
+		t.Helper()
+		if _, err := load(input); err == nil || !strings.Contains(err.Error(), "halb:") || !strings.Contains(err.Error(), field) {
+			t.Fatalf("error = %v, want halb error containing %q", err, field)
+		}
+	}
+	for _, tc := range []struct {
+		name, input, field string
+	}{
+		{"null block", "null", "object"},
+		{"array block", "[]", "array"},
+		{"number block", "5", "number"},
+		{"missing reference", "{" + capacity + "}", "reference_latency_ms"},
+		{"missing capacity", "{" + refs + "}", "capacity_units"},
+		{"unknown block field", `{"unexpected":true,` + full[1:], "unexpected"},
+		{"unknown reference field", strings.Replace(full, refs, `"reference_latency_ms":{"extra":1}`, 1), "extra"},
+		{"unknown cost field", strings.Replace(full, costs, `"cost_units":{"extra":1}`, 1), "extra"},
+		{"null reference", strings.Replace(full, refs, `"reference_latency_ms":null`, 1), "reference_latency_ms"},
+		{"null cost", strings.Replace(full, costs, `"cost_units":null`, 1), "cost_units"},
+		{"array cost", strings.Replace(full, costs, `"cost_units":[]`, 1), "cost_units"},
+		{"null awareness", strings.Replace(full, errorFlag, `"error_awareness":null`, 1), "error_awareness"},
+		{"string awareness", strings.Replace(full, errorFlag, `"error_awareness":"false"`, 1), "error_awareness"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { reject(t, tc.input, tc.field) })
+	}
+	for _, value := range []string{"0", "-1", "1.5", "null", `"5"`} {
+		t.Run("capacity "+value, func(t *testing.T) {
+			reject(t, strings.Replace(full, capacity, `"capacity_units":`+value, 1), "capacity_units")
+		})
+	}
+	for _, tc := range []struct {
+		field, object, light, cpu, io string
+		invalid                       []string
+	}{
+		{"reference_latency_ms", refs, "0.5", "2.25", "3", []string{"0", "-1", "1e999", "null", `"1"`}},
+		{"cost_units", costs, "3", "7", "11", []string{"0", "-1", "1.5", "null", `"1"`}},
+	} {
+		for _, class := range []struct{ name, value string }{{"light", tc.light}, {"cpu", tc.cpu}, {"io", tc.io}} {
+			t.Run("missing "+tc.field+"."+class.name, func(t *testing.T) {
+				entry := `"` + class.name + `":` + class.value
+				object := strings.Replace(tc.object, entry+",", "", 1)
+				object = strings.Replace(object, ","+entry, "", 1)
+				reject(t, strings.Replace(full, tc.object, object, 1), tc.field+"."+class.name)
+			})
+			for _, value := range tc.invalid {
+				t.Run(tc.field+"."+class.name+"="+value, func(t *testing.T) {
+					entry := `"` + class.name + `":`
+					object := strings.Replace(tc.object, entry+class.value, entry+value, 1)
+					reject(t, strings.Replace(full, tc.object, object, 1), tc.field)
+				})
+			}
+		}
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	with := func(old, new string) string { return strings.Replace(routerConfig, old, new, 1) }
 	for _, tt := range []struct {

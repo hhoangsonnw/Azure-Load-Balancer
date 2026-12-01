@@ -70,7 +70,7 @@ func TestPolicyFlag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := parseConfig(append([]string{"-config", "../../config/proxy.json"}, tt.args...))
 			if tt.want == nil {
-				if err == nil || !strings.Contains(err.Error(), "rr, wrr, lr, lrt, or p2c") {
+				if err == nil || !strings.Contains(err.Error(), "rr, wrr, lr, lrt, p2c, or halb") {
 					t.Fatalf("invalid policy error = %v, want all supported values", err)
 				}
 				return
@@ -90,6 +90,42 @@ func TestPolicyFlag(t *testing.T) {
 				t.Errorf("policy name = %q, want %q", cfg.policy, wantName)
 			}
 		})
+	}
+}
+
+func TestHALBPolicyFlag(t *testing.T) {
+	const config = "../../config/proxy.json"
+	if _, err := parseConfig([]string{"-config", config, "-policy", "halb"}); err == nil ||
+		!strings.Contains(err.Error(), "-policy halb requires a halb config block") {
+		t.Fatalf("missing HALB config error = %v", err)
+	}
+
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "proxy.json")
+	body := strings.Replace(string(data), "{",
+		`{"halb":{"reference_latency_ms":{"light":1,"cpu":2,"io":3},"capacity_units":5},`, 1)
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := parseConfig([]string{"-config", path, "-policy", "halb", "-seed", "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := router.NewRegistry(cfg.Backends)
+	policy, ok := cfg.newPolicy(reg).(*router.HALB)
+	if !ok || cfg.policy != "halb" || cfg.seed != 0 {
+		t.Fatalf("policy = %T (%q), seed = %d, want HALB seed 0", cfg.newPolicy(reg), cfg.policy, cfg.seed)
+	}
+	want := router.NewPowerOfTwoChoices(reg, 0)
+	for range 24 {
+		got, err := policy.Pick(router.ClassLight, cfg.Backends)
+		first, _ := want.Pick(router.ClassLight, cfg.Backends)
+		if err != nil || got != first {
+			t.Fatalf("picked %v, error = %v, want first draw %v", got, err, first)
+		}
 	}
 }
 

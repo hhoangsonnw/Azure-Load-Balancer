@@ -27,8 +27,8 @@ func parseConfig(args []string) (proxyConfig, error) {
 	flags := flag.NewFlagSet("proxy", flag.ContinueOnError)
 	path := flags.String("config", "", "path to a JSON config file (required)")
 	listen := flags.String("listen", "", "override the HTTP listen address")
-	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr, lrt, p2c)")
-	seed := flags.Uint64("seed", 1, "random seed for p2c")
+	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr, lrt, p2c, halb)")
+	seed := flags.Uint64("seed", 1, "random seed for p2c and halb")
 	assignmentLog := flags.Bool("assignment-log", false, "write each request's backend and assignment time to stdout as JSON")
 	if err := flags.Parse(args); err != nil {
 		return proxyConfig{}, err
@@ -46,8 +46,10 @@ func parseConfig(args []string) (proxyConfig, error) {
 		newPolicy = func(reg *router.Registry) router.Policy { return router.NewLeastResponseTime(reg, cfg.LRTEWMAAlpha) }
 	case "p2c":
 		newPolicy = func(reg *router.Registry) router.Policy { return router.NewPowerOfTwoChoices(reg, *seed) }
+	case "halb":
+		newPolicy = func(reg *router.Registry) router.Policy { return router.NewHALB(reg, *seed, *cfg.HALB) }
 	default:
-		return proxyConfig{}, fmt.Errorf("invalid -policy %q: expected rr, wrr, lr, lrt, or p2c", *policy)
+		return proxyConfig{}, fmt.Errorf("invalid -policy %q: expected rr, wrr, lr, lrt, p2c, or halb", *policy)
 	}
 	if *path == "" {
 		return proxyConfig{}, errors.New("-config is required")
@@ -61,6 +63,9 @@ func parseConfig(args []string) (proxyConfig, error) {
 	cfg, err = router.LoadConfig(file)
 	if err != nil {
 		return proxyConfig{}, fmt.Errorf("config %q: %w", *path, err)
+	}
+	if *policy == "halb" && cfg.HALB == nil {
+		return proxyConfig{}, errors.New("-policy halb requires a halb config block")
 	}
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "listen" {

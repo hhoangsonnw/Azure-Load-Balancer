@@ -3,6 +3,7 @@ package router
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -27,8 +28,14 @@ type Registry struct {
 	backends []*Backend
 	mu       sync.RWMutex
 	eligible map[string]bool
-	active   map[string]*atomic.Int64 // Entries are fixed at construction.
+	active   map[string]*backendWork // Entries are fixed at construction.
 	cpu      map[string]cpuSample
+}
+
+type backendWork struct {
+	requests atomic.Int64
+	unitsMu  sync.Mutex
+	units    big.Int // Valid concurrent reservations can exceed the range of an int.
 }
 
 type cpuSample struct {
@@ -40,29 +47,57 @@ func NewRegistry(backends []*Backend) *Registry {
 	reg := &Registry{
 		backends: slices.Clone(backends),
 		eligible: make(map[string]bool, len(backends)),
-		active:   make(map[string]*atomic.Int64, len(backends)),
+		active:   make(map[string]*backendWork, len(backends)),
 		cpu:      make(map[string]cpuSample, len(backends)),
 	}
 	for _, backend := range backends {
 		reg.eligible[backend.Name] = false
-		reg.active[backend.Name] = new(atomic.Int64)
+		reg.active[backend.Name] = new(backendWork)
 	}
 	return reg
 }
 
 // Reserve counts one request for a configured backend until release is called.
 func (r *Registry) Reserve(name string) (release func()) {
-	count := r.active[name]
+	count := &r.active[name].requests
 	count.Add(1)
 	return func() { count.Add(-1) }
+}
+
+// ReserveUnits counts one request and its cost until release is called.
+func (r *Registry) ReserveUnits(name string, units int) (release func()) {
+	work := r.active[name]
+	cost := big.NewInt(int64(units))
+	work.unitsMu.Lock()
+	work.units.Add(&work.units, cost)
+	work.requests.Add(1)
+	work.unitsMu.Unlock()
+	return func() {
+		work.unitsMu.Lock()
+		work.units.Sub(&work.units, cost)
+		work.requests.Add(-1)
+		work.unitsMu.Unlock()
+	}
 }
 
 // Active returns the number of requests in flight for the named backend.
 func (r *Registry) Active(name string) int {
 	if count := r.active[name]; count != nil {
-		return int(count.Load())
+		return int(count.requests.Load())
 	}
 	return 0
+}
+
+// ActiveUnits returns the total in-flight cost for scoring.
+func (r *Registry) ActiveUnits(name string) float64 {
+	work := r.active[name]
+	if work == nil {
+		return 0
+	}
+	work.unitsMu.Lock()
+	defer work.unitsMu.Unlock()
+	units, _ := work.units.Float64()
+	return units
 }
 
 // SetCPU records a sample for a configured backend.
