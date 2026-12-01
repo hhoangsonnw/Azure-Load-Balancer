@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-18 done on branch `pb-18-monitoring`, not merged or pushed, EV-112; PB-48 merged, EV-109)
+**Last updated:** 2026-12-01 (PB-18 done, EV-112, and the README rewrite, EV-113; the owner ordered the merge into `main`, EV-114)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** after PB-18 is merged: PB-19 (worker CPU sampling; start by proposing options for OQ-03, the owner picks); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-19 (worker CPU sampling; start by proposing options for OQ-03, the owner picks); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -50,6 +50,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner ordered the merge of PB-48 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-109).
 - 2026-12-01: PB-18 built by the agent on the owner's choice (EV-110, EV-111) and done (AC-19, EV-112); awaiting the owner's merge.
 - 2026-12-01: README rewritten with test guides and screenshots on the owner's request, on branch `docs-readme-rewrite` (from `pb-18-monitoring`, not merged or pushed, EV-113).
+- 2026-12-01: owner ordered the README fix and the merge of PB-18 and the README into `main`; pushed with branch cleanup as offered (EV-114).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

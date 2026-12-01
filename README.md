@@ -11,10 +11,6 @@ Docker. Later it will also run on Microsoft Azure.
 method, **Least Requests**, when some workers are weaker than others? HALB is a new method in this
 project. We will report the answer even if it is "no".
 
-> [!IMPORTANT]
-> This is a study tool. Do not use it for real services. HALB is not built yet. There are no final
-> results, so this project does not claim that any method is faster.
-
 ## What you get
 
 - A Go proxy that you can read, run and change.
@@ -36,7 +32,7 @@ project. We will report the answer even if it is "no".
 - [Experiments](#experiments)
 - [Status and next steps](#status-and-next-steps)
 - [Known limits](#known-limits)
-- [Help with the code](#help-with-the-code)
+- [Your computer](#your-computer)
 - [Find your way around](#find-your-way-around)
 - [Fix common problems](#fix-common-problems)
 
@@ -86,11 +82,13 @@ The proxy never sends a request a second time.
 
 The proxy asks each worker "are you ready?" every 2 seconds. It waits up to 1 second.
 
-| State | Meaning | Gets requests? |
-|---|---|---|
-| `unhealthy` | It just started, or it failed 2 checks in a row. | No. |
-| `recovering` | It passed 2 checks in a row. This state lasts 30 seconds. | Yes. |
-| `healthy` | It stayed good for those 30 seconds. | Yes. |
+
+| State        | Meaning                                                   | Gets requests? |
+| ------------ | --------------------------------------------------------- | -------------- |
+| `unhealthy`  | It just started, or it failed 2 checks in a row.          | No.            |
+| `recovering` | It passed 2 checks in a row. This state lasts 30 seconds. | Yes.           |
+| `healthy`    | It stayed good for those 30 seconds.                      | Yes.           |
+
 
 ### Passive health (optional)
 
@@ -147,14 +145,16 @@ This also deletes the numbers that Prometheus saved.
 
 ## Choose a routing method
 
-| `-policy` | Name | How it picks a worker |
-|---|---|---|
-| `rr` (default) | Round Robin | Each worker in turn. |
-| `wrr` | Weighted Round Robin | In turn, but stronger workers get more. |
-| `lr` | Least Requests | The one with the fewest open requests. This is the one to beat. |
-| `lrt` | Least Response Time | The one with the fastest recent replies. |
-| `p2c` | Power of two choices | Looks at two workers and takes the less busy one. |
-| none yet | HALB | Planned. It is not built. |
+
+| `-policy`      | Name                 | How it picks a worker                                           |
+| -------------- | -------------------- | --------------------------------------------------------------- |
+| `rr` (default) | Round Robin          | Each worker in turn.                                            |
+| `wrr`          | Weighted Round Robin | In turn, but stronger workers get more.                         |
+| `lr`           | Least Requests       | The one with the fewest open requests. This is the one to beat. |
+| `lrt`          | Least Response Time  | The one with the fastest recent replies.                        |
+| `p2c`          | Power of two choices | Looks at two workers and takes the less busy one.               |
+| none yet       | HALB                 | Planned. It is not built.                                       |
+
 
 Change the method in the lab:
 
@@ -173,35 +173,41 @@ go run ./cmd/proxy -config config/proxy.json -policy lr
 
 Settings come from JSON files and command options.
 
-| File | Used by |
-|---|---|
-| `config/proxy.json` | The proxy when you run it outside Docker. |
-| `config/proxy.compose.json` | The proxy in the lab. |
-| `config/worker.json` | The workers. It sets reply sizes and amount of work. |
+
+| File                        | Used by                                              |
+| --------------------------- | ---------------------------------------------------- |
+| `config/proxy.json`         | The proxy when you run it outside Docker.            |
+| `config/proxy.compose.json` | The proxy in the lab.                                |
+| `config/worker.json`        | The workers. It sets reply sizes and amount of work. |
+
 
 ### Proxy options
 
-| Option | Lab variable | Default | What it does |
-|---|---|---|---|
-| `-config` | none | none, you must set it. | Names the settings file. |
-| `-listen` | none | from the file. | Sets the address to listen on. |
-| `-policy` | `POLICY` | `rr`. | Sets the routing method. |
-| `-seed` | `SEED` | `1`. | Sets the random start for `p2c`. |
-| `-assignment-log` | `ASSIGNMENT_LOG` | `false`. | Writes one line per request. `make lab` turns it on. |
+
+| Option            | Lab variable     | Default                | What it does                                         |
+| ----------------- | ---------------- | ---------------------- | ---------------------------------------------------- |
+| `-config`         | none             | none, you must set it. | Names the settings file.                             |
+| `-listen`         | none             | from the file.         | Sets the address to listen on.                       |
+| `-policy`         | `POLICY`         | `rr`.                  | Sets the routing method.                             |
+| `-seed`           | `SEED`           | `1`.                   | Sets the random start for `p2c`.                     |
+| `-assignment-log` | `ASSIGNMENT_LOG` | `false`.               | Writes one line per request. `make lab` turns it on. |
+
 
 ### Time and size limits
 
-| Limit | Lab value |
-|---|---|
-| Time to read the request headers. | 5 s. |
-| Time to read the whole request. | 10 s. |
-| Time to write the reply. | 30 s. |
-| Time a quiet client link stays open. | 60 s. |
-| Time to connect to a worker. | 1 s. |
-| Time to wait for a worker to start its reply. | 10 s. |
-| Total time to wait on a worker (`forward_deadline_ms`). | 15 s. |
-| Spare links kept to each worker. | 100, for 30 s. |
-| Largest request body. | 1 MiB. |
+
+| Limit                                                   | Lab value      |
+| ------------------------------------------------------- | -------------- |
+| Time to read the request headers.                       | 5 s.           |
+| Time to read the whole request.                         | 10 s.          |
+| Time to write the reply.                                | 30 s.          |
+| Time a quiet client link stays open.                    | 60 s.          |
+| Time to connect to a worker.                            | 1 s.           |
+| Time to wait for a worker to start its reply.           | 10 s.          |
+| Total time to wait on a worker (`forward_deadline_ms`). | 15 s.          |
+| Spare links kept to each worker.                        | 100, for 30 s. |
+| Largest request body.                                   | 1 MiB.         |
+
 
 The proxy refuses a settings file unless both of these are true:
 
@@ -226,44 +232,52 @@ These three have no default. Choose your own numbers when you try it.
 
 ### Replies from the proxy
 
-| What happens | Reply |
-|---|---|
-| The path has no class. | `404`. |
-| The request body is too large. | `413`. |
-| The request body cannot be read. | `400`. |
-| No worker is ready. | `503`. |
-| The worker cannot be reached, or is too slow to start. | `502`. |
-| The reply is not done at the total time limit. | The link is cut. |
+
+| What happens                                           | Reply            |
+| ------------------------------------------------------ | ---------------- |
+| The path has no class.                                 | `404`.           |
+| The request body is too large.                         | `413`.           |
+| The request body cannot be read.                       | `400`.           |
+| No worker is ready.                                    | `503`.           |
+| The worker cannot be reached, or is too slow to start. | `502`.           |
+| The reply is not done at the total time limit.         | The link is cut. |
+
 
 ### Worker pages
 
-| Path | What it does |
-|---|---|
-| `/light` | Sends a small reply of 256 bytes. |
-| `/cpu` | Does fixed CPU work, then sends 1 KiB. |
-| `/io` | Waits 20 ms, then sends 512 bytes. |
-| `/healthz` | Says the program is alive. |
-| `/readyz` | Says the worker is ready. It fails when you set a fault. |
-| `/metrics` | Gives numbers to Prometheus. |
+
+| Path       | What it does                                             |
+| ---------- | -------------------------------------------------------- |
+| `/light`   | Sends a small reply of 256 bytes.                        |
+| `/cpu`     | Does fixed CPU work, then sends 1 KiB.                   |
+| `/io`      | Waits 20 ms, then sends 512 bytes.                       |
+| `/healthz` | Says the program is alive.                               |
+| `/readyz`  | Says the worker is ready. It fails when you set a fault. |
+| `/metrics` | Gives numbers to Prometheus.                             |
+
 
 ## Monitoring
 
 `make lab` gives you these:
 
-| Tool | Address | Use it to |
-|---|---|---|
-| Grafana | <http://127.0.0.1:13000> | See the live page. You do not need to log in. |
-| Prometheus | <http://127.0.0.1:19090/targets> | Check that all four targets are up. |
-| Proxy numbers | <http://127.0.0.1:18080/metrics> | See the raw values. |
+
+| Tool          | Address                                                          | Use it to                                     |
+| ------------- | ---------------------------------------------------------------- | --------------------------------------------- |
+| Grafana       | [http://127.0.0.1:13000](http://127.0.0.1:13000)                 | See the live page. You do not need to log in. |
+| Prometheus    | [http://127.0.0.1:19090/targets](http://127.0.0.1:19090/targets) | Check that all four targets are up.           |
+| Proxy numbers | [http://127.0.0.1:18080/metrics](http://127.0.0.1:18080/metrics) | See the raw values.                           |
+
 
 The proxy gives these values:
 
-| Name | Meaning |
-|---|---|
-| `proxy_requests_total` | Counts requests by worker, class and reply code. |
-| `proxy_request_duration_seconds` | Measures the time spent on each request. |
-| `proxy_routing_decisions_total` | Counts how often each worker was chosen. |
-| `proxy_backend_state` | Shows `0` unhealthy, `1` recovering, `2` healthy. |
+
+| Name                             | Meaning                                           |
+| -------------------------------- | ------------------------------------------------- |
+| `proxy_requests_total`           | Counts requests by worker, class and reply code.  |
+| `proxy_request_duration_seconds` | Measures the time spent on each request.          |
+| `proxy_routing_decisions_total`  | Counts how often each worker was chosen.          |
+| `proxy_backend_state`            | Shows `0` unhealthy, `1` recovering, `2` healthy. |
+
 
 Read the record of requests:
 
@@ -288,16 +302,18 @@ Times in the record are in UTC.
 
 Pick the guide that fits your question.
 
-| Guide | Question | You need |
-|---|---|---|
-| [1. Daily check](#1-daily-check) | Is the code correct? | Go and Python. |
-| [2. Focused tests](#2-focused-tests) | Does one part work? | Go. |
-| [3. Failure test](#3-failure-test) | Is a stopped worker removed in time? | Docker. |
-| [4. Live failure drill](#4-live-failure-drill) | Can I watch a failure happen? | Docker, 8 CPUs. |
-| [5. Fault by hand](#5-fault-by-hand) | What if a worker says it is not ready? | Docker. |
-| [6. Simple load](#6-simple-load) | Can the lab take steady traffic? | Docker and k6. |
-| [7. Measured run](#7-measured-run) | How fast is it? Can I trust the number? | Docker, 8 CPUs. |
-| [8. Weak worker run](#8-weak-worker-run) | What if one worker is weaker? | Docker, 8 CPUs. |
+
+| Guide                                          | Question                                | You need        |
+| ---------------------------------------------- | --------------------------------------- | --------------- |
+| [1. Daily check](#1-daily-check)               | Is the code correct?                    | Go and Python.  |
+| [2. Focused tests](#2-focused-tests)           | Does one part work?                     | Go.             |
+| [3. Failure test](#3-failure-test)             | Is a stopped worker removed in time?    | Docker.         |
+| [4. Live failure drill](#4-live-failure-drill) | Can I watch a failure happen?           | Docker, 8 CPUs. |
+| [5. Fault by hand](#5-fault-by-hand)           | What if a worker says it is not ready?  | Docker.         |
+| [6. Simple load](#6-simple-load)               | Can the lab take steady traffic?        | Docker and k6.  |
+| [7. Measured run](#7-measured-run)             | How fast is it? Can I trust the number? | Docker, 8 CPUs. |
+| [8. Weak worker run](#8-weak-worker-run)       | What if one worker is weaker?           | Docker, 8 CPUs. |
+
 
 ### 1. Daily check
 
@@ -366,33 +382,30 @@ apps and try again.
 ### 4. Live failure drill
 
 1. Start the lab with `make lab`. Wait about 35 seconds.
-2. Open <http://127.0.0.1:13000>.
+2. Open [http://127.0.0.1:13000](http://127.0.0.1:13000).
 3. In one terminal, send traffic. Press Ctrl-C to stop it.
-
    ```sh
-   while true; do for p in light cpu io; do curl -s -o /dev/null http://127.0.0.1:18080/$p; sleep 0.05; done; done
+    while true; do for p in light cpu io; do curl -s -o /dev/null http://127.0.0.1:18080/$p; sleep 0.05; done; done
    ```
-
 4. In a second terminal, stop a worker. Watch for about 20 seconds.
-
    ```sh
-   docker compose -f deploy/compose.yaml stop worker2
+    docker compose -f deploy/compose.yaml stop worker2
    ```
-
 5. Start it again.
-
    ```sh
-   docker compose -f deploy/compose.yaml start worker2
+    docker compose -f deploy/compose.yaml start worker2
    ```
 
 You should see this:
 
-| When | What you see |
-|---|---|
-| Right after the stop. | A few `502` errors. |
-| About 5 seconds later. | `worker2` turns red and gets no requests. |
+
+| When                           | What you see                                    |
+| ------------------------------ | ----------------------------------------------- |
+| Right after the stop.          | A few `502` errors.                             |
+| About 5 seconds later.         | `worker2` turns red and gets no requests.       |
 | A few seconds after the start. | `worker2` turns yellow and gets requests again. |
-| 30 seconds after that. | `worker2` turns green. |
+| 30 seconds after that.         | `worker2` turns green.                          |
+
 
 Lines on the graphs slope for a few seconds. That is because each point is an average over a short
 time.
@@ -434,11 +447,9 @@ lab.
 Do this first:
 
 1. Stop the live page tools, because a run does not stop them.
-
    ```sh
-   docker compose -f deploy/compose.yaml --profile monitoring down
+    docker compose -f deploy/compose.yaml --profile monitoring down
    ```
-
 2. Commit your changes to code, settings and scripts. If you do not, the run is invalid.
 3. Give Docker 8 CPUs and 8 GiB of memory. Close heavy apps.
 
@@ -453,13 +464,15 @@ You can also set `POLICY`, `SEED`, `SCENARIO` and `WARMUP` (30s to 60s).
 
 Read `run_valid` first. A run is **invalid** if one of these happens:
 
-| Cause | Limit |
-|---|---|
-| The load tool used too much CPU. | Over 80% of its CPUs, even once. |
-| Requests were dropped. | More than 1%. |
-| Too few requests worked. | Fewer than 10,000 after warm-up. |
-| Code or settings were not committed. | Any change. |
-| You stopped the run, or files are missing. | Any case. |
+
+| Cause                                      | Limit                            |
+| ------------------------------------------ | -------------------------------- |
+| The load tool used too much CPU.           | Over 80% of its CPUs, even once. |
+| Requests were dropped.                     | More than 1%.                    |
+| Too few requests worked.                   | Fewer than 10,000 after warm-up. |
+| Code or settings were not committed.       | Any change.                      |
+| You stopped the run, or files are missing. | Any case.                        |
+
 
 The `invalid_reason` column says why. Raw files go to `results/raw/<name>/`. One row is added to
 `results/runs.csv`. Do not edit these files. All the rules are in
@@ -480,33 +493,37 @@ WEAK=a MIX=e04 RATE=200 DURATION=60s VUS=50 experiments/pilot.sh my-weak-run-1
 
 These tests are planned. None of them has final results yet.
 
-| ID | Test | Where |
-|---|---|---|
-| E01, E02 | Steady load, and load that goes up in steps. | Local. |
-| E03 | A sudden jump in load. | Local. |
-| E04 | A mix of light, CPU and I/O requests. | Local. |
-| E05 | One weaker worker. This is the main test of HALB. | Local. |
-| E06 | One slow worker. | Local, then Azure. |
-| E07 | One stopped worker. | Local, then Azure. |
-| E08 | Self repair of a broken server. | Azure. |
-| E09 | Add and remove servers as load changes. | Azure, later. |
-| E10 | Compare Azure's own load balancers. | Azure, later. |
+
+| ID       | Test                                              | Where              |
+| -------- | ------------------------------------------------- | ------------------ |
+| E01, E02 | Steady load, and load that goes up in steps.      | Local.             |
+| E03      | A sudden jump in load.                            | Local.             |
+| E04      | A mix of light, CPU and I/O requests.             | Local.             |
+| E05      | One weaker worker. This is the main test of HALB. | Local.             |
+| E06      | One slow worker.                                  | Local, then Azure. |
+| E07      | One stopped worker.                               | Local, then Azure. |
+| E08      | Self repair of a broken server.                   | Azure.             |
+| E09      | Add and remove servers as load changes.           | Azure, later.      |
+| E10      | Compare Azure's own load balancers.               | Azure, later.      |
+
 
 > [!NOTE]
 > The files in `results/` come from learning, checking and trial runs. They are not final results.
 
 ## Status and next steps
 
-| Part | State |
-|---|---|
-| Workers, proxy and health checks. | Built. |
-| Five routing methods. | Built. |
-| Total time limit for each request. | Built. |
-| Passive health. | Built, but off in the lab. |
-| Load runs that check their own quality. | Built. |
-| Live page and request record. | Built. |
-| HALB. | Not built. |
-| Azure. | Not built. |
+
+| Part                                    | State                      |
+| --------------------------------------- | -------------------------- |
+| Workers, proxy and health checks.       | Built.                     |
+| Five routing methods.                   | Built.                     |
+| Total time limit for each request.      | Built.                     |
+| Passive health.                         | Built, but off in the lab. |
+| Load runs that check their own quality. | Built.                     |
+| Live page and request record.           | Built.                     |
+| HALB.                                   | Not built.                 |
+| Azure.                                  | Not built.                 |
+
 
 Next steps:
 
@@ -528,27 +545,7 @@ The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 - The live page does not show passive health state or the times of faults.
 - Nothing here has been tested on Azure.
 
-## Help with the code
-
-One student works on this project. If you work on the code, follow these rules.
-
-| Rule | Detail |
-|---|---|
-| Plan first. | Each change belongs to an item in the backlog. |
-| Use one branch per item. | Name it like `pb-NN-short-name`. |
-| Write clear commits. | Add the item ID, as in `feat(router): add round robin [PB-09]`. |
-| Add tests with the code. | `make check` must pass. |
-| Use few tools. | Use the Go standard library first. Ask before you add a package. |
-| Keep secrets out. | Anyone can read this repository. |
-| Write in English. | This is true for code, notes and commits. |
-
-The owner checks all changes before they are merged. The full rules are in the
-[owner rules](docs/agent/09_Owner_Rules.md).
-
-AI helpers also work on this project. One makes the plan. Others write and test the code. One more
-looks for risks. Their rules are in [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md).
-
-### Your computer
+## Your computer
 
 The project was built and tested on a Mac with an Apple chip and Docker Desktop. We have not tested
 other systems.
@@ -559,41 +556,45 @@ other systems.
 
 ## Find your way around
 
-| Folder or file | What is inside |
-|---|---|
-| `cmd/proxy` | The proxy program. |
-| `cmd/worker` | The worker program. |
-| `cmd/runrecord` | The tool that writes the record of each load run. |
-| `internal/router` | Routing methods, request handling and passive health. |
-| `internal/health` | Health checks. |
-| `internal/metrics` | Proxy numbers and the request record. |
-| `internal/runrecord` | Rules that decide if a run is valid. |
-| `config` | JSON settings. |
-| `deploy` | Docker files and Prometheus settings. |
-| `experiments` | Load scripts and tools to read results. |
-| `results` | Run records and raw files. |
-| `observability` | Live page file, Grafana setup, pictures and proof. |
-| `docs/blueprint` | The full design. Parts of it are not built yet. |
-| `docs/adr` | Notes on big design choices. |
-| `docs/research` | Background study and trial plans. |
-| `docs/audit` | Old review reports. |
-| `docs/agent` | Needs, task list and proof log. |
-| `infra/terraform` | Folders for Azure code. They are still empty. |
-| `scripts` | Checks for the project documents. |
-| `.agents`, `.claude` | Helper skills and settings for AI tools. |
+
+| Folder or file       | What is inside                                        |
+| -------------------- | ----------------------------------------------------- |
+| `cmd/proxy`          | The proxy program.                                    |
+| `cmd/worker`         | The worker program.                                   |
+| `cmd/runrecord`      | The tool that writes the record of each load run.     |
+| `internal/router`    | Routing methods, request handling and passive health. |
+| `internal/health`    | Health checks.                                        |
+| `internal/metrics`   | Proxy numbers and the request record.                 |
+| `internal/runrecord` | Rules that decide if a run is valid.                  |
+| `config`             | JSON settings.                                        |
+| `deploy`             | Docker files and Prometheus settings.                 |
+| `experiments`        | Load scripts and tools to read results.               |
+| `results`            | Run records and raw files.                            |
+| `observability`      | Live page file, Grafana setup, pictures and proof.    |
+| `docs/blueprint`     | The full design. Parts of it are not built yet.       |
+| `docs/adr`           | Notes on big design choices.                          |
+| `docs/research`      | Background study and trial plans.                     |
+| `docs/audit`         | Old review reports.                                   |
+| `docs/agent`         | Needs, task list and proof log.                       |
+| `infra/terraform`    | Folders for Azure code. They are still empty.         |
+| `scripts`            | Checks for the project documents.                     |
+| `.agents`, `.claude` | Helper skills and settings for AI tools.              |
+
 
 Are you new to the code? Start at `cmd/proxy/main.go`. Then read `internal/router/proxy.go`.
 
 ## Fix common problems
 
-| Problem | Fix |
-|---|---|
-| Docker shows an error about CPUs. | Give Docker 8 CPUs, or start without the live page. |
-| A port is already in use. | Free ports 18080 to 18083, 19090 and 13000. |
-| Every request gets `503`. | Wait a few seconds. Then run `docker compose -f deploy/compose.yaml ps -a`. |
-| The graphs are empty. | Send traffic, and show a longer time range. |
-| A run name is refused. | Each name works only once. Pick a new one. |
-| A run cannot get the pilot lock. | Check that no run is active. Then remove `results/raw/.pilot-lock`. |
+
+| Problem                           | Fix                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| Docker shows an error about CPUs. | Give Docker 8 CPUs, or start without the live page.                         |
+| A port is already in use.         | Free ports 18080 to 18083, 19090 and 13000.                                 |
+| Every request gets `503`.         | Wait a few seconds. Then run `docker compose -f deploy/compose.yaml ps -a`. |
+| The graphs are empty.             | Send traffic, and show a longer time range.                                 |
+| A run name is refused.            | Each name works only once. Pick a new one.                                  |
+| A run cannot get the pilot lock.  | Check that no run is active. Then remove `results/raw/.pilot-lock`.         |
+
 
 ## Not in this project
 
