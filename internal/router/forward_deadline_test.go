@@ -117,6 +117,48 @@ func TestForwardDeadline(t *testing.T) {
 		checkLRTSample(t, f.policy, f.backend, ClassLight)
 		checkNoLRTSample(t, f.policy)
 	})
+	t.Run("complete reply records latency after forwarding deadline", func(t *testing.T) {
+		t.Parallel()
+		upstream := startActiveWorkServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, "reply")
+		}))
+		cfg := proxyTestConfig(t, upstream.URL)
+		cfg.Transport.ForwardDeadlineMS = 200
+		reg := NewRegistry(cfg.Backends)
+		backend := cfg.Backends[0]
+		setEligible(t, reg, backend, true)
+		policy := &lrtRecordingPolicy{NewLeastResponseTime(reg, cfg.LRTEWMAAlpha), make(chan lrtSample, 4)}
+		rec := httptest.NewRecorder()
+		w := lrtTestWriter{rec, func(p []byte) (int, error) {
+			time.Sleep(400 * time.Millisecond)
+			return rec.Write(p)
+		}}
+		NewProxy(cfg, reg, policy).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/light", nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != "reply" {
+			t.Fatalf("reply = %d %q, want 200 reply", rec.Code, rec.Body.String())
+		}
+		checkLRTSample(t, policy, backend, ClassLight)
+		checkNoLRTSample(t, policy)
+	})
+	t.Run("deadline applies to round robin", func(t *testing.T) {
+		t.Parallel()
+		const deadline = 100
+		upstream := startActiveWorkServer(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(time.Second):
+			}
+		}))
+		cfg := proxyTestConfig(t, upstream.URL)
+		cfg.Transport.ForwardDeadlineMS = deadline
+		reg := NewRegistry(cfg.Backends)
+		setEligible(t, reg, cfg.Backends[0], true)
+		proxy := NewProxy(cfg, reg, new(RoundRobin))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/light", nil)
+		start := time.Now()
+		serve(t, proxy, req, http.StatusBadGateway, "")
+		checkForwardElapsed(t, "proxy handler exit", time.Since(start), deadline, 700)
+	})
 	t.Run("client cancellation ends forwarding immediately", func(t *testing.T) {
 		t.Parallel()
 		f := startForwardDeadlineTest(t, read, write, header, forward, waitForCancel)
