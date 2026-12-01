@@ -35,7 +35,7 @@ Record actual hours when an item is done.
 | PB-16 | EP-03 | CPU pinning in Compose and a pilot-run procedure (warm-up, run size) | 3 | done | AC-16 | PB-13 | 0.8 |
 | PB-17 | EP-03 | Run record: CSV writer with all §07 fields, config_hash, git_commit, validity rules | 3 | done | AC-17, AC-18 | PB-13 | 3.0 |
 | PB-47 | EP-03 | Weak-worker method pilot for E05: compare `--cpus 0.5`, 10 ms CFS period, doubled `cpu_rounds` (ADR-10) | 2 | done | AC-42 | PB-16, PB-17 | 3.7 |
-| PB-53 | EP-04 | Upstream forwarding deadline for every request (ADR-11 §13; design approved, EV-77) | 3 | blocked | AC-51 | PB-15 | |
+| PB-53 | EP-04 | Upstream forwarding deadline for every request (ADR-11 §13; design approved, EV-77) | 3 | doing | AC-51 | PB-15 | |
 | PB-48 | EP-04 | Passive health core: state machine, shared outcome classification and attribution, derived eligibility, probation, fail-open, config block, deterministic and concurrency tests (ADR-11; design approved, EV-77) | 4 | todo | AC-43, AC-44, AC-45, AC-53 | PB-15, PB-53 | |
 | PB-49 | EP-04 | Worker workload fault (error and slowdown profiles, signal controls per OQ-51) and per-run passive-health event file | 4 | todo | AC-46 | PB-17, PB-48 | |
 | PB-54 | EP-04 | Preliminary load characterization for the passive-health pilot | 2 | todo | AC-52 | PB-16, PB-17, PB-53 | |
