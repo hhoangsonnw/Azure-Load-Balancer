@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-53 `done` on branch `pb-53-forward-deadline`, not merged or pushed, EV-97 to EV-99)
+**Last updated:** 2026-12-01 (PB-53 `done`; the owner ordered its merge into `main`, the cleanup and the push, EV-97 to EV-100)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-48 (passive health core, ready once PB-53 is merged) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99) on `pb-53-forward-deadline` and awaits the owner's review and merge; Orca child worktree `pb-53-exec` still exists. PB-47 is done and merged (EV-95, EV-96). PB-54 needs PB-53 merged (and OQ-47 load values); PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-48 (passive health core) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99); the owner ordered its merge into `main` (EV-100). PB-47 is done and merged (EV-95, EV-96). PB-54 waits for OQ-47 load values; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -76,6 +76,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
 - 2026-12-01: PB-53 started; execute, QA, two review FIX rounds and the fallback round; QA failed the fallback's rewritten tests as weaker proofs; blocked (EV-97, OQ-74).
 - 2026-12-01: owner chose to restore the earlier tests with two changed values (EV-98); QA and review PASS; PB-53 done (AC-51, EV-99).
+- 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
