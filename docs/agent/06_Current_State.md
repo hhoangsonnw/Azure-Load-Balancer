@@ -51,7 +51,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: PB-18 built by the agent on the owner's choice (EV-110, EV-111) and done (AC-19, EV-112); awaiting the owner's merge.
 - 2026-12-01: README rewritten with test guides and screenshots on the owner's request, on branch `docs-readme-rewrite` (from `pb-18-monitoring`, not merged or pushed, EV-113).
 - 2026-12-01: owner ordered the README fix and the merge of PB-18 and the README into `main`; pushed with branch cleanup as offered (EV-114).
-- 2026-12-01: README Mermaid chart replaced by an architecture picture checked against the running lab, on branch `docs-architecture-diagram` (not merged or pushed, EV-115). The owner wants the diagram-design tool used for every diagram.
+- 2026-12-01: README Mermaid chart replaced by an architecture picture checked against the running lab, on branch `docs-architecture-diagram` (EV-115); the owner ordered its merge into `main` and the push (EV-116). The owner wants the diagram-design tool used for every diagram.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

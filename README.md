@@ -61,9 +61,6 @@ The proxy can also write down which worker got each request, and when. Here is a
 
 ![The local lab. A client sends requests to the proxy, which passes them to three workers. Prometheus collects numbers and Grafana shows them.](docs/diagrams/lab-architecture.png)
 
-This picture shows what `make lab` runs. Its [source file](docs/diagrams/lab-architecture.html) can be
-opened in a web browser.
-
 1. A request arrives at the proxy.
 2. The proxy looks at the path to find its **class**: `light`, `cpu` or `io`.
 3. It picks one worker that is ready, using the method you chose.
