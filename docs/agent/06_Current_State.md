@@ -49,6 +49,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done (EV-108).
 - 2026-12-01: owner ordered the merge of PB-48 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-109).
 - 2026-12-01: PB-18 built by the agent on the owner's choice (EV-110, EV-111) and done (AC-19, EV-112); awaiting the owner's merge.
+- 2026-12-01: README rewritten with test guides and screenshots on the owner's request, on branch `docs-readme-rewrite` (from `pb-18-monitoring`, not merged or pushed, EV-113).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
