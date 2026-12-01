@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-02 (PB-19 done, EV-118; the owner ordered the merge into `main`, EV-119)
+**Last updated:** 2026-12-02 (PB-19 done and merged, EV-118, EV-119; OQ-46 approved, EV-120)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-20 (HALB scoring; needs OQ-46 answered, and OQ-18 is due with it); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-20 (HALB scoring; OQ-46 answered, EV-120; OQ-18 is due with it, default the §04 weighted sum; branch `pb-20-halb-scoring` holds that record); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -55,6 +55,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: README Mermaid chart replaced by an architecture picture checked against the running lab, on branch `docs-architecture-diagram` (EV-115); the owner ordered its merge into `main` and the push (EV-116). The owner wants the diagram-design tool used for every diagram.
 - 2026-12-02: PB-19 started (EV-117, the owner picked the mechanism); execute, QA, review FIX, fix, QA, review PASS; done (AC-20, EV-118).
 - 2026-12-02: owner ordered the merge of PB-19 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-119).
+- 2026-12-02: owner approved the HALB error-term rules (OQ-46, EV-120); PB-20 not started.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -107,7 +108,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-43 | Ejected, not-ready backend and the ejection cap (U-1) | PB-48 | — | answered: counts toward the cap; limitation L-1 accepted (EV-64, EV-67) |
 | OQ-44 | Stalled backend without a deadline (U-2) | PB-48 | — | answered: forwarding deadline for all requests, 15 s provisional (EV-67); attribution rules approved (EV-77) |
 | OQ-45 | ADR-11 proposed points (U-3) | PB-48 | — | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved (EV-77) |
-| OQ-46 | Approve the error-term rules of ADR-11 §9: no estimate until a first sample, which sets it, discarded after 10 s idle, term omitted when either candidate lacks one, all success and failure samples counted, one pool EWMA, meaning of off and its field `halb.error_awareness`; this replaces §04's conservative defaults for E | PB-20 | None; ask | open; smallest rules proposed (EV-67) |
+| OQ-46 | Approve the error-term rules of ADR-11 §9: no estimate until a first sample, which sets it, discarded after 10 s idle, term omitted when either candidate lacks one, all success and failure samples counted, one pool EWMA, meaning of off and its field `halb.error_awareness`; this replaces §04's conservative defaults for E | PB-20 | None; ask | answered: approved as written in ADR-11 §9 (EV-120) |
 | OQ-47 | Approve the pilot-plan §3 load values (before PB-54) and the §4 to §8 values and rules (before PB-50): duration formula and ranges of `o` and `u` (PF2 variation and the 70 s minimum already approved), faulted worker, exposure rule, `lrt` in PF5, F and R, tests X-1 to X-5, the tie and inconsistency rules, repetitions, and the PB-52 pass rule including plain `lrt` out of PF3 there | PB-54 | None; ask | open; concrete proposals made (EV-67) |
 | OQ-48 | Enhanced latency baseline: exploration interval, n, W, share threshold s, P95 tolerance T, evaluation budget, PF4 delay and timing, and the decay parameters if that design is compared | PB-51 | None; ask | open; deferred until PB-51 |
 | OQ-49 | Approval of the ADR-11 design | PB-53 | — | answered: approved at d7561e1 (EV-77) |

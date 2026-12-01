@@ -151,7 +151,7 @@ For each request of class r, sample two distinct eligible workers at random (pow
 | C — CPU | Recent CPU utilization / 100, measured against effective CPU capacity (capped just below 1). |
 | L — latency | f(class EWMA / class reference latency), where f(x) = x / (1 + x). Soft saturation keeps overloaded workers distinguishable instead of all clamping to 1. If a worker gets no samples for 10 s, its EWMA moves halfway toward the class reference every 10 s, so an idle worker is not locked out. |
 | A — active work | f(active cost units / calibrated concurrent capacity). Reserve work at dispatch, release after the response body is copied (§03). |
-| E — errors | f(EWMA of upstream errors/timeouts / 0.05); excludes deliberate client 4xx. New workers start with conservative defaults. Proposed change (OQ-46, ADR-11 §9): no estimate until the first sample and after 10 s without one, and the term is omitted for a choice where either candidate has none. |
+| E — errors | f(EWMA of upstream errors/timeouts / 0.05); excludes deliberate client 4xx. No estimate until the first sample and after 10 s without one, and the term is omitted for a choice where either candidate has none (ADR-11 §9). *(Approved, OQ-46, EV-120; replaces “new workers start with conservative defaults”.)* |
 
 ### Initial weight profiles (C / L / A / E)
 

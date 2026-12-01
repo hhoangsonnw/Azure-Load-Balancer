@@ -1,14 +1,15 @@
 # ADR-11: shared passive failure detection and temporary ejection
 
-**Status:** approved (OQ-49, EV-77, as of commit d7561e1), except what names OQ-46, OQ-47 or OQ-51,
-which stays proposed. Direction approved (EV-59); owner decisions of EV-64, EV-67 and EV-70 applied.
+**Status:** approved (OQ-49, EV-77, as of commit d7561e1; the error rules of OQ-46, EV-120), except
+what names OQ-47 or OQ-51, which stays proposed. Direction approved (EV-59); owner decisions of EV-64,
+EV-67 and EV-70 applied.
 Implemented: §13 (PB-53) and §2 to §7 (PB-48,
 EV-108); §8, §9, §11 and §14 are not. Background:
 `docs/research/2026-11-29-failure-aware-routing.md`. Pilot plan:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 
 Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal: approved
-with OQ-49 (EV-77) unless it names OQ-46, OQ-47 or OQ-51, which are open. **[D]** deliberately deferred. **[V]** measured in a scratch
+with OQ-49 (EV-77) unless it names OQ-47 or OQ-51, which are open, or OQ-46, approved later (EV-120). **[D]** deliberately deferred. **[V]** measured in a scratch
 experiment (EV-65, EV-68, EV-71, EV-73, EV-74). §10 lists decisions, proposals, deferrals and limitations.
 
 ## 1. Context
@@ -250,7 +251,7 @@ and is never used as an exclusion time. [O]
 HALB keeps its error EWMA independently of passive ejection; both read the same classification [O],
 so `E` works with passive health off. Built and tested in PB-20 (AC-54).
 
-**Error observations [P], approval under OQ-46:**
+**Error observations [P], approved (OQ-46, EV-120):**
 
 | Case | Rule |
 |---|---|
@@ -282,15 +283,15 @@ two of these apply, the ramp starts at the later one. [P]
 | U-1 | Ejected, not-ready backend and the cap | decided: it counts (EV-64) |
 | U-2 | A stalled reply or hung probe never ends | decided: forwarding deadline, §13 (EV-64, EV-67) |
 | U-3 | Classification and probation rules | principles decided (EV-64, EV-67); [P] rules approved (EV-77) |
-| U-4 | Error term rules | proposed in §9, awaiting OQ-46 |
+| U-4 | Error term rules | decided: §9 (EV-120) |
 | U-5 | Slow start after probation | decided: HALB only (EV-64) |
 | U-6 | Slow start after readiness recovery | decided: HALB only (EV-67) |
 | U-7 | Passive health in formal evaluation | decided: on, identical settings (EV-67) |
 
 **Owner decisions** are the lines marked [O]. **Engineering proposals** are the lines marked [P].
 
-**Proposed, approved separately from OQ-49:** error-term rules (OQ-46); pilot values and selection
-rule (OQ-47); fault signal pair and burst method (OQ-51).
+**Proposed, approved separately from OQ-49:** error-term rules (OQ-46, approved, EV-120); pilot values
+and selection rule (OQ-47); fault signal pair and burst method (OQ-51).
 
 **Deliberately deferred [D], no value proposed:** fault delay and count bounds (OQ-14);
 latency-variant values (OQ-48); whether `lrt` and its variant share one EWMA factor in formal
