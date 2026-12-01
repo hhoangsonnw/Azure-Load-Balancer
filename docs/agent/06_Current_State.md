@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-47 `done`; the owner ordered its merge into `main`, the cleanup and the push, EV-93 to EV-96)
+**Last updated:** 2026-12-01 (PB-53 `doing` on branch `pb-53-forward-deadline`; PB-47 merged and pushed, EV-96)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-18 (learning, owner-led) and PB-53 (forwarding deadline, unblocked by EV-77) are ready; the owner picks which is next. Branch each from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-53 (normal tier, in progress): upstream forwarding deadline (AC-51, NFR-11, NFR-14, NFR-29, ADR-11 §13) on `pb-53-forward-deadline`. PB-18 (learning, owner-led) is also ready; branch it from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
