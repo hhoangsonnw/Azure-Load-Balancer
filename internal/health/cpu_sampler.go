@@ -75,9 +75,12 @@ func (s *CPUSampler) runBackend(ctx context.Context, transport http.RoundTripper
 		}
 		if ok {
 			if !previous.received.IsZero() && current.received.Sub(previous.received) <= cpuMaxGap &&
+				current.processStart == previous.processStart &&
 				current.uptime > previous.uptime && current.cpu >= previous.cpu {
 				utilization := (current.cpu - previous.cpu) / (current.uptime - previous.uptime) / current.limit
-				s.registry.SetCPU(backend.Name, utilization, current.received)
+				if !math.IsNaN(utilization) && !math.IsInf(utilization, 0) {
+					s.registry.SetCPU(backend.Name, utilization, current.received)
+				}
 			}
 			previous = current
 		}
@@ -90,8 +93,8 @@ func (s *CPUSampler) runBackend(ctx context.Context, transport http.RoundTripper
 }
 
 type cpuReading struct {
-	cpu, uptime, limit float64
-	received           time.Time
+	cpu, uptime, limit, processStart float64
+	received                         time.Time
 }
 
 func readCPU(ctx context.Context, transport http.RoundTripper, target string) (cpuReading, bool) {
@@ -121,8 +124,9 @@ func parseCPUMetrics(body io.Reader) (cpuReading, bool) {
 		cpuMetric    = "process_cpu_seconds_total"
 		uptimeMetric = "worker_uptime_seconds"
 		limitMetric  = "worker_cpu_limit_cores"
+		startMetric  = "process_start_time_seconds"
 	)
-	values := make(map[string]float64, 3)
+	values := make(map[string]float64, 4)
 	scanner := bufio.NewScanner(body)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
@@ -131,7 +135,7 @@ func parseCPUMetrics(body io.Reader) (cpuReading, bool) {
 		}
 		name := fields[0]
 		switch name {
-		case cpuMetric, uptimeMetric, limitMetric:
+		case cpuMetric, uptimeMetric, limitMetric, startMetric:
 			if _, duplicate := values[name]; duplicate || len(fields) != 2 {
 				return cpuReading{}, false
 			}
@@ -142,8 +146,13 @@ func parseCPUMetrics(body io.Reader) (cpuReading, bool) {
 			values[name] = value
 		}
 	}
-	if scanner.Err() != nil || len(values) != 3 || values[limitMetric] <= 0 {
+	if scanner.Err() != nil || len(values) != 4 || values[limitMetric] <= 0 {
 		return cpuReading{}, false
 	}
-	return cpuReading{cpu: values[cpuMetric], uptime: values[uptimeMetric], limit: values[limitMetric]}, true
+	return cpuReading{
+		cpu:          values[cpuMetric],
+		uptime:       values[uptimeMetric],
+		limit:        values[limitMetric],
+		processStart: values[startMetric],
+	}, true
 }

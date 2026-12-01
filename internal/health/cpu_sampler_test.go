@@ -32,12 +32,12 @@ func startCPUSampler(t *testing.T, backends []*router.Backend, transport http.Ro
 	return reg, cancel, done
 }
 
-func cpuMetrics(cpu, uptime, limit float64) string {
-	return fmt.Sprintf("# HELP worker_uptime_seconds Uptime\nprocess_cpu_seconds_total %g\nworker_uptime_seconds %g\nworker_cpu_limit_cores %g\n", cpu, uptime, limit)
+func cpuMetrics(cpu, uptime, limit, processStart float64) string {
+	return fmt.Sprintf("# HELP worker_uptime_seconds Uptime\nprocess_cpu_seconds_total %g\nworker_uptime_seconds %g\nworker_cpu_limit_cores %g\nprocess_start_time_seconds %g\n", cpu, uptime, limit, processStart)
 }
 
 func cpuResponse(cpu, uptime, limit float64) *http.Response {
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(cpuMetrics(cpu, uptime, limit)))}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(cpuMetrics(cpu, uptime, limit, 0)))}
 }
 
 func assertCPU(t *testing.T, reg *router.Registry, name string, want float64, age time.Duration, ok bool) {
@@ -146,6 +146,7 @@ func TestCPUSamplingBaselines(t *testing.T) {
 			{failed: true, want: 4, age: 6 * time.Second},
 			{cpu: 105, uptime: 17, want: 4, age: 8 * time.Second},
 			{cpu: 106, uptime: 19, want: 1},
+			{cpu: 106, uptime: 21, want: 0},
 		}
 		start := time.Now()
 		backends := []*router.Backend{testBackend("worker")}
@@ -170,6 +171,46 @@ func TestCPUSamplingBaselines(t *testing.T) {
 	})
 }
 
+func TestCPUSamplingSkipsUnusableDeltas(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reads [3]string
+	}{
+		{"large_cpu_delta", [3]string{
+			cpuMetrics(0, 1, 0.1, 0),
+			cpuMetrics(1e308, 3, 0.1, 0),
+			cpuMetrics(1e308, 5, 0.1, 0),
+		}},
+		{"tiny_cpu_limit", [3]string{
+			cpuMetrics(0, 1, 1e-320, 0),
+			cpuMetrics(1, 3, 1e-320, 0),
+			cpuMetrics(1, 5, 1e-320, 0),
+		}},
+		{"restart_with_increasing_counters", [3]string{
+			cpuMetrics(0.02, 0.500, 0.5, 0),
+			cpuMetrics(0.03, 0.501, 0.5, 2),
+			cpuMetrics(0.03, 2.501, 0.5, 2),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				backends := []*router.Backend{testBackend("worker")}
+				reg, cancel, done := startCPUSampler(t, backends, roundTripFunc(func(*http.Request) (*http.Response, error) {
+					body := tc.reads[time.Since(start)/(2*time.Second)]
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+				}))
+				advance(2 * time.Second)
+				assertCPU(t, reg, "worker", 0, 0, false)
+				advance(2 * time.Second)
+				assertCPU(t, reg, "worker", 0, 0, true)
+				cancel()
+				<-done
+			})
+		})
+	}
+}
+
 func TestCPUSamplingRejectsFailedAndInvalidReads(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -178,21 +219,25 @@ func TestCPUSamplingRejectsFailedAndInvalidReads(t *testing.T) {
 		requestErr error
 		bodyErr    error
 	}{
-		{name: "non_200", status: http.StatusCreated, body: cpuMetrics(4, 4, 1)},
+		{name: "non_200", status: http.StatusCreated, body: cpuMetrics(4, 4, 1, 0)},
 		{name: "upgrade", status: http.StatusSwitchingProtocols},
 		{name: "request_failed", requestErr: errors.New("transport failed")},
-		{name: "incomplete_body", body: cpuMetrics(4, 4, 1), bodyErr: io.ErrUnexpectedEOF},
-		{name: "missing_cpu", body: "worker_uptime_seconds 4\nworker_cpu_limit_cores 1\n"},
-		{name: "missing_uptime", body: "process_cpu_seconds_total 4\nworker_cpu_limit_cores 1\n"},
-		{name: "missing_limit", body: "process_cpu_seconds_total 4\nworker_uptime_seconds 4\n"},
-		{name: "bad_number", body: "process_cpu_seconds_total xxx\nworker_uptime_seconds 4\nworker_cpu_limit_cores 1\n"},
-		{name: "no_value", body: "process_cpu_seconds_total\nworker_uptime_seconds 4\nworker_cpu_limit_cores 1\n"},
-		{name: "duplicate", body: cpuMetrics(4, 4, 1) + "worker_cpu_limit_cores 2\n"},
-		{name: "negative_cpu", body: cpuMetrics(-1, 4, 1)},
-		{name: "negative_uptime", body: cpuMetrics(4, -1, 1)},
-		{name: "zero_limit", body: cpuMetrics(4, 4, 0)},
-		{name: "nan", body: cpuMetrics(math.NaN(), 4, 1)},
-		{name: "infinity", body: cpuMetrics(4, 4, math.Inf(1))},
+		{name: "incomplete_body", body: cpuMetrics(4, 4, 1, 0), bodyErr: io.ErrUnexpectedEOF},
+		{name: "missing_cpu", body: "worker_uptime_seconds 4\nworker_cpu_limit_cores 1\nprocess_start_time_seconds 0\n"},
+		{name: "missing_uptime", body: "process_cpu_seconds_total 4\nworker_cpu_limit_cores 1\nprocess_start_time_seconds 0\n"},
+		{name: "missing_limit", body: "process_cpu_seconds_total 4\nworker_uptime_seconds 4\nprocess_start_time_seconds 0\n"},
+		{name: "bad_number", body: "process_cpu_seconds_total xxx\nworker_uptime_seconds 4\nworker_cpu_limit_cores 1\nprocess_start_time_seconds 0\n"},
+		{name: "no_value", body: "process_cpu_seconds_total\nworker_uptime_seconds 4\nworker_cpu_limit_cores 1\nprocess_start_time_seconds 0\n"},
+		{name: "duplicate", body: cpuMetrics(4, 4, 1, 0) + "worker_cpu_limit_cores 2\n"},
+		{name: "negative_cpu", body: cpuMetrics(-1, 4, 1, 0)},
+		{name: "negative_uptime", body: cpuMetrics(4, -1, 1, 0)},
+		{name: "zero_limit", body: cpuMetrics(4, 4, 0, 0)},
+		{name: "nan", body: cpuMetrics(math.NaN(), 4, 1, 0)},
+		{name: "infinity", body: cpuMetrics(4, 4, math.Inf(1), 0)},
+		{name: "missing_start", body: "process_cpu_seconds_total 4\nworker_uptime_seconds 4\nworker_cpu_limit_cores 1\n"},
+		{name: "negative_start", body: cpuMetrics(4, 4, 1, -1)},
+		{name: "nan_start", body: cpuMetrics(4, 4, 1, math.NaN())},
+		{name: "infinite_start", body: cpuMetrics(4, 4, 1, math.Inf(1))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

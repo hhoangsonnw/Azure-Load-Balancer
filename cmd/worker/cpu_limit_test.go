@@ -58,6 +58,8 @@ func TestCPULimit(t *testing.T) {
 func TestCPUSamplingWorkerGauges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		handler := newMux(defaultConfig(), new(atomic.Bool), 0.5)
+		const startMetric = "process_start_time_seconds "
+		var previousStart string
 		for _, want := range []string{"0", "2"} {
 			body := request(handler, "GET", "/metrics", "", false).Body.String()
 			for _, line := range []string{"worker_uptime_seconds " + want, "worker_cpu_limit_cores 0.5"} {
@@ -65,6 +67,16 @@ func TestCPUSamplingWorkerGauges(t *testing.T) {
 					t.Errorf("/metrics is missing %q", line)
 				}
 			}
+			_, rest, _ := strings.Cut(body, "\n"+startMetric)
+			start, _, _ := strings.Cut(rest, "\n")
+			if start == "" {
+				t.Fatal("/metrics is missing the process start time")
+			}
+			if previousStart != "" && start != previousStart {
+				t.Fatalf("process start time changed from %s to %s", previousStart, start)
+			}
+			t.Logf("at uptime %ss: %s%s", want, startMetric, start)
+			previousStart = start
 			time.Sleep(2 * time.Second)
 		}
 	})
