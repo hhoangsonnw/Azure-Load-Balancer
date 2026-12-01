@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-53 `done`; the owner ordered its merge into `main`, the cleanup and the push, EV-97 to EV-100)
+**Last updated:** 2026-12-01 (owner-approved repository cleanup on branch `chore-repo-cleanup`, not merged or pushed, EV-101; PB-53 merged, EV-100)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-48 (passive health core) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99); the owner ordered its merge into `main` (EV-100). PB-47 is done and merged (EV-95, EV-96). PB-54 waits for OQ-47 load values; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
@@ -36,55 +36,22 @@ Update at the end of every session. This is the first place an agent looks to kn
 - HALB, backend failure ejection, metrics on the proxy, any evaluation results (existing runs are learning, verification or pilot data). `make lab` is a stub that exits 1.
 
 ## Last session
-- 2026-11-27: blueprint v3 finished; P0 Azure check done; agent pack written from blueprint v3 and the owner interview (EV-03 to EV-13).
-- 2026-11-28: harness set up on branch `harness-setup` (EV-16, EV-17). PB-01 stays next and is owner-led.
-- 2026-11-28: PB-01 done (AC-01, EV-18).
-- 2026-11-28: PB-02 done (AC-02, EV-20, EV-21); first harness run.
-- 2026-11-28: PB-03 done (AC-03, EV-22), owner-led.
-- 2026-11-28: PB-04 done (AC-04, EV-24, EV-25). Codex needed a one-time hooks-trust approval after the trail install.
-- 2026-11-28: PB-05 done (AC-05, EV-26, EV-27). Owner picked signals for the fault flag and kept the empty 404/405 contract after review.
-- 2026-11-28: PB-06 done (AC-06, EV-28, EV-29). OQ-02 answered (high-range loopback ports).
-- 2026-11-28: PB-07 done (AC-07, EV-30). OQ-15 and OQ-16 added for PB-09 and PB-08. Codex's update banner can block a worker before the task is injected: retry with `--retry-of --task`.
-- 2026-11-28: design assessment (EV-31). Added PB-47 weak-worker pilot (AC-42, ADR-10, EV-32); it gates PB-24. EV-33: idle-connection limit added to PB-09 / AC-10 (OQ-17), Prequal cited in blueprint §04, two-step HALB deferred (OQ-18), Peak EWMA skipped until after PB-15.
-- 2026-11-28: PB-08 done (AC-08, EV-34, EV-35). Risky-tier run: review found a 101-reply hang and a proxy-env false positive that QA and adversarial tests missed.
-- 2026-11-28: PB-09 done (AC-10, EV-36, EV-37).
-- 2026-11-28: PB-10 done (AC-11, EV-38, EV-39). Risky-tier run passed first time; OQ-22 and OQ-23 raised.
-- 2026-11-28: PB-11 done (AC-09, EV-40, EV-41). P1.1 exit met; review asked for one README fix, then PASS.
-- 2026-11-28: PB-12 done (AC-12, EV-42). P1.1 complete (PB-01 to PB-12). Estimates are reference only; progress is judged by output.
-- 2026-11-28: owner-requested P1.1 audit (EV-43), four decisions (EV-44), corrections (EV-45); fixes on branch `audit-p1.1`.
-- 2026-11-29: P1.1 audit closed after two fix rounds, READY TO MERGE (EV-46, EV-49, EV-50). Open and non-blocking: audit F-07, F-25.
-- 2026-11-29: PB-13 done (AC-13, EV-51). The owner asked the agent to write and run the k6 script.
-- 2026-11-29: PB-14 done (AC-14, EV-52, EV-53). QA found weighted Round Robin drifting after health changes; fixed and re-checked.
-- 2026-11-29: PB-15 done (AC-15, EV-54 to EV-58). Review found `lrt` failure handling gaps; owner deferred them to PB-48 before the freeze.
-- 2026-11-29: owner approved the failure-handling direction with refinements (EV-59); design revised on branch `pb-48-passive-health-design` (documents only, EV-60, EV-61).
-- 2026-11-29: review of the passive-health revision returned FIX (16 defects); documents corrected, OQ-50 to OQ-52 added (EV-62, EV-63). Nothing implemented.
-- 2026-11-29: owner decided OQ-43, OQ-44, OQ-50 and OQ-52 and set direction on OQ-45 to OQ-48 and OQ-51 (EV-64); design, pilot plan and backlog revised, PB-53 and PB-54 added. Deadline and signal behaviour measured (EV-65). Nothing implemented.
-- 2026-11-29: second independent review of the revised design (806f8e2) returned BLOCK: two source conflicts (OQ-54, OQ-55) and 13 new defects (EV-66). Design documents not changed after the review; ADR-11 §13, AC-51 and NFR-29 hold two known wrong statements.
-- 2026-11-29: owner accepted the BLOCK verdict and decided OQ-53 to OQ-56 and the deadline, fail-open and recording rules (EV-67); design, pilot plan and criteria revised, AC-53 to AC-55 added, OQ-57 raised; timers and signals measured (EV-68). Scope frozen; nothing implemented.
-- 2026-11-29: third independent review of 23a64c2 returned FIX: no blocker, 6 major and 8 minor findings (EV-69). Design documents not changed after the review; the text on stalled and unread uploads (ADR-11 §13, AC-51) and pilot plan §4 and §7.3 are known wrong or undecidable.
-- 2026-11-29: owner answered the five questions and ordered the third-review fixes (EV-70); design, pilot plan and criteria corrected, upload behaviour measured on macOS and Linux (EV-71). Nothing implemented.
-- 2026-11-29: narrow re-review of 0f1df36 returned FIX (2 major, 6 minor, EV-72); corrected, with the E07 origin and the transmission signal checked (EV-73). Nothing implemented.
-- 2026-11-29: owner approved OQ-49 at d7561e1 (EV-77); PB-53 and PB-48 unblocked. Approval marks updated; no other content changed. Nothing implemented.
-- 2026-11-29: owner ordered the merge of PB-15 and then the design branch into `main`; both fast-forwards, not pushed (EV-78).
-- 2026-11-29: PB-16 done (AC-16, EV-79, EV-80). Two review FIX rounds, then one fallback round and PASS.
-- 2026-11-29: owner ordered the merge of PB-16 into `main` and the cleanup of its temporary worktrees and branches; no push ordered (EV-81).
-- 2026-11-30: PB-17 blocked after two review FIX rounds and the fallback round: the pilot script can hang after k6 (EV-84).
-- 2026-11-30: PB-17 done (AC-17, AC-18, EV-82 to EV-88): the owner approved one extra fix round for the hang and accepted a late Ctrl-C marking a run invalid.
-- 2026-11-30: owner ordered the merge of PB-17 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-89).
-- 2026-11-30: PB-47 started; owner chose the capacity method, latency load and repeats (EV-91); tooling built, QA'd and reviewed (PASS for tooling only, EV-92). The owner chose to run the measurements later. Orca child worktrees `pb-47-exec`, `pb-47-assist`, `pb-47-fix` and `pb-47-fix2` still exist.
+- Earlier sessions: see `07_Evidence_Log.md`.
 - 2026-12-01: PB-47 measurement runs done on the owner's `start runs` (EV-93); the owner picked option A and ADR-10 was accepted (EV-94); OQ-73 raised. PB-47 done (AC-42, EV-95): one review FIX (stale state text), then PASS.
 - 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
 - 2026-12-01: PB-53 started; execute, QA, two review FIX rounds and the fallback round; QA failed the fallback's rewritten tests as weaker proofs; blocked (EV-97, OQ-74).
 - 2026-12-01: owner chose to restore the earlier tests with two changed values (EV-98); QA and review PASS; PB-53 done (AC-51, EV-99).
 - 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
+- 2026-12-01: README rewritten and repository cleanup applied on the owner's request (EV-101).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
+Answered rows keep a short topic; the full question is in git history and the cited evidence entry.
 
 | ID | Question | Needed by | Default if unanswered | Status |
 |---|---|---|---|---|
-| OQ-01 | Real Go module path / GitHub repo name | PB-02 | None; ask (placeholder `github.com/OWNER/cloudadapt`, OR-01) | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
-| OQ-02 | Port numbers for proxy, workers, Prometheus, Grafana | PB-06 | Agent proposes in PB-06; owner confirms | answered: host 127.0.0.1 proxy 18080, workers 18081–18083 (container :8080), Prometheus 19090, Grafana 13000 (EV-28) |
+| OQ-01 | Go module path / repo name | PB-02 | — | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
+| OQ-02 | Local ports | PB-06 | — | answered: host 127.0.0.1 proxy 18080, workers 18081–18083 (container :8080), Prometheus 19090, Grafana 13000 (EV-28) |
 | OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | open |
 | OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |
 | OQ-05 | Remaining Azure credit and its expiry date | Before PB-33 | Assume $100 until checked | open |
@@ -97,63 +64,63 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
 | OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms, and the fault delay and error count) so a bad config fails at startup | PB-49 | None; ask (EV-25) | open |
-| OQ-15 | What does the proxy return for a request whose route is not in the route-to-class mapping (404, or a default class)? | PB-09 | None; ask. PB-07 `Classify` only reports not-mapped | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
-| OQ-16 | Initial eligibility of a configured backend before its first readiness probe (eligible, or not until 2 successes)? | PB-08 | None; ask. PB-07 registry starts not eligible (fail closed) until the caller sets it | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
-| OQ-17 | Idle connections per backend in the proxy transport (config value; Go's default is 2 per host) | PB-09 | None; ask (EV-33) | answered: 100 idle connections per backend (EV-36) |
+| OQ-15 | Reply for an unmapped route | PB-09 | — | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
+| OQ-16 | Initial backend eligibility | PB-08 | — | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
+| OQ-17 | Idle connections per backend | PB-09 | — | answered: 100 idle connections per backend (EV-36) |
 | OQ-18 | Keep the §04 weighted-sum HALB, or switch to a two-step rule (hot/cold on cost-weighted active work, then latency) with CPU as an RQ2 ablation? Decide before any evaluation run | PB-20 | Keep the §04 weighted sum (EV-33) | open |
-| OQ-19 | Proxy server and transport timeout values | PB-09 | None; ask | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
-| OQ-20 | Largest request body the proxy accepts | PB-09 | None; ask | answered: 1 MiB, then 413 (EV-36) |
-| OQ-21 | What does PB-10 store per backend: in-flight request count (AC-11, AC-14, AC-15), or also §04 cost units (1/4/2 per class, used by HALB)? | PB-10 | None; ask | answered: in-flight request count only; PB-20 adds cost units (EV-38) |
+| OQ-19 | Proxy server and transport timeouts | PB-09 | — | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
+| OQ-20 | Largest request body | PB-09 | — | answered: 1 MiB, then 413 (EV-36) |
+| OQ-21 | What active-work accounting stores | PB-10 | — | answered: in-flight request count only; PB-20 adds cost units (EV-38) |
 | OQ-22 | An early upstream reply (e.g. 413) stays buffered while a known-length upload is incomplete, until the upload ends or the server read timeout (10 s) passes (Go `ReverseProxy` body close; PB-09 path, no AC covers it). Fix, or accept? | PB-24 | None; ask (EV-39) | open |
-| OQ-23 | An upstream that stalls mid-body keeps its active count raised for as long as the client stays connected; the server write timeout does not end it. Add an end-to-end request deadline (and what value)? | PB-14 | None; ask (EV-39) | answered: revisited; 15 s overall forwarding deadline, initial provisional default, PB-53 (EV-64, EV-67) |
-| OQ-24 | How does the proxy run in the lab: on the host (as now) or as a Compose service (§06 pins a proxy container for evaluation runs)? | PB-11 | None; ask | answered: Compose service, container port 8080, published 127.0.0.1:18080, own config with service names (EV-40) |
-| OQ-25 | What request rate is AC-09 "light load", and how long does the test keep sending after the stop? | PB-11 | None; ask | answered: 20 requests/s to /light (one every 50 ms) until 10 s after the stop (EV-40) |
-| OQ-26 | How are the remaining Phase 1 estimates revised, given that recorded actuals are agent session wall-clock (stated from PB-05 on only)? | PB-12 | None; ask | answered: time is reference only, output and progress matter; agent's reading: no estimate changed (EV-42) |
-| OQ-27 | Do later items record the owner's own hours as well as agent wall-clock? | PB-12 | None; ask | answered: no (EV-42) |
-| OQ-28 | Audit F-02, F-09, F-10, F-11, F-12: change the wording, Verify cells and table format of AC-05..AC-12, AC-14..AC-20, AC-36 and NFR-11 to match what was built? | Audit fixes | None; ask (EV-43) | answered: approve all wording fixes (EV-44) |
-| OQ-29 | Audit F-03, F-06, F-07, F-17, F-18: clarify the done rule for items without code, approval of a module's dependencies, the harness review routes, and the push-prompt text? | PB-13 | None; ask (EV-43) | answered: all four approved (EV-44) |
-| OQ-30 | Audit F-01, F-08: is the AC-09 test tightened only, or must the proxy record each request's backend assignment now? | Audit fixes | None; ask (EV-43) | answered: tighten the test now; assignment recording in PB-18 (EV-44) |
-| OQ-31 | Audit F-21, F-29: edit the blueprint drill text and the non-English subtitle? | Audit fixes | None; ask (EV-43) | answered: fix both (EV-44) |
-| OQ-32 | Verification N-02: how must the AC-09 test check that the load was spread through t0 + 10 s, not just counted per 5 s window? | Audit fixes | None; ask (EV-47) | answered: at least 19 requests in every 1 s slot from the stop to 10 s (EV-48) |
-| OQ-33 | Verification N-03: add the deferred backend-assignment evidence to AC-19 (PB-18)? | PB-18 | None; ask (EV-47) | answered: added to AC-19 (EV-48) |
-| OQ-34 | Verification F-17: commit the owner's `.claude/settings.json` change (push and merge prompts removed)? | Audit fixes | None; ask (EV-47) | answered: commit it (EV-48) |
-| OQ-35 | PB-13 learning run: arrival rate, duration and pre-allocated VUs (no document gives them) | PB-13 | Owner picks while doing PB-13 and records them in the evidence | answered: 20 requests/s, 30 s, 10 VUs; forced-drop run 500 requests/s, 1 VU, 5 s (EV-51) |
-| OQ-36 | Smooth weighted RR: where are the fixed capacity weights set, and what values does the lab use? | PB-14 | None; ask | answered: optional `weight` per backend in the proxy config, omitted means 1 (EV-52) |
-| OQ-37 | Does PB-14 add a way to choose the proxy's policy at run time (today Round Robin is fixed in `cmd/proxy`)? | PB-14 | None; ask | answered: `-policy` flag, `rr` (default), `wrr`, `lr` (EV-52) |
-| OQ-38 | Least Response Time: what is one latency sample, and do failed requests count? | PB-15 | None; ask | answered: full reply, forwarding to copy complete; errors, cancels and 5xx not counted (EV-54) |
-| OQ-39 | Least Response Time: one latency average per backend, or per backend and request class? | PB-15 | None; ask | answered: one average per backend and request class (EV-54) |
-| OQ-40 | Least Response Time: how is a backend with no sample yet ranked? | PB-15 | None; ask | answered: no sample counts as fastest, fewer active requests among them; no idle decay (EV-54) |
-| OQ-41 | Where are the EWMA factor (0.2, swept on pilots) and the P2C random seed set, and what is the seed default? | PB-15 | None; ask | answered: optional factor in the proxy config, default 0.2; `-seed` flag, default 1, recorded per run (EV-54) |
-| OQ-42 | Failure handling and recovery (EV-56): shared passive ejection for all six policies or `lrt` only; the failure definition; parameter candidates and the pilot selection rule; a new worker fault mode; ejection counts in the run record (changes §07); any renamed `lrt` variant. Report §7. The HALB interaction must be decided before PB-20 | PB-20 (HALB interaction), PB-24 (all) | None; ask. Temporary: `lrt` stays as built (EV-55) | answered: shared passive health approved in direction, with refinements (EV-59); revised design approved with OQ-49 (EV-77) |
-| OQ-43 | ADR-11 U-1: does an ejected backend that is not actively ready still use the ejection cap? | PB-48 | None; ask. Proposed: yes | answered: counts toward the cap; limitation L-1 accepted (EV-64, EV-67) |
-| OQ-44 | ADR-11 U-2: with no end-to-end deadline (OQ-23), a backend that stalls mid-reply is never ejected and a hung probe holds it HALF-OPEN: probe deadline, request deadline, or accept? | PB-48 | None; ask | answered: forwarding deadline for all requests, 15 s provisional (EV-67); attribution rules approved (EV-77) |
-| OQ-45 | ADR-11 U-3: approve the proposed points (refused 101 neutral; fail-open outcomes ignored for state but seen by E; probe outcome applied while not ready; `lrt` observes probes; fail-open traffic to a HALF-OPEN backend during its probe; claim order with several HALF-OPEN; first upstream failure wins; no outcome without RoundTrip) | PB-48 | None; ask | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved (EV-77) |
+| OQ-23 | End-to-end deadline for a stalled upstream | PB-14 | — | answered: revisited; 15 s overall forwarding deadline, initial provisional default, PB-53 (EV-64, EV-67) |
+| OQ-24 | Where the lab proxy runs | PB-11 | — | answered: Compose service, container port 8080, published 127.0.0.1:18080, own config with service names (EV-40) |
+| OQ-25 | AC-09 light load and test length | PB-11 | — | answered: 20 requests/s to /light (one every 50 ms) until 10 s after the stop (EV-40) |
+| OQ-26 | Revising Phase 1 estimates | PB-12 | — | answered: time is reference only, output and progress matter; agent's reading: no estimate changed (EV-42) |
+| OQ-27 | Recording the owner's hours | PB-12 | — | answered: no (EV-42) |
+| OQ-28 | Audit wording fixes (F-02, F-09 to F-12) | Audit fixes | — | answered: approve all wording fixes (EV-44) |
+| OQ-29 | Audit rule clarifications (F-03, F-06, F-07, F-17, F-18) | PB-13 | — | answered: all four approved (EV-44) |
+| OQ-30 | AC-09 test and backend-assignment recording (F-01, F-08) | Audit fixes | — | answered: tighten the test now; assignment recording in PB-18 (EV-44) |
+| OQ-31 | Blueprint drill text and subtitle (F-21, F-29) | Audit fixes | — | answered: fix both (EV-44) |
+| OQ-32 | AC-09 load-spread check (N-02) | Audit fixes | — | answered: at least 19 requests in every 1 s slot from the stop to 10 s (EV-48) |
+| OQ-33 | Backend-assignment evidence in AC-19 (N-03) | PB-18 | — | answered: added to AC-19 (EV-48) |
+| OQ-34 | Commit the settings change (F-17) | Audit fixes | — | answered: commit it (EV-48) |
+| OQ-35 | PB-13 learning-run load | PB-13 | — | answered: 20 requests/s, 30 s, 10 VUs; forced-drop run 500 requests/s, 1 VU, 5 s (EV-51) |
+| OQ-36 | Smooth weighted RR weights | PB-14 | — | answered: optional `weight` per backend in the proxy config, omitted means 1 (EV-52) |
+| OQ-37 | Choosing the policy at run time | PB-14 | — | answered: `-policy` flag, `rr` (default), `wrr`, `lr` (EV-52) |
+| OQ-38 | Least Response Time sample | PB-15 | — | answered: full reply, forwarding to copy complete; errors, cancels and 5xx not counted (EV-54) |
+| OQ-39 | Latency average per backend or per class | PB-15 | — | answered: one average per backend and request class (EV-54) |
+| OQ-40 | Ranking an unsampled backend | PB-15 | — | answered: no sample counts as fastest, fewer active requests among them; no idle decay (EV-54) |
+| OQ-41 | EWMA factor and P2C seed | PB-15 | — | answered: optional factor in the proxy config, default 0.2; `-seed` flag, default 1, recorded per run (EV-54) |
+| OQ-42 | Failure handling and recovery | PB-20 (HALB interaction), PB-24 (all) | — | answered: shared passive health approved in direction, with refinements (EV-59); revised design approved with OQ-49 (EV-77) |
+| OQ-43 | Ejected, not-ready backend and the ejection cap (U-1) | PB-48 | — | answered: counts toward the cap; limitation L-1 accepted (EV-64, EV-67) |
+| OQ-44 | Stalled backend without a deadline (U-2) | PB-48 | — | answered: forwarding deadline for all requests, 15 s provisional (EV-67); attribution rules approved (EV-77) |
+| OQ-45 | ADR-11 proposed points (U-3) | PB-48 | — | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved (EV-77) |
 | OQ-46 | Approve the error-term rules of ADR-11 §9: no estimate until a first sample, which sets it, discarded after 10 s idle, term omitted when either candidate lacks one, all success and failure samples counted, one pool EWMA, meaning of off and its field `halb.error_awareness`; this replaces §04's conservative defaults for E | PB-20 | None; ask | open; smallest rules proposed (EV-67) |
 | OQ-47 | Approve the pilot-plan §3 load values (before PB-54) and the §4 to §8 values and rules (before PB-50): duration formula and ranges of `o` and `u` (PF2 variation and the 70 s minimum already approved), faulted worker, exposure rule, `lrt` in PF5, F and R, tests X-1 to X-5, the tie and inconsistency rules, repetitions, and the PB-52 pass rule including plain `lrt` out of PF3 there | PB-54 | None; ask | open; concrete proposals made (EV-67) |
 | OQ-48 | Enhanced latency baseline: exploration interval, n, W, share threshold s, P95 tolerance T, evaluation budget, PF4 delay and timing, and the decay parameters if that design is compared | PB-51 | None; ask | open; deferred until PB-51 |
-| OQ-49 | Approve every [P] item of ADR-11 outside OQ-46, OQ-47 and OQ-51 (with limitations L-3 to L-9 and L-11 to L-14), the proposed clauses of NFR-03, NFR-04, NFR-12, NFR-27 to NFR-29, AC-25, AC-27, AC-29, AC-30 and AC-43 to AC-55 (parts gated by OQ-46, OQ-47 and OQ-51 excepted), the blueprint and epic text marked pending, and PB-20, PB-22, PB-24, PB-28, PB-29 and PB-48 to PB-54 as revised | PB-53 | No implementation without approval (EV-59) | answered: approved at d7561e1 (EV-77) |
-| OQ-50 | PF5 (all backends fail), and possibly PF1, cannot reach NFR-02's 10,000 successful requests per pilot run: which length and validity rule applies to fault runs? | PB-50 | None; ask (EV-62) | answered: fixed duration and rate for PF5 (EV-64), extended to PF1 and PF2 by OQ-55 (EV-67) |
+| OQ-49 | Approval of the ADR-11 design | PB-53 | — | answered: approved at d7561e1 (EV-77) |
+| OQ-50 | Run length and validity for fault runs | PB-50 | — | answered: fixed duration and rate for PF5 (EV-64), extended to PF1 and PF2 by OQ-55 (EV-67) |
 | OQ-51 | Approve the workload-fault signal pair (proposed SIGALRM on, SIGVTALRM off; SIGHUP would change termination behaviour), the error-count burst method and the worker's signal and count log lines | PB-49 | None; ask (EV-63) | open; candidates only (EV-67), pair measured (EV-68) |
-| OQ-52 | ADR-11 U-5: does HALF-OPEN to CLOSED start the ~30 s slow start of blueprint §04 and AC-25? | PB-48 | None; ask (EV-63) | answered: HALB ramps after a successful probe and after readiness recovery; baselines unchanged (EV-64, EV-67) |
-| OQ-53 | Does the readiness slow start of NFR-13, AC-25 and blueprint §04 apply to the five baselines, or only to HALB? | PB-22 | None; ask (EV-64) | answered: HALB only; the five baselines select as ordinary (EV-67) |
-| OQ-54 | Is passive health on in the frozen evaluation configuration? AC-49 implies yes; it also changes what E07 detection measures; if on, are ejection counts reported for every E05 run behind H1? | OQ-49 | None; ask (EV-64) | answered: on in the primary configuration with identical settings; events for every E05 run; matched off runs if ejection affects E05 (EV-67) |
-| OQ-55 | PF1 and PF2 cannot reach NFR-02's 10,000 successful requests under `lrt` with passive health off, because the broken backend is never sampled (EV-56 F-A): extend the fixed duration and rate rule to these runs, or drop those cells? | OQ-49 | None; ask (EV-66) | answered: fixed duration, rate, fault timing and paired seeds for all PF1 and PF2 configurations (EV-67) |
-| OQ-56 | Enhanced latency baseline: is the `lrt` factor swept before PB-51's inclusion decision or is the decision made at 0.2, and does an included variant join the formal evaluation scenarios? | PB-51 | None; ask (EV-66) | answered: factor 0.2, no dependency on PB-24; an included variant runs the scenarios plain `lrt` runs; PB-52 depends on PB-51 (EV-67) |
+| OQ-52 | Slow start after HALF-OPEN to CLOSED (U-5) | PB-48 | — | answered: HALB ramps after a successful probe and after readiness recovery; baselines unchanged (EV-64, EV-67) |
+| OQ-53 | Which policies slow-start on readiness | PB-22 | — | answered: HALB only; the five baselines select as ordinary (EV-67) |
+| OQ-54 | Passive health in the evaluation configuration | OQ-49 | — | answered: on in the primary configuration with identical settings; events for every E05 run; matched off runs if ejection affects E05 (EV-67) |
+| OQ-55 | PF1 and PF2 run length under `lrt` | OQ-49 | — | answered: fixed duration, rate, fault timing and paired seeds for all PF1 and PF2 configurations (EV-67) |
+| OQ-56 | Enhanced latency baseline and the `lrt` factor | PB-51 | — | answered: factor 0.2, no dependency on PB-24; an included variant runs the scenarios plain `lrt` runs; PB-52 depends on PB-51 (EV-67) |
 | OQ-57 | An included latency variant is evaluated at factor 0.2, while the blueprint sweeps plain `lrt`'s factor on later pilots: in formal runs, do both keep 0.2, or may they differ (reported as a confound)? | PB-24 | None; ask (EV-67) | open |
-| OQ-58 | Does only HALB ramp a newly added or replacement worker, or does every policy? | PB-22 | None; ask (EV-69) | answered: only HALB ramps a newly added worker, with the PB-22 mechanism (EV-70) |
-| OQ-59 | With passive health on, what does `detection_s` measure in E07: readiness exclusion, passive ejection, or the first of both? | PB-24 | None; ask (EV-69) | answered: detection_s is active-readiness exclusion; passive ejection and effective exclusion recorded separately (EV-70); origins and representation approved (EV-77) |
-| OQ-60 | Where does k6 run in pilot runs: a Compose service pinned to its own CPUs (new image `grafana/k6:2.4.0`), or on the macOS host, unpinned? | PB-16 | None; ask | answered: Compose service pinned to its own CPUs; image `grafana/k6:2.4.0` approved (EV-79) |
-| OQ-61 | Warm-up length for pilot runs inside the 30–60 s of NFR-02 | PB-16 | None; ask | answered: 30 s (EV-79) |
-| OQ-62 | Offered rate, measured duration and pre-allocated VUs of the PB-16 verification pilot run | PB-16 | None; ask | answered: 200 requests/s, 60 s measured, 50 pre-allocated VUs (EV-79) |
-| OQ-63 | Generator CPU rule (NFR-01): 80% of which CPU capacity, and judged on which statistic of the samples? | PB-17 | None; ask | answered: any sample above 80% of k6's two CPUs (160% in docker stats) in the measured phase invalidates; mean and peak recorded (EV-82) |
-| OQ-64 | What does `config_hash` cover? | PB-17 | None; ask | answered: the proxy and worker config files only (EV-82) |
-| OQ-65 | A run made with uncommitted changes in what it uses: what is recorded in `git_commit`, and is the run valid? | PB-17 | None; ask | answered: `-dirty` suffix and run_valid = false (EV-82) |
-| OQ-66 | Where do the CSV row, raw k6 output and event log of a run go (changes the PB-16 output paths)? | PB-17 | None; ask | answered: folder per run `results/raw/<run_id>/`, one row in `results/runs.csv` (EV-82) |
-| OQ-67 | PB-17 is blocked: `experiments/pilot.sh` can hang after k6 (a stopped child, 1 of 30 loaded test runs, EV-84), after the one fallback round. How to proceed? | PB-17 | None; ask | answered: one extra fix round, process-group isolation in the Go tool (EV-85) |
+| OQ-58 | Which policies ramp a new worker | PB-22 | — | answered: only HALB ramps a newly added worker, with the PB-22 mechanism (EV-70) |
+| OQ-59 | What `detection_s` measures | PB-24 | — | answered: detection_s is active-readiness exclusion; passive ejection and effective exclusion recorded separately (EV-70); origins and representation approved (EV-77) |
+| OQ-60 | Where k6 runs | PB-16 | — | answered: Compose service pinned to its own CPUs; image `grafana/k6:2.4.0` approved (EV-79) |
+| OQ-61 | Pilot warm-up length | PB-16 | — | answered: 30 s (EV-79) |
+| OQ-62 | PB-16 verification load | PB-16 | — | answered: 200 requests/s, 60 s measured, 50 pre-allocated VUs (EV-79) |
+| OQ-63 | Generator CPU rule | PB-17 | — | answered: any sample above 80% of k6's two CPUs (160% in docker stats) in the measured phase invalidates; mean and peak recorded (EV-82) |
+| OQ-64 | What `config_hash` covers | PB-17 | — | answered: the proxy and worker config files only (EV-82) |
+| OQ-65 | Runs with uncommitted changes | PB-17 | — | answered: `-dirty` suffix and run_valid = false (EV-82) |
+| OQ-66 | Where run outputs go | PB-17 | — | answered: folder per run `results/raw/<run_id>/`, one row in `results/runs.csv` (EV-82) |
+| OQ-67 | PB-17 blocked: pilot script hang | PB-17 | — | answered: one extra fix round, process-group isolation in the Go tool (EV-85) |
 | OQ-68 | A `docker stats` call that hangs until the measured phase ends leaves part of it unsampled and the run still valid (review of PB-17). Add a limit (call time, gap or sample count), and what value? | PB-24 | Keep EV-83: no minimum, the sample count is recorded | open |
-| OQ-69 | A Ctrl-C in the instant after the k6 container stops but before the `compose run` process exits marks a complete run invalid (`pb17-capture-interrupt-2`, EV-86). Accept and document it, or fix it? | PB-17 | None; ask | answered: accept and document it (EV-87) |
-| OQ-70 | PB-47: how is the weak worker's sustainable rate relative to an unweakened one measured? | PB-47 | None; ask | answered: one worker, E04 mix, steps of 100 requests/s; highest valid step with 10,000 successes and 99% success (EV-91) |
-| OQ-71 | PB-47: offered rate, duration and pre-allocated VUs of the seeded latency runs (mix: E04, 70/20/10) | PB-47 | None; ask | answered: 3 × 50% of the lowest weak-worker sustainable rate, 30 s warm-up, 50 VUs (EV-91) |
-| OQ-72 | PB-47: how many latency runs per setup (unweakened and the three methods)? | PB-47 | None; ask | answered: 3 runs per setup, rotated order (EV-91) |
+| OQ-69 | Late Ctrl-C marking a run invalid | PB-17 | — | answered: accept and document it (EV-87) |
+| OQ-70 | PB-47 capacity measurement | PB-47 | — | answered: one worker, E04 mix, steps of 100 requests/s; highest valid step with 10,000 successes and 99% success (EV-91) |
+| OQ-71 | PB-47 latency-run load | PB-47 | — | answered: 3 × 50% of the lowest weak-worker sustainable rate, 30 s warm-up, 50 VUs (EV-91) |
+| OQ-72 | PB-47 runs per setup | PB-47 | — | answered: 3 runs per setup, rotated order (EV-91) |
 | OQ-73 | At 50% of the weak worker's sustainable rate, method A did not throttle and all-class latency matched the unweakened setup (EV-93). What offered load does E05 use relative to the weak worker's capacity, and is latency also recorded per request class? | PB-24 | None; ask (EV-93) | open |
-| OQ-74 | PB-53 is blocked: after the fallback round, QA failed the rewritten deadline tests as weaker proofs than before, while its load, full-suite and mutation checks passed (EV-97). How to proceed? | PB-53 | None; ask (EV-97) | answered: restore the earlier tests, change only the two timing values, then QA and review (EV-98) |
+| OQ-74 | PB-53 blocked: rewritten tests rejected | PB-53 | — | answered: restore the earlier tests, change only the two timing values, then QA and review (EV-98) |

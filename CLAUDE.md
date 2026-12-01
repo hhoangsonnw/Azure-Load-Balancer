@@ -74,8 +74,10 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-11-28 | graft 0.21.1 → trail 0.30.5 (just-me) | orchestrator, task-spec, tools, pb-reviewer, AGENTS.md, settings | Owner request after audit (EV-23) |
 | 2026-11-28 | Normal-tier review on Sonnet; filter Orca JSON | orchestrator SKILL.md, routing.md | /doctor: orchestrator was 10% of usage; owner approved |
 | 2026-11-28 | Learning items need no reviewer; FIX/BLOCK routes; Assist commits; worker restrictions in the spec header; push prompt text | orchestrator, routing, task-spec, tools, pb-reviewer, AGENTS.md | P1.1 audit, owner approved (EV-43, EV-44) |
+| 2026-12-01 | Project skills in `.claude/skills` are links to `.agents/skills` (one copy) | `.claude/skills` | Owner-approved repository cleanup (EV-101) |
 
-## Commands (once they exist)
-`make check` (fmt, vet, test, trace check) · `make lab` (local Compose lab) · `go test ./...` ·
-`python3 scripts/check_trace.py`. Azure: read-only `az … list/show`, `terraform validate` and
-`terraform plan` only.
+## Commands
+`make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·
+local lab: `docker compose -f deploy/compose.yaml up -d --build` (`make lab` is not implemented
+yet) · `make test-integration` (needs Docker). Azure: read-only `az … list/show`,
+`terraform validate` and `terraform plan` only.
