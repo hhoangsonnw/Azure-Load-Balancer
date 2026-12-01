@@ -1,7 +1,7 @@
 # ADR-10: how E05 makes one worker weak
 
-**Status:** proposed. A pilot (PB-47, AC-42) picks the method; the owner accepts it before PB-24.
-Recorded in EV-31 (finding) and EV-32 (decision to run the pilot).
+**Status:** accepted by the owner on 2026-12-01: option A (EV-94).
+Recorded in EV-31 (finding), EV-32 (decision to run the pilot) and EV-93 (pilot results).
 
 ## Context
 
@@ -45,7 +45,18 @@ Limits are listed in EV-93. At 1050 requests/s method A did not throttle at all.
 
 ## Decision
 
-Not made yet. The owner picks from the table above: the option closest to half capacity with the
-smallest latency effect that the throttling itself causes. If it is not option A, update the E05
-wording in the blueprint with the owner's approval. No H1 evaluation data may be used for the choice
-(NFR-04).
+**Option A, `--cpus 0.5`**, picked by the owner from the pilot table (EV-94). The rule was: the
+option closest to half capacity with the smallest latency effect that the throttling itself causes.
+
+- Ratio 0.50, tied with B; C measured 0.57.
+- Lower P99 than B in the single direct runs at 600 and 700 requests/s and in the latency runs.
+- It is the blueprint's method, so the E05 wording is unchanged.
+
+Consequences:
+
+- At 1050 requests/s through the proxy A did not throttle, and its all-class latency matched the
+  unweakened setup. The E05 load level is open (OQ-73).
+- Near its capacity A's stalls are longer than B's: average throttled time per throttled period at
+  700 requests/s direct was 19.7 ms for A and 4.7 ms for B.
+
+No H1 evaluation data was used for the choice (NFR-04).
