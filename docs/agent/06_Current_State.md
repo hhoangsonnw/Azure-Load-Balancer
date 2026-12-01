@@ -61,7 +61,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 |---|---|---|---|---|
 | OQ-01 | Go module path / repo name | PB-02 | — | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
 | OQ-02 | Local ports | PB-06 | — | answered: host 127.0.0.1 proxy 18080, workers 18081–18083 (container :8080), Prometheus 19090, Grafana 13000 (EV-28) |
-| OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | open |
+| OQ-03 | How the proxy gets each worker's CPU sample and its age | PB-19 | Agent proposes options in PB-19; owner picks | answered: the proxy reads each worker's `/metrics` every 2 s; the worker adds its uptime and CPU limit (EV-117) |
 | OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |
 | OQ-05 | Remaining Azure credit and its expiry date | Before PB-33 | Assume $100 until checked | open |
 | OQ-06 | VMSS mode (Flexible or Uniform without overprovisioning): automatic-repair support and per-instance public IPs | PB-35 | None; verify in Microsoft docs and record | open |
@@ -144,3 +144,5 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-83 | Grafana reads provisioning files only with a `.yaml` or `.yml` name, while OR-09 and `AGENTS.md` allow no YAML but Compose files | PB-18 | None; ask | answered: allow the two Grafana provisioning files, JSON syntax inside, as an exception (EV-111) |
 | OQ-84 | When the per-request backend assignment record is on: always, or on in `make lab` and off in pilot and measured runs | PB-18 | None; ask | answered: on in `make lab` and the failover check, off in pilot and measured runs unless asked (EV-111) |
 | OQ-85 | Do measured runs keep Prometheus and Grafana running? Today a pilot run does not stop them, and the run record does not say whether they ran | PB-24 | None; ask (EV-112) | open |
+| OQ-86 | Time limit for one worker CPU sample read | PB-19 | — | answered: 1 s (EV-117) |
+| OQ-87 | Under which routing policies the proxy samples worker CPU | PB-19 | — | answered: all (EV-117) |
