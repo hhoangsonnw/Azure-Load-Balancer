@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-53 `doing` on branch `pb-53-forward-deadline`; PB-47 merged and pushed, EV-96)
+**Last updated:** 2026-12-01 (PB-53 `blocked` on branch `pb-53-forward-deadline`, waiting for the owner, EV-97, OQ-74)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-53 (normal tier, in progress): upstream forwarding deadline (AC-51, NFR-11, NFR-14, NFR-29, ADR-11 §13) on `pb-53-forward-deadline`. PB-18 (learning, owner-led) is also ready; branch it from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-53 (normal tier, **blocked**, OQ-74): upstream forwarding deadline (AC-51, NFR-11, NFR-14, NFR-29, ADR-11 §13) on `pb-53-forward-deadline`; production code in 8e5204b, no defect found; the open point is the proof strength of the tests rewritten in 2d9d34a (EV-97). Orca run `run_82de6eef6f29`, child worktree `pb-53-exec`. PB-18 (learning, owner-led) is also ready; branch it from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -73,6 +73,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-30: PB-47 started; owner chose the capacity method, latency load and repeats (EV-91); tooling built, QA'd and reviewed (PASS for tooling only, EV-92). The owner chose to run the measurements later. Orca child worktrees `pb-47-exec`, `pb-47-assist`, `pb-47-fix` and `pb-47-fix2` still exist.
 - 2026-12-01: PB-47 measurement runs done on the owner's `start runs` (EV-93); the owner picked option A and ADR-10 was accepted (EV-94); OQ-73 raised. PB-47 done (AC-42, EV-95): one review FIX (stale state text), then PASS.
 - 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
+- 2026-12-01: PB-53 started; execute, QA, two review FIX rounds and the fallback round; QA failed the fallback's rewritten tests as weaker proofs; blocked (EV-97, OQ-74).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -152,3 +153,4 @@ Agents: do not guess the answer. Use the default only if one is stated; otherwis
 | OQ-71 | PB-47: offered rate, duration and pre-allocated VUs of the seeded latency runs (mix: E04, 70/20/10) | PB-47 | None; ask | answered: 3 × 50% of the lowest weak-worker sustainable rate, 30 s warm-up, 50 VUs (EV-91) |
 | OQ-72 | PB-47: how many latency runs per setup (unweakened and the three methods)? | PB-47 | None; ask | answered: 3 runs per setup, rotated order (EV-91) |
 | OQ-73 | At 50% of the weak worker's sustainable rate, method A did not throttle and all-class latency matched the unweakened setup (EV-93). What offered load does E05 use relative to the weak worker's capacity, and is latency also recorded per request class? | PB-24 | None; ask (EV-93) | open |
+| OQ-74 | PB-53 is blocked: after the fallback round, QA failed the rewritten deadline tests as weaker proofs than before, while its load, full-suite and mutation checks passed (EV-97). How to proceed? | PB-53 | None; ask (EV-97) | open |
