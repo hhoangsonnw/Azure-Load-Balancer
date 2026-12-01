@@ -59,16 +59,10 @@ The proxy can also write down which worker got each request, and when. Here is a
 
 ## How it works
 
-```mermaid
-flowchart LR
-    client["You or k6"] -->|HTTP| proxy["Go proxy<br/>127.0.0.1:18080"]
-    proxy --> w1["worker1<br/>:18081"]
-    proxy --> w2["worker2<br/>:18082"]
-    proxy --> w3["worker3<br/>:18083"]
-    proxy -. "health check every 2 s" .-> w1 & w2 & w3
-    prom["Prometheus<br/>:19090"] -. "collects numbers" .-> proxy & w1 & w2 & w3
-    graf["Grafana<br/>:13000"] --> prom
-```
+![The local lab. A client sends requests to the proxy, which passes them to three workers. Prometheus collects numbers and Grafana shows them.](docs/diagrams/lab-architecture.png)
+
+This picture shows what `make lab` runs. Its [source file](docs/diagrams/lab-architecture.html) can be
+opened in a web browser.
 
 1. A request arrives at the proxy.
 2. The proxy looks at the path to find its **class**: `light`, `cpu` or `io`.
@@ -572,6 +566,7 @@ other systems.
 | `results`            | Run records and raw files.                            |
 | `observability`      | Live page file, Grafana setup, pictures and proof.    |
 | `docs/blueprint`     | The full design. Parts of it are not built yet.       |
+| `docs/diagrams`      | Pictures of the system and their source files.        |
 | `docs/adr`           | Notes on big design choices.                          |
 | `docs/research`      | Background study and trial plans.                     |
 | `docs/audit`         | Old review reports.                                   |
