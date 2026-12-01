@@ -339,8 +339,10 @@ func TestPassiveContractConfig(t *testing.T) {
 		{name: "missing cap", block: `{"consecutive_failures":2,"cooldown_ms":10}`, field: "max_ejected"},
 		{name: "zero threshold", block: `{"consecutive_failures":0,"cooldown_ms":10,"max_ejected":1}`, field: "consecutive_failures"},
 		{name: "null threshold", block: `{"consecutive_failures":null,"cooldown_ms":10,"max_ejected":1}`, field: "consecutive_failures"},
+		{name: "zero cooldown", block: `{"consecutive_failures":2,"cooldown_ms":0,"max_ejected":1}`, field: "cooldown_ms"},
 		{name: "negative cooldown", block: `{"consecutive_failures":2,"cooldown_ms":-1,"max_ejected":1}`, field: "cooldown_ms"},
 		{name: "overflow cooldown", block: `{"consecutive_failures":2,"cooldown_ms":` + strconv.FormatInt(math.MaxInt64/int64(time.Millisecond)+1, 10) + `,"max_ejected":1}`, field: "cooldown_ms"},
+		{name: "zero cap", block: `{"consecutive_failures":2,"cooldown_ms":10,"max_ejected":0}`, field: "max_ejected"},
 		{name: "negative cap", block: `{"consecutive_failures":2,"cooldown_ms":10,"max_ejected":-1}`, field: "max_ejected"},
 		{name: "unknown field", block: `{"consecutive_failures":2,"cooldown_ms":10,"max_ejected":1,"probes":2}`, field: "probes"},
 	} {

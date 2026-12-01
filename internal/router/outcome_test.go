@@ -594,6 +594,26 @@ func TestPassiveOutcomeNeutralLog(t *testing.T) {
 	}
 }
 
+func TestPassiveOutcomeAmbiguousLog(t *testing.T) {
+	var output bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	upstream := startActiveWorkServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Connection", "Upgrade")
+		w.Header().Set("Upgrade", "websocket")
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	}))
+	f := startOutcomeServer(t, proxyTestConfig(t, upstream.URL), nil)
+	if got := f.response(); got.status != http.StatusBadGateway || got.err != nil {
+		t.Fatalf("reply = %+v, want 502", got)
+	}
+	f.assert(OutcomeAmbiguous, nil)
+	if got := output.String(); strings.Contains(got, "backend ") || !strings.Contains(got, "proxy forwarding") {
+		t.Fatalf("log = %q, want a neutral forwarding error", got)
+	}
+}
+
 func TestPassiveOutcomeNoRetry(t *testing.T) {
 	var calls atomic.Int32
 	upstream := startActiveWorkServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
