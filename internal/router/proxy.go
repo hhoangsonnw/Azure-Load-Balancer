@@ -12,7 +12,39 @@ import (
 	"time"
 )
 
-func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
+type proxyOptions struct {
+	consumers []func(Outcome)
+	passive   func(PassiveEvent)
+}
+
+type ProxyOption func(*proxyOptions)
+
+// WithOutcomeConsumer registers a callback for requests that contacted upstream.
+// Callbacks can run concurrently across requests.
+func WithOutcomeConsumer(consumer func(Outcome)) ProxyOption {
+	return func(options *proxyOptions) {
+		if consumer != nil {
+			options.consumers = append(options.consumers, consumer)
+		}
+	}
+}
+
+// WithPassiveEvents registers a callback for passive health decisions.
+// Callbacks run outside the state lock and can run concurrently across requests.
+func WithPassiveEvents(observe func(PassiveEvent)) ProxyOption {
+	return func(options *proxyOptions) { options.passive = observe }
+}
+
+func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOption) http.Handler {
+	var settings proxyOptions
+	for _, option := range options {
+		option(&settings)
+	}
+	var passive *passiveHealth
+	if cfg.PassiveHealth != nil {
+		passive = newPassiveHealth(*cfg.PassiveHealth, cfg.Backends, settings.passive)
+	}
+	observeOutcomes := passive != nil || len(settings.consumers) > 0
 	observer, _ := policy.(LatencyObserver)
 	deadlineMS := cfg.Transport.ForwardDeadlineMS
 	if deadlineMS == 0 {
@@ -21,8 +53,12 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 	forwardTimeout := time.Duration(deadlineMS) * time.Millisecond
 	proxies := make(map[*Backend]*httputil.ReverseProxy, len(cfg.Backends))
 	for _, backend := range cfg.Backends {
+		var transport http.RoundTripper = newTransport(cfg.Transport)
+		if observeOutcomes {
+			transport = outcomeTransport{transport}
+		}
 		proxies[backend] = &httputil.ReverseProxy{
-			Transport: newTransport(cfg.Transport),
+			Transport: transport,
 			Rewrite: func(req *httputil.ProxyRequest) {
 				req.SetURL(backend.URL)
 				req.SetXForwarded()
@@ -44,13 +80,14 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 				return nil
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-				log.Printf("backend %s: %q", backend.Name, err)
+				log.Printf("proxy forwarding to %s: %q", backend.Name, err)
 				writeEmpty(w, http.StatusBadGateway)
 			},
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := cfg.Routes.Classify(r.URL.Path); !ok {
+		class, ok := cfg.Routes.Classify(r.URL.Path)
+		if !ok {
 			writeEmpty(w, http.StatusNotFound)
 			return
 		}
@@ -78,7 +115,15 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(data))
 		}
 
-		backend, class, err := Choose(registry, cfg.Routes, policy, r.URL.Path)
+		var ticket passiveTicket
+		var backend *Backend
+		var err error
+		if passive == nil {
+			backend, err = pickEligible(policy, class, registry.Eligible())
+		} else {
+			ticket, err = passive.choose(registry, policy, class)
+			backend = ticket.backend
+		}
 		switch {
 		case err == ErrUnmappedRoute:
 			writeEmpty(w, http.StatusNotFound)
@@ -92,6 +137,27 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			return
 		}
 		proxy := proxies[backend]
+		var observation *forwardingObservation
+		var returned bool
+		if observeOutcomes {
+			defer func() {
+				outcome := Outcome{Class: class, Backend: backend}
+				if observation != nil {
+					outcome.Kind = observation.terminal(returned)
+				}
+				if passive != nil {
+					passive.finish(ticket, outcome)
+				}
+				if outcome.Kind != OutcomeNone {
+					for _, consume := range settings.consumers {
+						consume(outcome)
+					}
+				}
+			}()
+			if passive != nil && ticket.kind == passiveProbe {
+				passive.emit(PassiveProbeStarted, Outcome{Class: class, Backend: backend})
+			}
+		}
 		var copied *responseCopy
 		var start time.Time
 		if observer != nil {
@@ -111,10 +177,27 @@ func NewProxy(cfg Config, registry *Registry, policy Policy) http.Handler {
 			proxy = &observedProxy
 			start = time.Now()
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), forwardTimeout)
+		deadline := time.Now().Add(forwardTimeout)
+		ctx, cancel := context.WithDeadline(r.Context(), deadline)
 		defer cancel()
+		if observeOutcomes {
+			observation = &forwardingObservation{
+				client:   r.Context(),
+				forward:  ctx,
+				deadline: deadline,
+				upload:   r.ContentLength != 0,
+				unread:   max(r.ContentLength, 0), // Chunked bodies were buffered above.
+			}
+			ctx = context.WithValue(ctx, observationKey{}, observation)
+			w = forwardWriter{ResponseWriter: w, observation: observation}
+		}
+		forwarded := r.WithContext(ctx)
+		if observation != nil && observation.unread > 0 {
+			forwarded.Body = forwardBody{ReadCloser: r.Body, observation: observation, operation: clientRead}
+		}
 		defer registry.Reserve(backend.Name)()
-		proxy.ServeHTTP(w, r.WithContext(ctx))
+		proxy.ServeHTTP(w, forwarded)
+		returned = true
 		if copied != nil && copied.bodyComplete && !copied.writeFailed && r.Context().Err() == nil {
 			observer.Observe(class, backend, time.Since(start))
 		}

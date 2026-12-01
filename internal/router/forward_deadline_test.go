@@ -342,7 +342,7 @@ type forwardDeadlineTest struct {
 	writeErrors chan forwardWriteFailure
 }
 
-func startForwardDeadlineTest(t *testing.T, read, write, header, forward int, upstreamHandler http.HandlerFunc) *forwardDeadlineTest {
+func startForwardDeadlineTest(t *testing.T, read, write, header, forward int, upstreamHandler http.HandlerFunc, options ...ProxyOption) *forwardDeadlineTest {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	f := &forwardDeadlineTest{
@@ -374,7 +374,7 @@ func startForwardDeadlineTest(t *testing.T, read, write, header, forward int, up
 	reg := NewRegistry(cfg.Backends)
 	setEligible(t, reg, f.backend, true)
 	f.policy = &lrtRecordingPolicy{NewLeastResponseTime(reg, cfg.LRTEWMAAlpha), make(chan lrtSample, 4)}
-	proxy := NewProxy(cfg, reg, f.policy)
+	proxy := NewProxy(cfg, reg, f.policy, options...)
 	server := httptest.NewUnstartedServer(nil)
 	server.Config = NewServer(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.started <- time.Now()
