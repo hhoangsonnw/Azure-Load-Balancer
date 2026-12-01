@@ -2,7 +2,8 @@
 
 **Status:** approved (OQ-49, EV-77, as of commit d7561e1), except what names OQ-46, OQ-47 or OQ-51,
 which stays proposed. Direction approved (EV-59); owner decisions of EV-64, EV-67 and EV-70 applied.
-**Nothing is implemented.** Background:
+Implemented: §13 (PB-53) and §2 to §7 (PB-48,
+EV-108); §8, §9, §11 and §14 are not. Background:
 `docs/research/2026-11-29-failure-aware-routing.md`. Pilot plan:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 

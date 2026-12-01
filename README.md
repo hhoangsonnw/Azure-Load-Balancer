@@ -166,15 +166,18 @@ observability/        dashboards (planned, empty)
 
 ## Known limitations
 
-- A worker that passes `/readyz` but fails requests stays in rotation (no passive failure detection yet).
-- `lrt` can keep preferring a worker that only fails, and does not remeasure a worker that once
-  looked slow. Do not treat its results as a final baseline.
+- A worker that passes `/readyz` but fails requests stays in rotation in the lab. Passive failure
+  detection is built, but the lab configs have no `passive_health` block yet (its values come from
+  pilots).
+- Without passive health, `lrt` can keep preferring a worker that only fails. With or without it,
+  `lrt` does not remeasure a worker that once looked slow. Do not treat its results as a final
+  baseline.
 - The proxy exports no metrics, and there is no Prometheus or Grafana yet.
 - Everything runs locally; nothing has been validated on Azure by this code.
 
 ## Roadmap
 
-1. Passive failure detection, and monitoring with Prometheus and Grafana
+1. Passive failure detection pilots, and monitoring with Prometheus and Grafana
 2. HALB
 3. Calibration, then the frozen local evaluation runs
 4. v0.1: local results and write-up

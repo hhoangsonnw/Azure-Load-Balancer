@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (owner ordered the merge and push of the repository cleanup, EV-101, EV-102; PB-53 merged, EV-100)
+**Last updated:** 2026-12-01 (PB-48 done on branch `pb-48-passive-health`, not merged or pushed, EV-108; cleanup merged and pushed, EV-102)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-48 (passive health core) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99); the owner ordered its merge into `main` (EV-100). PB-47 is done and merged (EV-95, EV-96). PB-54 waits for OQ-47 load values; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** after PB-48 is merged: PB-18 (learning, owner-led) is ready now; PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -23,9 +23,10 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Lab proxy and integration test (EV-40, EV-41): Compose service `proxy` (`deploy/proxy.Dockerfile`, `config/proxy.compose.json`, published 127.0.0.1:18080); stop it before running the proxy on the host. The two proxy configs may differ only in listen and backend URLs (`TestComposeConfigParity`). `make test-integration` (needs Docker, not part of `make check`) sends 20 requests/s, stops worker2 and requires exclusion within 5 s. After a fresh start backends take about 4 s to become eligible.
 - AC-09 is judged from client outcomes; per-request backend assignment is recorded in PB-18 (EV-44).
 - Baseline policies (EV-52, EV-53): `-policy rr` (default), `wrr` (`SmoothWRR`, optional backend `weight`, omitted 1; a fresh cycle whenever the eligible set changes), `lr` (`NewLeastRequests(registry)`, fewest in-flight, rotating ties). Compose: `POLICY=lr docker compose ... up`. The forwarding deadline came later (OQ-23; PB-53, below).
-- Forwarding deadline (EV-99): `transport.forward_deadline_ms` (15000 when omitted, set in both lab configs, part of `config_hash`), one context deadline per forwarded request; loading requires response-header timeout < deadline and read timeout + deadline < write timeout. No retries; no passive health yet (PB-48).
+- Forwarding deadline (EV-99): `transport.forward_deadline_ms` (15000 when omitted, set in both lab configs, part of `config_hash`), one context deadline per forwarded request; loading requires response-header timeout < deadline and read timeout + deadline < write timeout. No retries.
 - `lrt` and `p2c` (EV-54, EV-58): `-policy lrt` (EWMA of successful full replies per backend and class, factor `lrt_ewma_alpha`, default 0.2) and `p2c` (`-seed`, default 1); the proxy feeds samples through the optional `LatencyObserver`.
-- **Known `lrt` limitations, open (EV-56, PB-48 to PB-52):** a backend that only fails stays "fastest" (F-A); a fast backend that starts failing keeps its average (F-B); a slower-measured backend is never remeasured (F-C). Do not use `lrt` results as a final baseline until resolved. Design (approved, EV-77; not implemented): `docs/adr/ADR-11-passive-health.md`; pilot: `docs/research/2026-11-29-pb50-pilot-plan.md`.
+- Passive health core (PB-48, EV-108): optional `passive_health` block (`consecutive_failures`, `cooldown_ms`, `max_ejected`, all required, no defaults); `internal/router/passive.go` (state machine, cap, one recovery probe, fail-open) and `outcome.go` (one classification per forwarded request). `NewProxy` options `WithOutcomeConsumer` (PB-20 error term) and `WithPassiveEvents` (callbacks must not panic; run outside the lock, so unordered). **Neither lab config has the block, so the lab behaves as before.** PB-49 still needs the event lines, generation, failure-run length and cooldown end in events. Limitations: a Content-Length upload that cannot finish is ambiguous also when the backend half-closed or replied garbled (OQ-78); a complete reply crossing the deadline is neutral (OQ-75).
+- **Known `lrt` limitations (EV-56, PB-48 to PB-52):** a backend that only fails stays "fastest" (F-A) and a fast backend that starts failing keeps its average (F-B) whenever passive health is off, as in the lab now; with the block on, ejection removes such a backend in tests (L-1 and the cap still apply). A slower-measured backend is never remeasured (F-C, PB-51). Do not use `lrt` results as a final baseline until resolved. Design (approved, EV-77): `docs/adr/ADR-11-passive-health.md`; pilot: `docs/research/2026-11-29-pb50-pilot-plan.md`.
 - k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`.
 - Pilot procedure and run record (EV-80, EV-88): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` (needs Docker, Go, git; optional `SCENARIO`) recreates the lab, runs `experiments/k6/pilot.js` in the pinned Compose `k6` service and writes `results/raw/<name>/` (env.json, summary.json, k6.log, k6_cpu.log, services.log, checks.json) plus one row in `results/runs.csv` (25 fields of blueprint §07). `internal/runrecord` and `cmd/runrecord` hold the validity rules, `config_hash` (proxy and worker config files) and `git_commit` (`-dirty` makes a run invalid); `experiments/analysis/runs.py` reads the table. `run_valid` and `invalid_reason` decide; a run name is used once. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused. Earlier PB-16 results are the flat `results/raw/pb16-*.json` files.
 - Run record limits, open (EV-88): `cpu_sd` is `unavailable`; sampler coverage has no limit (OQ-68); closing the terminal during k6 loses the k6 summary; commit and config hash are read before the build; SIGKILL leaves no row; a worker excluded by health checks while still running is not detected (EV-80).
@@ -33,7 +34,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- HALB, backend failure ejection, metrics on the proxy, any evaluation results (existing runs are learning, verification or pilot data). `make lab` is a stub that exits 1.
+- HALB, passive-health pilot values and per-run event files, metrics on the proxy, any evaluation results (existing runs are learning, verification or pilot data). `make lab` is a stub that exits 1.
 
 ## Last session
 - Earlier sessions: see `07_Evidence_Log.md`.
@@ -44,6 +45,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
 - 2026-12-01: README rewritten and repository cleanup applied on the owner's request (EV-101).
 - 2026-12-01: owner ordered the merge of the cleanup into `main` and the push; items 5 to 7 are kept, the owner's uncommitted files stay local (EV-102).
+- 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done, awaiting the owner's merge.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -128,3 +130,4 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-75 | A 2xx or 3xx reply that is copied whole but crosses the forwarding deadline is classed client or ambiguous (ADR-11 §13 table, which AC-44 points to), while the §5 success row also matches and `lrt` samples it. Which class? | PB-48 | None; ask (EV-105) | answered: keep neutral, as the §13 table gives it (EV-106) |
 | OQ-76 | A backend resets the connection before headers while the proxy is still uploading: ambiguous (AC-44, EV-70: unfinished upload, responsibility not established) or backend failure (ADR-11 §5: reset before headers)? Today the class depends on request framing | PB-48 | None; ask (EV-105) | answered: ambiguous for both framings (EV-106) |
 | OQ-77 | A failed recovery probe is reported as `ejected` after `probe_result`; ADR-11 §8 names no reopen event, and this affects the run-length field and first-ejection time of the event file | PB-49 | None; ask (EV-105) | open |
+| OQ-78 | During an unfinished Content-Length upload, a backend half-close or malformed reply also ends ambiguous (Go returns the write error), while ADR-11 §5 lists both as backend failure and AC-44 makes an unfinished upload ambiguous | PB-48 | None; ask | answered: keep ambiguous, a known limitation (EV-107) |
