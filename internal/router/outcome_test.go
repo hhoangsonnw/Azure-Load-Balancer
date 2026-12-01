@@ -320,6 +320,21 @@ func TestPassiveOutcomeUploadReset(t *testing.T) {
 	}
 }
 
+func TestPassiveOutcomeReadFromUploadFailure(t *testing.T) {
+	o := &forwardingObservation{
+		client:    t.Context(),
+		forward:   t.Context(),
+		deadline:  time.Now().Add(time.Hour),
+		contact:   true,
+		connected: true,
+		upload:    true,
+	}
+	o.recordRoundTrip(nil, &net.OpError{Op: "readfrom", Net: "tcp", Err: syscall.ECONNRESET})
+	if got := o.terminal(true); got != OutcomeAmbiguous {
+		t.Fatalf("outcome = %d, want ambiguous for a failed upload ReadFrom", got)
+	}
+}
+
 func TestPassiveOutcomeDeadline(t *testing.T) {
 	const (
 		header  = 250
