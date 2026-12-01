@@ -79,6 +79,6 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·
-local lab: `docker compose -f deploy/compose.yaml up -d --build` (`make lab` is not implemented
-yet) · `make test-integration` (needs Docker). Azure: read-only `az … list/show`,
+local lab: `docker compose -f deploy/compose.yaml up -d --build`, or with Prometheus and Grafana
+`make lab` (8 Docker CPUs) · `make test-integration` (needs Docker). Azure: read-only `az … list/show`,
 `terraform validate` and `terraform plan` only.

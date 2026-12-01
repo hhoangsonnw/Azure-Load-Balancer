@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-48 done, EV-108; the owner ordered its merge into `main`, the cleanup and the push, EV-109; cleanup merged and pushed, EV-102)
+**Last updated:** 2026-12-01 (PB-18 done on branch `pb-18-monitoring`, not merged or pushed, EV-112; PB-48 merged, EV-109)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-18 (learning, owner-led) is ready now; PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** after PB-18 is merged: PB-19 (worker CPU sampling; start by proposing options for OQ-03, the owner picks); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -31,10 +31,11 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Pilot procedure and run record (EV-80, EV-88): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` (needs Docker, Go, git; optional `SCENARIO`) recreates the lab, runs `experiments/k6/pilot.js` in the pinned Compose `k6` service and writes `results/raw/<name>/` (env.json, summary.json, k6.log, k6_cpu.log, services.log, checks.json) plus one row in `results/runs.csv` (25 fields of blueprint §07). `internal/runrecord` and `cmd/runrecord` hold the validity rules, `config_hash` (proxy and worker config files) and `git_commit` (`-dirty` makes a run invalid); `experiments/analysis/runs.py` reads the table. `run_valid` and `invalid_reason` decide; a run name is used once. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused. Earlier PB-16 results are the flat `results/raw/pb16-*.json` files.
 - Run record limits, open (EV-88): `cpu_sd` is `unavailable`; sampler coverage has no limit (OQ-68); closing the terminal during k6 loses the k6 summary; commit and config hash are read before the build; SIGKILL leaves no row; a worker excluded by health checks while still running is not detected (EV-80).
 - Weak-worker pilot (EV-92 to EV-95): `experiments/pilot.sh` options `TARGET`, `WEAK` (none, a, b, c) and `MIX` (light, e04), overlays `deploy/weak-{a,b,c}.yaml`, `workers.json` per run (`experiments/README.md`). E05 uses option A, `--cpus 0.5` (ADR-10). Runs `pb47-climb-*` and `pb47-lat-*` are pilot data only (NFR-04); sustainable rate 1400 requests/s unweakened, 700 for A.
-- No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
+- Monitoring (PB-18, EV-112): the proxy serves `GET /metrics` on its own listener (`internal/metrics`: `proxy_requests_total{backend,class,code}` with code `aborted` for cut replies, `proxy_request_duration_seconds`, `proxy_routing_decisions_total`, `proxy_backend_state` 0/1/2); no route may use `/metrics`. `-assignment-log` (Compose `ASSIGNMENT_LOG`, off by default) writes one JSON line per assignment. `make lab` starts the lab plus Prometheus (19090, 2 s scrape) and Grafana (13000, anonymous viewer; the image's default admin password is unchanged, port bound to 127.0.0.1) on CPUs 6,7; needs 8 Docker CPUs. Dashboard `observability/dashboards/cloudadapt.json`; evidence in `observability/evidence/`. Limits: "Fallback rate" is empty until HALB; passive health state and injected fault times are not shown (PB-49); a pilot run does not stop monitoring (OQ-85).
+- The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- HALB, passive-health pilot values and per-run event files, metrics on the proxy, any evaluation results (existing runs are learning, verification or pilot data). `make lab` is a stub that exits 1.
+- HALB, passive-health pilot values and per-run event files, any evaluation results (existing runs are learning, verification or pilot data).
 
 ## Last session
 - Earlier sessions: see `07_Evidence_Log.md`.
@@ -47,6 +48,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner ordered the merge of the cleanup into `main` and the push; items 5 to 7 are kept, the owner's uncommitted files stay local (EV-102).
 - 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done (EV-108).
 - 2026-12-01: owner ordered the merge of PB-48 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-109).
+- 2026-12-01: PB-18 built by the agent on the owner's choice (EV-110, EV-111) and done (AC-19, EV-112); awaiting the owner's merge.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -138,3 +140,4 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-82 | Prometheus scrape interval for the lab: no file gives a value (the tool default is 1 minute, longer than the 2 s readiness probe) | PB-18 | None; ask | answered: every 2 s (EV-111) |
 | OQ-83 | Grafana reads provisioning files only with a `.yaml` or `.yml` name, while OR-09 and `AGENTS.md` allow no YAML but Compose files | PB-18 | None; ask | answered: allow the two Grafana provisioning files, JSON syntax inside, as an exception (EV-111) |
 | OQ-84 | When the per-request backend assignment record is on: always, or on in `make lab` and off in pilot and measured runs | PB-18 | None; ask | answered: on in `make lab` and the failover check, off in pilot and measured runs unless asked (EV-111) |
+| OQ-85 | Do measured runs keep Prometheus and Grafana running? Today a pilot run does not stop them, and the run record does not say whether they ran | PB-24 | None; ask (EV-112) | open |
