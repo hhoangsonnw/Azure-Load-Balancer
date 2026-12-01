@@ -20,7 +20,7 @@ type proxyOptions struct {
 type ProxyOption func(*proxyOptions)
 
 // WithOutcomeConsumer registers a callback for requests that contacted upstream.
-// Callbacks can run concurrently across requests.
+// Callbacks can run concurrently across requests and must not panic.
 func WithOutcomeConsumer(consumer func(Outcome)) ProxyOption {
 	return func(options *proxyOptions) {
 		if consumer != nil {
@@ -30,7 +30,7 @@ func WithOutcomeConsumer(consumer func(Outcome)) ProxyOption {
 }
 
 // WithPassiveEvents registers a callback for passive health decisions.
-// Callbacks run outside the state lock and can run concurrently across requests.
+// Callbacks run outside the state lock, can run concurrently across requests, and must not panic.
 func WithPassiveEvents(observe func(PassiveEvent)) ProxyOption {
 	return func(options *proxyOptions) { options.passive = observe }
 }

@@ -20,6 +20,7 @@ func TestPassiveProbationRelease(t *testing.T) {
 		{"reply", OutcomeSuccess, nil},
 		{"client status", OutcomeClient, nil},
 		{"rejection", OutcomeNone, nil},
+		{"forbidden trailer", OutcomeNone, nil},
 		{"cancel", OutcomeClient, nil},
 		{"panic", OutcomeAmbiguous, http.ErrAbortHandler},
 	} {
@@ -56,10 +57,14 @@ func TestPassiveProbationRelease(t *testing.T) {
 				if got := f.response(); got.status != 204 || got.err != nil {
 					t.Fatalf("probe reply = %+v, want 204", got)
 				}
-			case "rejection":
+			case "rejection", "forbidden trailer":
 				conn := dialAdversarial(t, f.ctx, f.server)
 				defer conn.Close()
-				writeAdversarial(t, conn, "CONNECT /light HTTP/1.1\r\nHost: proxy\r\n\r\n")
+				wire := "CONNECT /light HTTP/1.1\r\nHost: proxy\r\n\r\n"
+				if tc.name == "forbidden trailer" {
+					wire = undeclaredTrailerRequest + "Content-Length: 1\r\n\r\n"
+				}
+				writeAdversarial(t, conn, wire)
 				res := readAdversarialWire(t, bufio.NewReader(conn))
 				res.Body.Close()
 				if res.StatusCode != 502 {

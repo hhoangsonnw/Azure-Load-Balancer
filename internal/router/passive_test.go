@@ -279,6 +279,61 @@ func TestPassiveConcurrency(t *testing.T) {
 	})
 }
 
+func TestPassiveProbationLongestWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newPassiveFixture(t, 2, 1, 2)
+		backendZero := f.take(0, passiveNormal)
+		f.finish(f.take(1, passiveNormal), OutcomeBackendFailure, PassiveEjected)
+		time.Sleep(time.Nanosecond)
+		f.finish(backendZero, OutcomeBackendFailure, PassiveEjected)
+		time.Sleep(f.cooldown())
+		f.take(1, passiveProbe)
+		f.take(0, passiveProbe)
+	})
+}
+
+func TestPassiveContractCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newPassiveFixture(t, 2, 1, 1)
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure, PassiveEjected)
+		for range 2 {
+			time.Sleep(f.cooldown() - time.Nanosecond)
+			f.take(1, passiveNormal)
+			time.Sleep(time.Nanosecond)
+			f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+		}
+	})
+}
+
+func TestPassiveContractConcurrentThreshold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newPassiveFixture(t, 1, 2, 1)
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure)
+		events := make(chan PassiveEvent, 2)
+		f.health.observe = func(event PassiveEvent) { events <- event }
+		start := make(chan struct{})
+		var workers sync.WaitGroup
+		for range 2 {
+			ticket := f.take(0, passiveNormal)
+			workers.Go(func() {
+				<-start
+				f.health.finish(ticket, Outcome{ClassLight, ticket.backend, OutcomeBackendFailure})
+			})
+		}
+		close(start)
+		workers.Wait()
+		close(events)
+		var kinds []PassiveEventKind
+		for event := range events {
+			kinds = append(kinds, event.Kind)
+		}
+		slices.Sort(kinds)
+		if want := []PassiveEventKind{PassiveEjected, PassiveIgnored}; !slices.Equal(kinds, want) {
+			t.Fatalf("events = %v, want one ejection and one stale outcome", kinds)
+		}
+	})
+}
+
 func TestPassiveContractSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newPassiveFixture(t, 1, 1, 1)
@@ -325,6 +380,22 @@ func TestPassiveContractStreak(t *testing.T) {
 	})
 }
 
+func TestPassiveContractBlockedEjectionRetainsStreak(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newPassiveFixture(t, 2, 2, 1)
+		f.ready(1, false)
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure)
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure, PassiveEjected)
+		f.ready(1, true)
+		f.finish(f.take(1, passiveNormal), OutcomeBackendFailure)
+		f.finish(f.take(1, passiveNormal), OutcomeBackendFailure, PassiveEjectionBlocked)
+		time.Sleep(f.cooldown())
+		f.finish(f.take(0, passiveProbe), OutcomeSuccess, PassiveProbeResult, PassiveClosed)
+		f.ready(0, false)
+		f.finish(f.take(1, passiveNormal), OutcomeBackendFailure, PassiveEjected)
+	})
+}
+
 func TestPassiveContractConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name, block, field string
@@ -338,6 +409,7 @@ func TestPassiveContractConfig(t *testing.T) {
 		{name: "missing cooldown", block: `{"consecutive_failures":2,"max_ejected":1}`, field: "cooldown_ms"},
 		{name: "missing cap", block: `{"consecutive_failures":2,"cooldown_ms":10}`, field: "max_ejected"},
 		{name: "zero threshold", block: `{"consecutive_failures":0,"cooldown_ms":10,"max_ejected":1}`, field: "consecutive_failures"},
+		{name: "negative threshold", block: `{"consecutive_failures":-1,"cooldown_ms":10,"max_ejected":1}`, field: "consecutive_failures"},
 		{name: "null threshold", block: `{"consecutive_failures":null,"cooldown_ms":10,"max_ejected":1}`, field: "consecutive_failures"},
 		{name: "zero cooldown", block: `{"consecutive_failures":2,"cooldown_ms":0,"max_ejected":1}`, field: "cooldown_ms"},
 		{name: "negative cooldown", block: `{"consecutive_failures":2,"cooldown_ms":-1,"max_ejected":1}`, field: "cooldown_ms"},

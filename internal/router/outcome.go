@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -130,6 +131,17 @@ func (o *forwardingObservation) end(op operation, n int, err error) {
 type outcomeTransport struct{ http.RoundTripper }
 
 func (t outcomeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Undeclared trailers can arrive while buffering the incoming body.
+	// Reject forbidden keys before Transport starts acquiring a connection.
+	for key := range req.Trailer {
+		switch http.CanonicalHeaderKey(key) {
+		case "Content-Length", "Transfer-Encoding", "Trailer":
+			if req.Body != nil {
+				req.Body.Close()
+			}
+			return nil, fmt.Errorf("invalid Trailer key %q", key)
+		}
+	}
 	o := req.Context().Value(observationKey{}).(*forwardingObservation)
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) {
@@ -170,9 +182,10 @@ func (o *forwardingObservation) recordRoundTrip(resp *http.Response, err error) 
 		o.transportErr = OutcomeClient
 	case o.requestErr != OutcomeNone:
 		o.transportErr = o.requestErr
-	case o.connected && o.upload && errors.As(err, &networkErr) && networkErr.Op == "write":
-		// A socket write error during an upload does not establish who
-		// blocked the send. WroteRequest can run before the final flush.
+	case o.connected && o.upload && errors.As(err, &networkErr) &&
+		(networkErr.Op == "write" || networkErr.Op == "readfrom"):
+		// TCPConn.ReadFrom wraps write errors during fixed-length uploads.
+		// A failed upload write leaves attribution ambiguous.
 		o.transportErr = OutcomeAmbiguous
 	default:
 		// Connect failure, response-header timeout, or a failed response read.

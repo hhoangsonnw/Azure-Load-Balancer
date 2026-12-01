@@ -190,6 +190,8 @@ func TestPassiveOutcomeResponses(t *testing.T) {
 	})
 }
 
+const undeclaredTrailerRequest = "POST /light HTTP/1.1\r\nHost: proxy\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n"
+
 func TestPassiveOutcomeRejections(t *testing.T) {
 	var calls atomic.Int32
 	upstream := startActiveWorkServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -214,6 +216,9 @@ func TestPassiveOutcomeRejections(t *testing.T) {
 		{"CONNECT", "CONNECT /light HTTP/1.1\r\nHost: proxy\r\n\r\n", 502},
 		{"non-ASCII upgrade", "GET /light HTTP/1.1\r\nHost: proxy\r\nConnection: Upgrade\r\nUpgrade: ü\r\n\r\n", 502},
 		{"transport header check", "GET /light?invalid-header HTTP/1.1\r\nHost: proxy\r\n\r\n", 502},
+		{"undeclared Content-Length trailer", undeclaredTrailerRequest + "Content-Length: 1\r\n\r\n", 502},
+		{"undeclared Transfer-Encoding trailer", undeclaredTrailerRequest + "Transfer-Encoding: chunked\r\n\r\n", 502},
+		{"undeclared Trailer trailer", undeclaredTrailerRequest + "Trailer: X-Test\r\n\r\n", 502},
 		{"unmapped", "GET /unmapped HTTP/1.1\r\nHost: proxy\r\n\r\n", 404},
 		{"chunked read error", "POST /light HTTP/1.1\r\nHost: proxy\r\nTransfer-Encoding: chunked\r\n\r\ninvalid\r\n", 400},
 		{"oversized", "POST /light HTTP/1.1\r\nHost: proxy\r\nContent-Length: 5\r\n\r\n12345", 413},
@@ -227,7 +232,9 @@ func TestPassiveOutcomeRejections(t *testing.T) {
 			if res.StatusCode != tc.status {
 				t.Fatalf("reply = %d, want %d", res.StatusCode, tc.status)
 			}
-			f.assert(OutcomeNone, nil)
+			subtest := *f
+			subtest.t = t
+			subtest.assert(OutcomeNone, nil)
 			if calls.Load() != 0 || len(f.events) != 0 {
 				t.Fatal("rejected request contacted upstream or changed passive state")
 			}
@@ -245,6 +252,71 @@ func TestPassiveOutcomeRejections(t *testing.T) {
 	f.assert(OutcomeBackendFailure, nil)
 	if event := awaitAdversarial(t, f.ctx, f.events, "first ejection"); event.Kind != PassiveEjected {
 		t.Fatalf("event = %+v, want ejection on first contacted request", event)
+	}
+}
+
+func TestPassiveOutcomeUploadReset(t *testing.T) {
+	const size = 64 << 20
+	for _, tc := range []struct {
+		name   string
+		length int64
+	}{
+		{"Content-Length", size},
+		{"chunked", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), activeWorkTimeout)
+			defer cancel()
+			reset := make(chan struct{})
+			upstream := startActiveWorkServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(reset)
+				var first [1]byte
+				if _, err := io.ReadFull(r.Body, first[:]); err != nil || first[0] != 'a' || r.ContentLength != tc.length {
+					t.Errorf("upstream prefix = %q, length = %d, error = %v", first, r.ContentLength, err)
+					return
+				}
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.Close()
+				if err := conn.(*net.TCPConn).SetLinger(0); err != nil {
+					t.Error(err)
+				}
+			}))
+
+			// Keep the remainder unsent until the peer has reset the socket.
+			tail := io.LimitReader(readerFunc(func(p []byte) (int, error) {
+				select {
+				case <-reset:
+					clear(p)
+					return len(p), nil
+				case <-ctx.Done():
+					return 0, ctx.Err()
+				}
+			}), size-1)
+			deadline, _ := ctx.Deadline()
+			o := &forwardingObservation{client: t.Context(), forward: ctx, deadline: deadline, upload: true}
+			req, err := http.NewRequestWithContext(context.WithValue(ctx, observationKey{}, o),
+				http.MethodPost, upstream.URL, io.MultiReader(strings.NewReader("a"), tail))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.ContentLength = tc.length
+			transport := newTransport(proxyTestConfig(t, upstream.URL).Transport)
+			t.Cleanup(transport.CloseIdleConnections)
+			resp, err := (outcomeTransport{transport}).RoundTrip(req)
+			if resp != nil {
+				resp.Body.Close()
+			}
+			if resp != nil || err == nil || ctx.Err() != nil {
+				t.Fatalf("RoundTrip = %v, %v, context = %v, want upstream reset before reply", resp, err, ctx.Err())
+			}
+			if got := o.terminal(true); got != OutcomeAmbiguous {
+				t.Fatalf("outcome = %d, want ambiguous after reset: %v", got, err)
+			}
+		})
 	}
 }
 
@@ -440,6 +512,24 @@ func TestPassiveOutcomeDeadlinePhases(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestPassiveOutcomeCancelObservedAfterDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		deadline := time.Now().Add(time.Second)
+		forward, stop := context.WithDeadline(client, deadline)
+		defer stop()
+		o := &forwardingObservation{client: client, forward: forward, deadline: deadline, contact: true, status: 200}
+		o.begin(upstreamRead)
+		cancel()
+		time.Sleep(time.Until(deadline) + time.Nanosecond)
+		o.end(upstreamRead, 0, io.ErrUnexpectedEOF)
+		if got := o.terminal(false); got != OutcomeClient {
+			t.Fatalf("outcome = %d, want client cancel before deadline", got)
+		}
+	})
 }
 
 func TestPassiveOutcomePrecedence(t *testing.T) {
