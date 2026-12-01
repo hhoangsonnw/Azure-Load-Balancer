@@ -45,6 +45,32 @@ type Config struct {
 	Transport     TransportConfig
 	LRTEWMAAlpha  float64
 	PassiveHealth *PassiveHealthConfig
+	HALB          *HALBConfig
+}
+
+type HALBConfig struct {
+	ReferenceLatencyMS ClassValues[float64] `json:"reference_latency_ms"`
+	CapacityUnits      int                  `json:"capacity_units"`
+	CostUnits          ClassValues[int]     `json:"cost_units"`
+	ErrorAwareness     bool                 `json:"error_awareness"`
+}
+
+// ClassValues holds one value per request class.
+type ClassValues[T int | float64] struct {
+	Light T `json:"light"`
+	CPU   T `json:"cpu"`
+	IO    T `json:"io"`
+}
+
+func (v ClassValues[T]) forClass(class Class) T {
+	switch class {
+	case ClassCPU:
+		return v.CPU
+	case ClassIO:
+		return v.IO
+	default:
+		return v.Light
+	}
 }
 
 type PassiveHealthConfig struct {
@@ -85,6 +111,7 @@ func LoadConfig(r io.Reader) (Config, error) {
 		} `json:"transport"`
 		LRTEWMAAlpha  *float64        `json:"lrt_ewma_alpha"`
 		PassiveHealth json.RawMessage `json:"passive_health"`
+		HALB          json.RawMessage `json:"halb"`
 	}
 	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
@@ -219,5 +246,61 @@ func LoadConfig(r io.Reader) (Config, error) {
 			return Config{}, errors.New("passive_health.max_ejected must be positive")
 		}
 	}
-	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha, PassiveHealth: passive}, nil
+	var halb *HALBConfig
+	if fields.HALB != nil {
+		var err error
+		halb, err = loadHALBConfig(fields.HALB)
+		if err != nil {
+			return Config{}, fmt.Errorf("halb: %w", err)
+		}
+	}
+	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha, PassiveHealth: passive, HALB: halb}, nil
+}
+
+func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
+	enabled := true
+	fields := &struct {
+		ReferenceLatencyMS ClassValues[float64] `json:"reference_latency_ms"`
+		CapacityUnits      int                  `json:"capacity_units"`
+		CostUnits          json.RawMessage      `json:"cost_units"`
+		ErrorAwareness     *bool                `json:"error_awareness"`
+	}{ErrorAwareness: &enabled}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return nil, errors.New("expected an object")
+	}
+	if fields.CapacityUnits <= 0 {
+		return nil, errors.New("capacity_units must be a positive integer")
+	}
+	if fields.ErrorAwareness == nil {
+		return nil, errors.New("error_awareness must be a boolean")
+	}
+	cost := ClassValues[int]{Light: 1, CPU: 4, IO: 2}
+	if fields.CostUnits != nil {
+		cost = ClassValues[int]{}
+		decoder = json.NewDecoder(bytes.NewReader(fields.CostUnits))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&cost); err != nil {
+			return nil, fmt.Errorf("cost_units: %w", err)
+		}
+	}
+	for _, class := range [...]Class{ClassLight, ClassCPU, ClassIO} {
+		reference := fields.ReferenceLatencyMS.forClass(class)
+		if !(reference > 0) || math.IsInf(reference, 0) {
+			return nil, fmt.Errorf("reference_latency_ms.%s must be finite and positive", class)
+		}
+		if cost.forClass(class) <= 0 {
+			return nil, fmt.Errorf("cost_units.%s must be a positive integer", class)
+		}
+	}
+	return &HALBConfig{
+		ReferenceLatencyMS: fields.ReferenceLatencyMS,
+		CapacityUnits:      fields.CapacityUnits,
+		CostUnits:          cost,
+		ErrorAwareness:     *fields.ErrorAwareness,
+	}, nil
 }

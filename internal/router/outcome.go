@@ -30,6 +30,11 @@ type Outcome struct {
 	Kind    OutcomeKind
 }
 
+// OutcomeObserver receives the outcomes classified by the proxy.
+type OutcomeObserver interface {
+	ObserveOutcome(Outcome)
+}
+
 type operation uint8
 
 const (

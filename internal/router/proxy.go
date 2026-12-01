@@ -52,6 +52,9 @@ func WithAssignmentObserver(observe func(*http.Request, Assignment)) ProxyOption
 
 func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOption) http.Handler {
 	var settings proxyOptions
+	if observer, ok := policy.(OutcomeObserver); ok {
+		settings.consumers = append(settings.consumers, observer.ObserveOutcome)
+	}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -213,7 +216,11 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 		if observation != nil && observation.unread > 0 {
 			forwarded.Body = forwardBody{ReadCloser: r.Body, observation: observation, operation: clientRead}
 		}
-		defer registry.Reserve(backend.Name)()
+		if cfg.HALB != nil {
+			defer registry.ReserveUnits(backend.Name, cfg.HALB.CostUnits.forClass(class))()
+		} else {
+			defer registry.Reserve(backend.Name)()
+		}
 		proxy.ServeHTTP(w, forwarded)
 		returned = true
 		if copied != nil && copied.bodyComplete && !copied.writeFailed && r.Context().Err() == nil {
