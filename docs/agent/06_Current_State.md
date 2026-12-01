@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (PB-47 `done` on branch `pb-47-weak-worker`, not merged or pushed, EV-93 to EV-95)
+**Last updated:** 2026-12-01 (PB-47 `done`; the owner ordered its merge into `main`, the cleanup and the push, EV-93 to EV-96)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-18 (learning, owner-led) and PB-53 (forwarding deadline, unblocked by EV-77) are ready; the owner picks which is next. Branch each from `main`. PB-47 is done (EV-95) and awaits the owner's review and merge. PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
+**Next ready item:** PB-18 (learning, owner-led) and PB-53 (forwarding deadline, unblocked by EV-77) are ready; the owner picks which is next. Branch each from `main`. PB-47 is done (EV-95); the owner ordered its merge into `main` (EV-96). PB-54 waits for PB-53 (and OQ-47 load values). PB-48 follows PB-53; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -28,7 +28,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - k6 (EV-51): `experiments/k6/light.js`, run with `-e RATE= -e DURATION= -e VUS=` and `--summary-export=results/raw/<name>.json` against the lab proxy; two learning runs are in `results/raw/`.
 - Pilot procedure and run record (EV-80, EV-88): `experiments/README.md`; `RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>` (needs Docker, Go, git; optional `SCENARIO`) recreates the lab, runs `experiments/k6/pilot.js` in the pinned Compose `k6` service and writes `results/raw/<name>/` (env.json, summary.json, k6.log, k6_cpu.log, services.log, checks.json) plus one row in `results/runs.csv` (25 fields of blueprint §07). `internal/runrecord` and `cmd/runrecord` hold the validity rules, `config_hash` (proxy and worker config files) and `git_commit` (`-dirty` makes a run invalid); `experiments/analysis/runs.py` reads the table. `run_valid` and `invalid_reason` decide; a run name is used once. CPU pins: k6 0-1, proxy 2, workers 3/4/5, 6-7 unused. Earlier PB-16 results are the flat `results/raw/pb16-*.json` files.
 - Run record limits, open (EV-88): `cpu_sd` is `unavailable`; sampler coverage has no limit (OQ-68); closing the terminal during k6 loses the k6 summary; commit and config hash are read before the build; SIGKILL leaves no row; a worker excluded by health checks while still running is not detected (EV-80).
-- Weak-worker pilot (EV-92 to EV-94, on branch `pb-47-weak-worker`): `experiments/pilot.sh` options `TARGET`, `WEAK` (none, a, b, c) and `MIX` (light, e04), overlays `deploy/weak-{a,b,c}.yaml`, `workers.json` per run (`experiments/README.md`). E05 uses option A, `--cpus 0.5` (ADR-10). Runs `pb47-climb-*` and `pb47-lat-*` are pilot data only (NFR-04); sustainable rate 1400 requests/s unweakened, 700 for A.
+- Weak-worker pilot (EV-92 to EV-95): `experiments/pilot.sh` options `TARGET`, `WEAK` (none, a, b, c) and `MIX` (light, e04), overlays `deploy/weak-{a,b,c}.yaml`, `workers.json` per run (`experiments/README.md`). E05 uses option A, `--cpus 0.5` (ADR-10). Runs `pb47-climb-*` and `pb47-lat-*` are pilot data only (NFR-04); sustainable rate 1400 requests/s unweakened, 700 for A.
 - No Prometheus/Grafana. The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
@@ -72,6 +72,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-11-30: owner ordered the merge of PB-17 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-89).
 - 2026-11-30: PB-47 started; owner chose the capacity method, latency load and repeats (EV-91); tooling built, QA'd and reviewed (PASS for tooling only, EV-92). The owner chose to run the measurements later. Orca child worktrees `pb-47-exec`, `pb-47-assist`, `pb-47-fix` and `pb-47-fix2` still exist.
 - 2026-12-01: PB-47 measurement runs done on the owner's `start runs` (EV-93); the owner picked option A and ADR-10 was accepted (EV-94); OQ-73 raised. PB-47 done (AC-42, EV-95): one review FIX (stale state text), then PASS.
+- 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
