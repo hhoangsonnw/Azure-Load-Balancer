@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"os"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/health"
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/metrics"
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
 )
 
@@ -17,6 +19,8 @@ type proxyConfig struct {
 	newPolicy func(*router.Registry) router.Policy
 	policy    string
 	seed      uint64
+
+	assignmentLog bool
 }
 
 func parseConfig(args []string) (proxyConfig, error) {
@@ -25,6 +29,7 @@ func parseConfig(args []string) (proxyConfig, error) {
 	listen := flags.String("listen", "", "override the HTTP listen address")
 	policy := flags.String("policy", "rr", "routing policy (rr, wrr, lr, lrt, p2c)")
 	seed := flags.Uint64("seed", 1, "random seed for p2c")
+	assignmentLog := flags.Bool("assignment-log", false, "write each request's backend and assignment time to stdout as JSON")
 	if err := flags.Parse(args); err != nil {
 		return proxyConfig{}, err
 	}
@@ -65,7 +70,10 @@ func parseConfig(args []string) (proxyConfig, error) {
 	if cfg.Listen == "" {
 		return proxyConfig{}, errors.New("listen address required (-listen or config listen)")
 	}
-	return proxyConfig{Config: cfg, newPolicy: newPolicy, policy: *policy, seed: *seed}, nil
+	if _, ok := cfg.Routes.Classify(metrics.Path); ok {
+		return proxyConfig{}, fmt.Errorf("config %q: route %s is reserved for the proxy's metrics", *path, metrics.Path)
+	}
+	return proxyConfig{Config: cfg, newPolicy: newPolicy, policy: *policy, seed: *seed, assignmentLog: *assignmentLog}, nil
 }
 
 func main() {
@@ -76,9 +84,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("policy=%s seed=%d lrt_ewma_alpha=%g", cfg.policy, cfg.seed, cfg.LRTEWMAAlpha)
+	log.Printf("policy=%s seed=%d lrt_ewma_alpha=%g assignment_log=%t", cfg.policy, cfg.seed, cfg.LRTEWMAAlpha, cfg.assignmentLog)
 	registry := router.NewRegistry(cfg.Backends)
-	go health.NewChecker(cfg.Backends, registry, nil).Run(context.Background())
-	handler := router.NewProxy(cfg.Config, registry, cfg.newPolicy(registry))
+	checker := health.NewChecker(cfg.Backends, registry, nil)
+	go checker.Run(context.Background())
+	var assignments *slog.Logger
+	if cfg.assignmentLog {
+		assignments = slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	}
+	m := metrics.New(cfg.Config, checker.Status, cfg.policy, assignments)
+	handler := m.Handler(router.NewProxy(cfg.Config, registry, cfg.newPolicy(registry),
+		router.WithAssignmentObserver(m.Assigned)))
 	log.Fatal(router.NewServer(cfg.Config, handler).ListenAndServe())
 }

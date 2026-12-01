@@ -31,7 +31,8 @@ requests after 2 failures (probe timeout 1 s).
 
 Requirements:
 
-- Docker with Compose v2, with **at least 6 CPUs** assigned (the Compose file pins services to CPUs 0–5)
+- Docker with Compose v2, with **at least 6 CPUs** assigned (the Compose file pins services to CPUs
+  0–5), or **8** for `make lab`, whose monitoring uses CPUs 6 and 7
 - Go 1.27.4 or later, for running on the host, tests and experiments
 - Python 3 and git, for `make check` and experiments
 
@@ -50,6 +51,24 @@ curl -i http://127.0.0.1:18080/io
 Workers need a few seconds to become eligible. Until then the proxy answers `503`.
 
 Stop the lab with `docker compose -f deploy/compose.yaml down`.
+
+## Monitoring
+
+`make lab` starts the lab with Prometheus and Grafana, and switches on the proxy's record of which
+worker each request went to:
+
+| What | Where |
+|---|---|
+| Dashboard (no login, read-only) | <http://127.0.0.1:13000> |
+| Prometheus, scraping every 2 s | <http://127.0.0.1:19090> (Status, then Targets) |
+| Proxy metrics | <http://127.0.0.1:18080/metrics> |
+| Assignment record, one JSON line per request | `docker compose -f deploy/compose.yaml logs proxy` |
+
+Stop it with `docker compose -f deploy/compose.yaml --profile monitoring down`. The record is off by
+default (`-assignment-log`, or `ASSIGNMENT_LOG=true` for Compose), and monitoring is not part of a
+pilot run. The "Fallback rate" panel stays empty until HALB exists.
+
+![Dashboard while one worker is stopped and restarted](observability/evidence/pb18-dashboard.png)
 
 ## Routing policies
 
@@ -147,7 +166,7 @@ go test -race ./...     # tests with the race detector
 make test-integration   # needs Docker: stops a worker and checks the proxy takes it out
 ```
 
-`make test-integration` leaves the lab running. `make lab` is not implemented yet.
+`make test-integration` leaves the lab running.
 
 ## Repository layout
 
@@ -161,7 +180,7 @@ docs/blueprint/       design blueprint (the plan, not all built)
 docs/adr/             architecture decision records
 docs/agent/           requirements, backlog, evidence log
 infra/terraform/      Azure infrastructure (Phase 2, empty)
-observability/        dashboards (planned, empty)
+observability/        Grafana dashboard, setup files and evidence
 ```
 
 ## Known limitations
@@ -172,12 +191,12 @@ observability/        dashboards (planned, empty)
 - Without passive health, `lrt` can keep preferring a worker that only fails. With or without it,
   `lrt` does not remeasure a worker that once looked slow. Do not treat its results as a final
   baseline.
-- The proxy exports no metrics, and there is no Prometheus or Grafana yet.
+- Dashboard numbers are for watching the lab. Experiment results come from k6 run records.
 - Everything runs locally; nothing has been validated on Azure by this code.
 
 ## Roadmap
 
-1. Passive failure detection pilots, and monitoring with Prometheus and Grafana
+1. Passive failure detection pilots
 2. HALB
 3. Calibration, then the frozen local evaluation runs
 4. v0.1: local results and write-up

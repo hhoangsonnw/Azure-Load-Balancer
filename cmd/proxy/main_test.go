@@ -175,3 +175,29 @@ func TestComposeConfigParity(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignmentLogFlag(t *testing.T) {
+	const config = "../../config/proxy.json"
+	for args, want := range map[string]bool{"": false, "-assignment-log": true, "-assignment-log=false": false, "-assignment-log=true": true} {
+		cfg, err := parseConfig(append([]string{"-config", config}, strings.Fields(args)...))
+		if err != nil || cfg.assignmentLog != want {
+			t.Errorf("%q: assignment log = %v, error = %v, want %v", args, cfg.assignmentLog, err, want)
+		}
+	}
+}
+
+// A route on /metrics would never be reached: the proxy serves that path itself.
+func TestMetricsPathIsNotARoute(t *testing.T) {
+	data, err := os.ReadFile("../../config/proxy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "proxy.json")
+	body := strings.Replace(string(data), `"/light"`, `"/metrics"`, 1)
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseConfig([]string{"-config", path}); err == nil || !strings.Contains(err.Error(), "/metrics") {
+		t.Fatalf("error = %v, want a /metrics route rejected", err)
+	}
+}

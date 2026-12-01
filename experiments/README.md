@@ -8,6 +8,8 @@ A pilot run executes a warm-up phase (30–60 s) followed by a measurement phase
 - Docker Desktop resources must be fixed at 8 CPUs and 8 GiB RAM and not changed between runs.
 - Close heavy applications.
 - The run recreates the lab, so a running lab is stopped.
+- Stop monitoring first if `make lab` was used, because a run does not stop it:
+  `docker compose -f deploy/compose.yaml --profile monitoring down`.
 
 ## CPU layout
 CPU layout on 8 Docker CPUs (`deploy/compose.yaml`, project `cloudadapt`, NFR-06, blueprint section 06):
@@ -19,7 +21,7 @@ CPU layout on 8 Docker CPUs (`deploy/compose.yaml`, project `cloudadapt`, NFR-06
 | `worker1` | 3 | Backend worker 1 |
 | `worker2` | 4 | Backend worker 2 |
 | `worker3` | 5 | Backend worker 3 |
-| (unused) | 6,7 | Unused (monitoring comes later) |
+| `prometheus`, `grafana` | 6,7 | Monitoring, only with `make lab`; not part of a run |
 
 ## Procedure
 Run the pilot script:

@@ -9,7 +9,7 @@ services:
     build: {context: .., dockerfile: deploy/proxy.Dockerfile}
     image: cloudadapt-proxy:local
     cpuset: "2"
-    command: ["-policy", "${POLICY:-rr}", "-seed", "${SEED:-1}"]
+    command: ["-policy", "${POLICY:-rr}", "-seed", "${SEED:-1}", "-assignment-log=${ASSIGNMENT_LOG:-false}"]
     ports:
       - "127.0.0.1:18080:8080"
 
@@ -30,6 +30,36 @@ services:
     cpuset: "5"
     ports:
       - "127.0.0.1:18083:8080"
+
+  # Monitoring runs only with --profile monitoring (make lab), never in measured runs.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    cpuset: "6,7"
+    profiles: [monitoring]
+    command: ["--config.file=/etc/prometheus/prometheus.json", "--storage.tsdb.path=/prometheus"]
+    volumes:
+      - ./prometheus.json:/etc/prometheus/prometheus.json:ro
+    ports:
+      - "127.0.0.1:19090:9090"
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    cpuset: "6,7"
+    profiles: [monitoring]
+    environment:
+      # Read-only access without a login; the port is bound to this machine only.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/cloudadapt-dashboards/cloudadapt.json
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/dashboards:/var/lib/cloudadapt-dashboards:ro
+    ports:
+      - "127.0.0.1:13000:3000"
 
   k6:
     image: grafana/k6:2.4.0

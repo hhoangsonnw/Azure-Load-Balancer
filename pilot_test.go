@@ -23,6 +23,8 @@ import (
 
 func TestComposeCPUPinning(t *testing.T) {
 	want := map[string]string{"k6": "0,1", "proxy": "2", "worker1": "3", "worker2": "4", "worker3": "5"}
+	// Monitoring shares the two CPUs that no measured service may use.
+	monitoring := map[string]string{"prometheus": "prom/prometheus:v3.16.0", "grafana": "grafana/grafana:13.3.2"}
 	file, err := os.Open("deploy/compose.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +49,7 @@ func TestComposeCPUPinning(t *testing.T) {
 		}
 		if match := header.FindStringSubmatch(line); match != nil {
 			service = strings.Trim(match[1], "\"'")
-			if _, ok := want[service]; !ok || services[service] != nil {
+			if (want[service] == "" && monitoring[service] == "") || services[service] != nil {
 				t.Fatalf("unknown or repeated Compose service %q", service)
 			}
 			services[service] = make(map[string]string)
@@ -74,6 +76,12 @@ func TestComposeCPUPinning(t *testing.T) {
 				t.Errorf("%s uses reserved or shared CPU %s", service, cpu)
 			}
 			used[cpu] = service
+		}
+	}
+	for name, image := range monitoring {
+		got := services[name]
+		if got["cpuset"] != "6,7" || got["profiles"] != "[monitoring]" || got["image"] != image {
+			t.Errorf("%s = %v, want CPUs 6,7, the monitoring profile and image %s", name, got, image)
 		}
 	}
 	if k6 := services["k6"]; k6["profiles"] != "[pilot]" || k6["image"] != "grafana/k6:2.4.0" {

@@ -1,0 +1,15 @@
+PB-18 / AC-19: per-request backend assignment, as evidence for AC-09 (stopped worker excluded within 5 s).
+Run: ASSIGNMENT_LOG=true make test-integration (20 requests/s to /light, worker2 stopped).
+Docker kill event for worker2 (the stop, UTC): 2026-12-01T15:47:55.367374+00:00
+Assignments to worker2 at or after the stop: 23
+Last assignment to worker2: 2026-12-01T15:47:58.747768+00:00 = 3.380 s after the stop
+Assignments to other workers after that last one, before any restart: 128, none to worker2
+Proxy log line for the exclusion: 2026/12/01 15:47:58 backend "worker2" readiness recovering -> unhealthy
+
+Last 3 assignments to worker2, then the next 3 assignments (raw proxy log lines):
+{"time":"2026-12-01T15:47:58.446780041Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.446771Z","backend":"worker2","class":"light","policy":"rr"}
+{"time":"2026-12-01T15:47:58.604188458Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.604172125Z","backend":"worker2","class":"light","policy":"rr"}
+{"time":"2026-12-01T15:47:58.747784958Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.747768375Z","backend":"worker2","class":"light","policy":"rr"}
+{"time":"2026-12-01T15:47:58.797171875Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.797153125Z","backend":"worker3","class":"light","policy":"rr"}
+{"time":"2026-12-01T15:47:58.84807175Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.848053792Z","backend":"worker1","class":"light","policy":"rr"}
+{"time":"2026-12-01T15:47:58.897830792Z","level":"INFO","msg":"assignment","assigned_at":"2026-12-01T15:47:58.897813542Z","backend":"worker3","class":"light","policy":"rr"}

@@ -25,5 +25,5 @@ check:
 	@$(MAKE) --no-print-directory trace
 
 lab:
-	@echo 'make lab: not implemented yet (PB-06, PB-31)'
-	@exit 1
+	ASSIGNMENT_LOG=true docker compose -f deploy/compose.yaml --profile monitoring up -d --build
+	@echo 'proxy http://127.0.0.1:18080  Prometheus http://127.0.0.1:19090  Grafana http://127.0.0.1:13000'

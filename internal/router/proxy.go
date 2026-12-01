@@ -15,6 +15,7 @@ import (
 type proxyOptions struct {
 	consumers []func(Outcome)
 	passive   func(PassiveEvent)
+	assigned  func(*http.Request, Assignment)
 }
 
 type ProxyOption func(*proxyOptions)
@@ -33,6 +34,20 @@ func WithOutcomeConsumer(consumer func(Outcome)) ProxyOption {
 // Callbacks run outside the state lock, can run concurrently across requests, and must not panic.
 func WithPassiveEvents(observe func(PassiveEvent)) ProxyOption {
 	return func(options *proxyOptions) { options.passive = observe }
+}
+
+// Assignment says which backend a request was given to, and when.
+type Assignment struct {
+	Class   Class
+	Backend *Backend
+	Time    time.Time
+}
+
+// WithAssignmentObserver registers a callback for each request given to a
+// backend, called before the request is forwarded. Callbacks run concurrently
+// across requests and must not panic.
+func WithAssignmentObserver(observe func(*http.Request, Assignment)) ProxyOption {
+	return func(options *proxyOptions) { options.assigned = observe }
 }
 
 func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOption) http.Handler {
@@ -100,7 +115,7 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 		if r.ContentLength < 0 {
 			// Validate chunked bodies before forwarding so an early upstream
 			// response cannot hide an oversized request.
-			body := http.MaxBytesReader(w, r.Body, limit)
+			body := http.MaxBytesReader(innermost(w), r.Body, limit)
 			defer body.Close()
 			data, err := io.ReadAll(body)
 			var tooLarge *http.MaxBytesError
@@ -157,6 +172,9 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 			if passive != nil && ticket.kind == passiveProbe {
 				passive.emit(PassiveProbeStarted, Outcome{Class: class, Backend: backend})
 			}
+		}
+		if settings.assigned != nil {
+			settings.assigned(r, Assignment{Class: class, Backend: backend, Time: time.Now()})
 		}
 		var copied *responseCopy
 		var start time.Time
@@ -259,6 +277,18 @@ func NewServer(cfg Config, handler http.Handler) *http.Server {
 		ReadTimeout:       time.Duration(cfg.Server.ReadTimeoutMS) * time.Millisecond,
 		WriteTimeout:      time.Duration(cfg.Server.WriteTimeoutMS) * time.Millisecond,
 		IdleTimeout:       time.Duration(cfg.Server.IdleTimeoutMS) * time.Millisecond,
+	}
+}
+
+// innermost returns the server's own writer under any wrappers. MaxBytesReader
+// closes an oversized request's connection only when it is given that writer.
+func innermost(w http.ResponseWriter) http.ResponseWriter {
+	for {
+		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return w
+		}
+		w = wrapper.Unwrap()
 	}
 }
 
