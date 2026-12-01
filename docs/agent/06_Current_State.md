@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-01 (owner-approved repository cleanup on branch `chore-repo-cleanup`, not merged or pushed, EV-101; PB-53 merged, EV-100)
+**Last updated:** 2026-12-01 (owner ordered the merge and push of the repository cleanup, EV-101, EV-102; PB-53 merged, EV-100)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-48 (passive health core) or PB-18 (learning, owner-led); the owner picks. Branch each from `main`. PB-53 is done (EV-99); the owner ordered its merge into `main` (EV-100). PB-47 is done and merged (EV-95, EV-96). PB-54 waits for OQ-47 load values; PB-49 also needs OQ-51 and OQ-14; PB-20 needs OQ-46. Push or merge only on the owner's word.
 
@@ -43,6 +43,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-01: owner chose to restore the earlier tests with two changed values (EV-98); QA and review PASS; PB-53 done (AC-51, EV-99).
 - 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
 - 2026-12-01: README rewritten and repository cleanup applied on the owner's request (EV-101).
+- 2026-12-01: owner ordered the merge of the cleanup into `main` and the push; items 5 to 7 are kept, the owner's uncommitted files stay local (EV-102).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
