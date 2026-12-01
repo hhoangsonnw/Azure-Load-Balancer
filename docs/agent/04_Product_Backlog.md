@@ -41,7 +41,7 @@ Record actual hours when an item is done.
 | PB-54 | EP-04 | Preliminary load characterization for the passive-health pilot | 2 | todo | AC-52 | PB-16, PB-17, PB-53 | |
 | PB-50 | EP-04 | Passive-health pilot: screening and selection on rr, lr, lrt (stages 2 and 3) | 4 | todo | AC-47 | PB-16, PB-17, PB-49, PB-54 | |
 | PB-51 | EP-04 | Enhanced latency baseline: compare bounded remeasurement with idle decay, implement the chosen named variant, run its predefined inclusion check | 4 | todo | AC-48 | PB-48, PB-50 | |
-| PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard; proxy records each request's backend assignment and time (deferred from PB-11, EV-44) | 4 | todo | AC-19 | PB-11 | |
+| PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard; proxy records each request's backend assignment and time (deferred from PB-11, EV-44) | 4 | doing | AC-19 | PB-11 | |
 | PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | todo | AC-20 | PB-18 | |
 | PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling, error term fed by the shared outcome classification | 4 | todo | AC-21, AC-54 | PB-15, PB-19, PB-48 | |
 | PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | todo | AC-22, AC-23 | PB-20 | |
