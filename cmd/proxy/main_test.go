@@ -1,13 +1,20 @@
 package main
 
 import (
+	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/health"
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/metrics"
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
 )
 
@@ -100,7 +107,31 @@ func TestHALBPolicyFlag(t *testing.T) {
 		t.Fatalf("missing HALB config error = %v", err)
 	}
 
-	data, err := os.ReadFile(config)
+	cfg, err := parseConfig([]string{"-config", writeHALBConfig(t), "-policy", "halb", "-seed", "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := router.NewRegistry(cfg.Backends)
+	policy, ok := cfg.newPolicy(reg).(*router.HALB)
+	if !ok || cfg.policy != "halb" || cfg.seed != 0 {
+		t.Fatalf("policy = %T (%q), seed = %d, want HALB seed 0", cfg.newPolicy(reg), cfg.policy, cfg.seed)
+	}
+	for _, b := range cfg.Backends {
+		reg.SetCPU(b.Name, 0, time.Now())
+	}
+	want := router.NewPowerOfTwoChoices(reg, 0)
+	for range 24 {
+		got, err := policy.Pick(router.ClassLight, cfg.Backends)
+		first, _ := want.Pick(router.ClassLight, cfg.Backends)
+		if err != nil || got != first {
+			t.Fatalf("picked %v, error = %v, want first draw %v", got, err, first)
+		}
+	}
+}
+
+func writeHALBConfig(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../config/proxy.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,22 +141,61 @@ func TestHALBPolicyFlag(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := parseConfig([]string{"-config", path, "-policy", "halb", "-seed", "0"})
+	return path
+}
+
+func TestProxyHALBFallbackMetric(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "backend reply")
+	}))
+	t.Cleanup(upstream.Close)
+	target, err := url.Parse(upstream.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := router.NewRegistry(cfg.Backends)
-	policy, ok := cfg.newPolicy(reg).(*router.HALB)
-	if !ok || cfg.policy != "halb" || cfg.seed != 0 {
-		t.Fatalf("policy = %T (%q), seed = %d, want HALB seed 0", cfg.newPolicy(reg), cfg.policy, cfg.seed)
-	}
-	want := router.NewPowerOfTwoChoices(reg, 0)
-	for range 24 {
-		got, err := policy.Pick(router.ClassLight, cfg.Backends)
-		first, _ := want.Pick(router.ClassLight, cfg.Backends)
-		if err != nil || got != first {
-			t.Fatalf("picked %v, error = %v, want first draw %v", got, err, first)
-		}
+	path := writeHALBConfig(t)
+	for _, policy := range []string{"halb", "rr"} {
+		t.Run(policy, func(t *testing.T) {
+			cfg, err := parseConfig([]string{"-config", path, "-policy", policy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg := router.NewRegistry(cfg.Backends)
+			checker := health.NewChecker(cfg.Backends, reg, nil)
+			old := time.Now().Add(-6*time.Second - time.Nanosecond)
+			for _, b := range cfg.Backends {
+				b.URL = target
+				if err := reg.SetEligible(b.Name, true); err != nil {
+					t.Fatal(err)
+				}
+				reg.SetCPU(b.Name, 0, old)
+			}
+			handler := newProxyHandler(cfg, reg, checker, nil)
+			get := func(path string) string {
+				t.Helper()
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
+				if res.Code != http.StatusOK {
+					t.Fatalf("GET %s returned %d: %s", path, res.Code, res.Body)
+				}
+				return res.Body.String()
+			}
+			const metric = "proxy_halb_fallback_total"
+			for count := range 3 {
+				body := get(metrics.Path)
+				if policy == "halb" {
+					sample := fmt.Sprintf("\n%s %d\n", metric, count)
+					if !strings.Contains(body, "# TYPE "+metric+" counter\n") || !strings.Contains(body, sample) {
+						t.Errorf("scrape lacks counter sample %q", strings.TrimSpace(sample))
+					}
+				} else if strings.Contains(body, metric) {
+					t.Errorf("%s exports %s", policy, metric)
+				}
+				if count < 2 && get("/light") != "backend reply" {
+					t.Fatal("proxy did not return the upstream reply")
+				}
+			}
+		})
 	}
 }
 

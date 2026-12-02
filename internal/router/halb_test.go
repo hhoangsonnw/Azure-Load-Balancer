@@ -27,6 +27,175 @@ func checkHALBValue(t *testing.T, name string, got, want float64) {
 	}
 }
 
+func (p *HALB) scorePair(class Class, a, b *Backend) (float64, float64) {
+	cpuA, _, _ := p.registry.CPU(a.Name)
+	cpuB, _, _ := p.registry.CPU(b.Name)
+	return p.scorePairWith(class, a, b, p.weights(class), cpuA, cpuB)
+}
+
+func TestHALBIdleDecay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, backends := halbFixture(testHALBConfig)
+		a, b, c := backends[0], backends[1], backends[2]
+		p.Observe(ClassLight, a, 42*time.Millisecond)
+		p.Observe(ClassLight, b, 2*time.Millisecond)
+		keyA, keyB := latencyKey{ClassLight, a}, latencyKey{ClassLight, b}
+		storedA, storedB := p.latencies[keyA], p.latencies[keyB]
+		start := time.Now()
+		time.Sleep(5 * time.Second)
+		p.Observe(ClassCPU, a, 52*time.Millisecond)
+		check := func(class Class, a, b *Backend, msA, msB float64) {
+			t.Helper()
+			first, second := p.scorePair(class, a, b)
+			ref := testHALBConfig.ReferenceLatencyMS.forClass(class)
+			weight := halbClassWeights(class).latency
+			label := " " + string(class) + " at " + time.Since(start).String()
+			checkHALBValue(t, a.Name+label, first, weight*msA/(ref+msA))
+			checkHALBValue(t, b.Name+label, second, weight*msB/(ref+msB))
+		}
+		for _, tc := range []struct {
+			idle     time.Duration
+			above    float64
+			below    float64
+			otherCPU float64
+		}{
+			{10*time.Second - time.Nanosecond, 42, 2, 52},
+			{10 * time.Second, 26, 6, 52},
+			{10*time.Second + time.Nanosecond, 26, 6, 52},
+			{20*time.Second - time.Nanosecond, 26, 6, 36},
+			{20 * time.Second, 18, 8, 36},
+			{20*time.Second + time.Nanosecond, 18, 8, 36},
+			{35*time.Second - time.Nanosecond, 14, 9, 28},
+			{35 * time.Second, 14, 9, 24},
+			{35*time.Second + time.Nanosecond, 14, 9, 24},
+		} {
+			time.Sleep(tc.idle - time.Since(start))
+			check(ClassLight, a, b, tc.above, tc.below)
+			check(ClassLight, a, c, tc.above, 10) // No sample scores 0.5.
+			check(ClassCPU, a, b, tc.otherCPU, 20)
+			if p.latencies[keyA] != storedA || p.latencies[keyB] != storedB {
+				t.Fatalf("scoring at %s changed the stored latency samples", tc.idle)
+			}
+		}
+
+		p.Observe(ClassLight, a, 24*time.Millisecond) // 0.2*24 + 0.8*14 = 16.
+		check(ClassLight, a, b, 16, 9)
+		time.Sleep(10*time.Second - time.Nanosecond)
+		check(ClassLight, a, b, 16, 9.5)
+		check(ClassCPU, a, b, 22, 20)
+		time.Sleep(time.Nanosecond)
+		check(ClassLight, a, b, 13, 9.5)
+	})
+}
+
+func TestHALBStaleFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		age       time.Duration
+		candidate int
+		missing   bool
+		fallback  bool
+	}{
+		{"just below six seconds", 6*time.Second - time.Nanosecond, 0, false, false},
+		{"exactly six seconds", 6 * time.Second, 1, false, false},
+		{"first candidate just above six seconds", 6*time.Second + time.Nanosecond, 0, false, true},
+		{"second candidate just above six seconds", 6*time.Second + time.Nanosecond, 1, false, true},
+		{"first candidate missing", 0, 0, true, true},
+		{"second candidate missing", 0, 1, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, eligible := halbFixture(testHALBConfig)
+				sampler := newTwoChoiceSampler(42)
+				first, second := sampler.draw(eligible)
+				candidates := [2]*Backend{first, second}
+				defer p.registry.Reserve(first.Name)()
+				defer p.registry.Reserve(second.Name)()
+				cpu := [2]float64{.75, 0}
+				if !tc.missing {
+					p.registry.SetCPU(candidates[tc.candidate].Name, cpu[tc.candidate], time.Now())
+				}
+				time.Sleep(tc.age)
+				other := 1 - tc.candidate
+				p.registry.SetCPU(candidates[other].Name, cpu[other], time.Now())
+
+				want, count := second, uint64(0)
+				if tc.fallback {
+					want, _ = NewLeastRequests(p.registry).Pick(ClassCPU, eligible)
+					count = 1
+				}
+				if got, err := p.Pick(ClassCPU, eligible); got != want || err != nil {
+					t.Fatalf("pick = %v, %v, want %v", got, err, want)
+				}
+				if got := p.Fallbacks(); got != count {
+					t.Errorf("fallbacks = %d, want %d", got, count)
+				}
+			})
+		})
+	}
+
+	t.Run("fallback consumes the regular draws and rotates ties", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			p, eligible := halbFixture(testHALBConfig)
+			seeded := NewPowerOfTwoChoices(p.registry, 42)
+			lr := NewLeastRequests(p.registry)
+			if got, err := p.Pick(ClassLight, nil); got != nil || err != ErrNoEligible {
+				t.Fatalf("empty pick = %v, %v", got, err)
+			}
+			if got, err := p.Pick(ClassLight, eligible[:1]); got != eligible[0] || err != nil {
+				t.Fatalf("lone pick = %v, %v", got, err)
+			}
+			if got := p.Fallbacks(); got != 0 {
+				t.Fatalf("fallbacks with fewer than two eligible = %d, want 0", got)
+			}
+			const rounds = 24
+			for i := range rounds {
+				for _, b := range eligible {
+					p.registry.SetCPU(b.Name, 0, time.Now())
+				}
+				want, _ := seeded.Pick(ClassLight, eligible)
+				if got, err := p.Pick(ClassLight, eligible); got != want || err != nil {
+					t.Fatalf("fresh pick %d = %v, %v, want seeded choice %v", i, got, err, want)
+				}
+				time.Sleep(6*time.Second + time.Nanosecond)
+				_, _ = seeded.Pick(ClassLight, eligible)
+				want, _ = lr.Pick(ClassLight, eligible)
+				if got, err := p.Pick(ClassLight, eligible); got != want || err != nil {
+					t.Fatalf("stale pick %d = %v, %v, want Least Requests choice %v", i, got, err, want)
+				}
+			}
+			if got := p.Fallbacks(); got != rounds {
+				t.Errorf("fallbacks = %d, want %d", got, rounds)
+			}
+		})
+	})
+
+	t.Run("concurrent picks and counter reads", func(t *testing.T) {
+		p, eligible := halbFixture(testHALBConfig)
+		const workers, choices = 16, 32
+		var group sync.WaitGroup
+		for range workers {
+			group.Go(func() {
+				var previous uint64
+				for range choices {
+					if got, err := p.Pick(ClassIO, eligible); got == nil || err != nil {
+						t.Errorf("pick = %v, %v", got, err)
+					}
+					count := p.Fallbacks()
+					if count <= previous {
+						t.Errorf("fallback count = %d after a pick, previous count was %d", count, previous)
+					}
+					previous = count
+				}
+			})
+		}
+		group.Wait()
+		if got := p.Fallbacks(); got != workers*choices {
+			t.Errorf("fallbacks = %d, want %d", got, workers*choices)
+		}
+	})
+}
+
 func TestHALBScore(t *testing.T) {
 	for _, tc := range []struct {
 		class Class
@@ -73,11 +242,8 @@ func TestHALBScore(t *testing.T) {
 			p.Observe(ClassLight, a, 10*time.Millisecond)
 			p.Observe(ClassLight, a, 60*time.Millisecond)
 		}, .4 * (2.0 / 3), .4 * .5},
-		{"missing CPU omits both", func(p *HALB, a, b *Backend) {
-			p.registry.SetCPU(b.Name, .75, time.Now())
-		}, .4 * .5, .4 * .5},
-		{"CPU used at any age and capped", func(p *HALB, a, b *Backend) {
-			p.registry.SetCPU(a.Name, .75, time.Now().Add(-time.Hour))
+		{"fresh CPU used and capped", func(p *HALB, a, b *Backend) {
+			p.registry.SetCPU(a.Name, .75, time.Now())
 			p.registry.SetCPU(b.Name, 1.5, time.Now())
 		}, .4*.5 + .2*.75, .4*.5 + .2*math.Nextafter(1, 0)},
 		{"error EWMA normalized", func(p *HALB, a, b *Backend) {
@@ -89,12 +255,29 @@ func TestHALBScore(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p, backends := halbFixture(testHALBConfig)
 			a, b := backends[0], backends[1]
+			p.registry.SetCPU(a.Name, 0, time.Now())
+			p.registry.SetCPU(b.Name, 0, time.Now())
 			tc.update(p, a, b)
 			first, second := p.scorePair(ClassLight, a, b)
 			checkHALBValue(t, "first", first, tc.first)
 			checkHALBValue(t, "second", second, tc.second)
 		})
 	}
+
+	// OQ-93 (EV-128) replaces CPU omission and scoring at any age with fallback.
+	t.Run("missing CPU delegates with rotating ties", func(t *testing.T) {
+		p, backends := halbFixture(testHALBConfig)
+		pair := backends[:2]
+		p.registry.SetCPU(pair[1].Name, .75, time.Now())
+		for _, want := range pair {
+			if got, err := p.Pick(ClassLight, pair); got != want || err != nil {
+				t.Fatalf("fallback = %v, %v, want %v", got, err, want)
+			}
+		}
+		if got := p.Fallbacks(); got != 2 {
+			t.Errorf("fallbacks = %d, want 2", got)
+		}
+	})
 
 	t.Run("extreme terms stay finite and below one", func(t *testing.T) {
 		cap := math.Nextafter(1, 0)
@@ -123,7 +306,7 @@ func TestHALBScore(t *testing.T) {
 		a := backends[0]
 		p.Observe(ClassLight, a, time.Duration(math.MaxInt64))
 		p.mu.Lock()
-		latency := p.score(ClassLight, a, halbWeights{latency: 1}, 0, 0)
+		latency := p.score(ClassLight, a, halbWeights{latency: 1}, 0, 0, time.Now())
 		p.mu.Unlock()
 		if latency != cap {
 			t.Errorf("latency term with overflowing ratio = %g, want %g", latency, cap)
@@ -137,6 +320,9 @@ func TestHALBScore(t *testing.T) {
 		}
 		if got, err := p.Pick(ClassLight, backends[:1]); got != backends[0] || err != nil {
 			t.Fatalf("lone pick = %v, %v", got, err)
+		}
+		for _, b := range backends {
+			p.registry.SetCPU(b.Name, 0, time.Now())
 		}
 		repeat := NewHALB(p.registry, 42, testHALBConfig)
 		sampler := newTwoChoiceSampler(42)
@@ -266,6 +452,8 @@ func TestHALBErrorObservations(t *testing.T) {
 				p, backends := halbFixture(cfg)
 				eligible := backends[:2]
 				a, b := eligible[0], eligible[1]
+				p.registry.SetCPU(a.Name, 0, time.Now())
+				p.registry.SetCPU(b.Name, 0, time.Now())
 				p.ObserveOutcome(Outcome{Backend: a, Kind: OutcomeBackendFailure})
 				p.ObserveOutcome(Outcome{Backend: b, Kind: OutcomeSuccess})
 				// One light request adds less to b's score than the failure adds to a's.
@@ -285,6 +473,7 @@ func TestHALBErrorObservations(t *testing.T) {
 		p, backends := halbFixture(testHALBConfig)
 		var group sync.WaitGroup
 		for _, b := range backends {
+			p.registry.SetCPU(b.Name, 0, time.Now())
 			for range 4 {
 				group.Go(func() {
 					for range 16 {

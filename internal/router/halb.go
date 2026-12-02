@@ -3,6 +3,7 @@ package router
 import (
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -10,17 +11,27 @@ const (
 	halbAlpha          = 0.2
 	halbErrorReference = 0.05
 	halbErrorExpiry    = 10 * time.Second
+	halbLatencyDecay   = 10 * time.Second
+	halbCPUFreshness   = 6 * time.Second
 )
 
-// HALB picks the lower score of two uniformly sampled eligible backends.
+// HALB compares two uniformly sampled backends and falls back to Least Requests
+// when either candidate lacks fresh CPU data.
 type HALB struct {
-	registry *Registry
-	config   HALBConfig
-	sampler  twoChoiceSampler
+	registry  *Registry
+	config    HALBConfig
+	sampler   twoChoiceSampler
+	fallback  *LeastRequests
+	fallbacks atomic.Uint64
 
 	mu        sync.Mutex
-	latencies map[latencyKey]float64 // Milliseconds.
+	latencies map[latencyKey]halbLatencySample
 	errors    map[*Backend]halbErrorSample
+}
+
+type halbLatencySample struct {
+	average  float64 // Milliseconds.
+	observed time.Time
 }
 
 type halbErrorSample struct {
@@ -37,7 +48,8 @@ func NewHALB(registry *Registry, seed uint64, config HALBConfig) *HALB {
 		registry:  registry,
 		config:    config,
 		sampler:   newTwoChoiceSampler(seed),
-		latencies: make(map[latencyKey]float64),
+		fallback:  NewLeastRequests(registry),
+		latencies: make(map[latencyKey]halbLatencySample),
 		errors:    make(map[*Backend]halbErrorSample),
 	}
 }
@@ -50,24 +62,34 @@ func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
 		return eligible[0], nil
 	}
 	first, second := p.sampler.draw(eligible)
+	cpuA, ageA, hasCPUA := p.registry.CPU(first.Name)
+	cpuB, ageB, hasCPUB := p.registry.CPU(second.Name)
+	if !hasCPUA || !hasCPUB || ageA > halbCPUFreshness || ageB > halbCPUFreshness {
+		p.fallbacks.Add(1)
+		return p.fallback.Pick(class, eligible)
+	}
 	// Rescaling the weights can change the score order through rounding.
-	a, b := p.scorePairWith(class, first, second, halbClassWeights(class))
+	a, b := p.scorePairWith(class, first, second, halbClassWeights(class), cpuA, cpuB)
 	if b < a {
 		return second, nil
 	}
 	return first, nil
 }
 
+// Fallbacks returns the number of choices delegated to Least Requests.
+func (p *HALB) Fallbacks() uint64 { return p.fallbacks.Load() }
+
 func (p *HALB) Observe(class Class, backend *Backend, latency time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	key := latencyKey{class, backend}
+	now := time.Now()
 	sample := float64(latency) / float64(time.Millisecond)
-	if old, ok := p.latencies[key]; ok {
+	if old, ok := p.latencyEstimate(key, now); ok {
 		sample = halbEWMA(sample, old)
 	}
-	p.latencies[key] = sample
+	p.latencies[key] = halbLatencySample{sample, now}
 }
 
 func (p *HALB) ObserveOutcome(outcome Outcome) {
@@ -92,6 +114,19 @@ func (p *HALB) ObserveOutcome(outcome Outcome) {
 
 func halbEWMA(sample, old float64) float64 {
 	return halbAlpha*sample + (1-halbAlpha)*old
+}
+
+// latencyEstimate requires p.mu to be held.
+func (p *HALB) latencyEstimate(key latencyKey, now time.Time) (float64, bool) {
+	sample, ok := p.latencies[key]
+	if ok {
+		steps := int(now.Sub(sample.observed) / halbLatencyDecay)
+		if steps > 0 {
+			ref := p.config.ReferenceLatencyMS.forClass(key.class)
+			return ref + math.Ldexp(sample.average-ref, -steps), true
+		}
+	}
+	return sample.average, ok
 }
 
 // errorEstimate requires p.mu to be held.
@@ -123,17 +158,7 @@ func (p *HALB) weights(class Class) halbWeights {
 	return w
 }
 
-func (p *HALB) scorePair(class Class, a, b *Backend) (float64, float64) {
-	return p.scorePairWith(class, a, b, p.weights(class))
-}
-
-func (p *HALB) scorePairWith(class Class, a, b *Backend, w halbWeights) (float64, float64) {
-	cpuA, _, hasCPUA := p.registry.CPU(a.Name)
-	cpuB, _, hasCPUB := p.registry.CPU(b.Name)
-	if !hasCPUA || !hasCPUB {
-		w.cpu = 0
-	}
-
+func (p *HALB) scorePairWith(class Class, a, b *Backend, w halbWeights, cpuA, cpuB float64) (float64, float64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -143,13 +168,13 @@ func (p *HALB) scorePairWith(class Class, a, b *Backend, w halbWeights) (float64
 	if !p.config.ErrorAwareness || !hasErrA || !hasErrB {
 		w.error = 0
 	}
-	return p.score(class, a, w, cpuA, errA), p.score(class, b, w, cpuB, errB)
+	return p.score(class, a, w, cpuA, errA, now), p.score(class, b, w, cpuB, errB, now)
 }
 
 // score uses the weights shared by both candidates while p.mu is held.
-func (p *HALB) score(class Class, backend *Backend, w halbWeights, cpu, estimate float64) float64 {
+func (p *HALB) score(class Class, backend *Backend, w halbWeights, cpu, estimate float64, now time.Time) float64 {
 	latency := 0.5
-	if sample, ok := p.latencies[latencyKey{class, backend}]; ok {
+	if sample, ok := p.latencyEstimate(latencyKey{class, backend}, now); ok {
 		latency = halbFraction(sample / p.config.ReferenceLatencyMS.forClass(class))
 	}
 	active := p.registry.ActiveUnits(backend.Name) / float64(p.config.CapacityUnits)

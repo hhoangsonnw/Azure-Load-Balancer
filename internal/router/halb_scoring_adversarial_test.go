@@ -23,8 +23,9 @@ func TestHALBAdversarialFiniteScoresAndConcurrentAccounting(t *testing.T) {
 	p, backends := halbFixture(*cfg.HALB)
 	a, b := backends[0], backends[1]
 	reg := p.registry
-	reg.SetCPU(a.Name, math.MaxFloat64, time.Now().Add(-time.Hour))
+	reg.SetCPU(a.Name, math.MaxFloat64, time.Now())
 	reg.SetCPU(b.Name, 0, time.Now())
+	reg.SetCPU(backends[2].Name, 0, time.Now())
 	p.Observe(ClassLight, a, time.Duration(math.MaxInt64))
 	p.Observe(ClassLight, b, 0)
 	p.ObserveOutcome(Outcome{Backend: a, Kind: OutcomeBackendFailure})
@@ -77,12 +78,12 @@ func TestHALBAdversarialFiniteScoresAndConcurrentAccounting(t *testing.T) {
 		{"active units", halbWeights{active: 1}, 64.0 / 65},
 		{"error", halbWeights{error: 1}, 20.0 / 21},
 	} {
-		got := p.score(ClassLight, a, term.weights, math.MaxFloat64, 1)
+		got := p.score(ClassLight, a, term.weights, math.MaxFloat64, 1, time.Now())
 		if !(got >= 0 && got < 1) {
 			t.Errorf("%s term = %g outside [0,1)", term.name, got)
 		}
 		checkHALBValue(t, term.name, got, term.want)
-		if got := p.score(ClassLight, b, term.weights, 0, 0); got != 0 {
+		if got := p.score(ClassLight, b, term.weights, 0, 0, time.Now()); got != 0 {
 			t.Errorf("zero %s term = %g, want 0", term.name, got)
 		}
 	}
@@ -166,6 +167,9 @@ func TestHALBAdversarialAwarenessInvariant(t *testing.T) {
 func TestHALBAdversarialSeededChangingPool(t *testing.T) {
 	cfg := testHALBConfig
 	p, pool := halbFixture(cfg)
+	for _, backend := range pool {
+		p.registry.SetCPU(backend.Name, 0, time.Now())
+	}
 	replay := NewHALB(p.registry, 42, cfg)
 	oracle := rand.New(rand.NewPCG(42, 42))
 	for i := range 192 {
@@ -211,17 +215,26 @@ func TestHALBAdversarialOmissionAndExpiry(t *testing.T) {
 			checkHALBValue(t, a.Name+" score", gotA, wantA)
 			checkHALBValue(t, b.Name+" score", gotB, wantB)
 		}
-		p.registry.SetCPU(a.Name, 1.4, time.Now().Add(-time.Hour))
+		p.registry.SetCPU(a.Name, 1.4, time.Now())
 		p.registry.SetCPU(c.Name, 0, time.Now())
 		p.Observe(ClassCPU, a, 75*time.Millisecond)
 		p.ObserveOutcome(Outcome{Backend: a, Kind: OutcomeBackendFailure})
 		p.ObserveOutcome(Outcome{Backend: a, Kind: OutcomeSuccess})
 		const neutral = .4 * .5
 		const cpu = .2 * (1 - 1.0/(1<<53))
-		check(a, b, neutral, neutral)
 		p.ObserveOutcome(Outcome{Backend: c, Kind: OutcomeSuccess})
 		check(c, a, neutral, neutral+cpu+.15*(16.0/17))
-		check(b, a, neutral, neutral)
+		// OQ-93 (EV-128) replaces symmetric CPU omission with Least Requests fallback.
+		lr := NewLeastRequests(p.registry)
+		for _, pair := range [][]*Backend{{a, b}, {b, a}} {
+			want, _ := lr.Pick(ClassLight, pair)
+			if got, err := p.Pick(ClassLight, pair); got != want || err != nil {
+				t.Fatalf("fallback = %v, %v, want %v", got, err, want)
+			}
+		}
+		if got := p.Fallbacks(); got != 2 {
+			t.Errorf("fallbacks = %d, want 2", got)
+		}
 		time.Sleep(10*time.Second - time.Nanosecond)
 		for _, kind := range []OutcomeKind{OutcomeClient, OutcomeAmbiguous, OutcomeNone, OutcomeKind(255)} {
 			p.ObserveOutcome(Outcome{Backend: a, Kind: kind})
@@ -229,6 +242,8 @@ func TestHALBAdversarialOmissionAndExpiry(t *testing.T) {
 		}
 		p.ObserveOutcome(Outcome{Backend: c, Kind: OutcomeBackendFailure})
 		time.Sleep(time.Nanosecond)
+		p.registry.SetCPU(a.Name, 1.4, time.Now())
+		p.registry.SetCPU(c.Name, 0, time.Now())
 		checkHALBEstimate(t, p, a, 0, false)
 		check(a, c, neutral+cpu, neutral)
 		time.Sleep(time.Nanosecond)

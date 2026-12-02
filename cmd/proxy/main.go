@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/health"
@@ -81,6 +82,15 @@ func parseConfig(args []string) (proxyConfig, error) {
 	return proxyConfig{Config: cfg, newPolicy: newPolicy, policy: *policy, seed: *seed, assignmentLog: *assignmentLog}, nil
 }
 
+func newProxyHandler(cfg proxyConfig, registry *router.Registry, checker *health.Checker, assignments *slog.Logger) http.Handler {
+	policy := cfg.newPolicy(registry)
+	m := metrics.New(cfg.Config, checker.Status, cfg.policy, assignments)
+	if counter, ok := policy.(interface{ Fallbacks() uint64 }); ok {
+		m.RegisterHALBFallbacks(counter.Fallbacks)
+	}
+	return m.Handler(router.NewProxy(cfg.Config, registry, policy, router.WithAssignmentObserver(m.Assigned)))
+}
+
 func main() {
 	cfg, err := parseConfig(os.Args[1:])
 	if err == flag.ErrHelp {
@@ -98,8 +108,6 @@ func main() {
 	if cfg.assignmentLog {
 		assignments = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	}
-	m := metrics.New(cfg.Config, checker.Status, cfg.policy, assignments)
-	handler := m.Handler(router.NewProxy(cfg.Config, registry, cfg.newPolicy(registry),
-		router.WithAssignmentObserver(m.Assigned)))
+	handler := newProxyHandler(cfg, registry, checker, assignments)
 	log.Fatal(router.NewServer(cfg.Config, handler).ListenAndServe())
 }
