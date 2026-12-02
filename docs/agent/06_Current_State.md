@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-02 (PB-19 merged, EV-119; OQ-46 approved, EV-120; PB-20 done on its branch, EV-124; awaiting the owner's merge)
+**Last updated:** 2026-12-02 (PB-19 merged, EV-119; OQ-46 approved, EV-120; PB-20 done, EV-124; the owner ordered the merge into `main`, EV-125)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-21 (HALB idle decay and stale-metric fallback; branch it after PB-20 is merged); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-21 (HALB idle decay and stale-metric fallback); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -58,7 +58,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02: owner ordered the merge of PB-19 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-119).
 - 2026-12-02: owner approved the HALB error-term rules (OQ-46, EV-120); PB-20 not started.
 - 2026-12-02: PB-20 started (EV-121); execute, QA, adversarial, review BLOCK (EV-122); the owner decided OQ-92 (EV-123). Proposed for the owner's approval, not in the backlog: reject repeated JSON keys in the config loader and in `ConfigHash`.
-- 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS; awaiting the owner's merge.
+- 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS.
+- 2026-12-02: owner ordered the merge of PB-20 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-125).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
