@@ -7,7 +7,7 @@ Record actual hours when an item is done.
 
 > Estimate note: P1.1 items add up to 34 h against the blueprint's 24 h, because tool learning
 > (PB-01, PB-03: 5 h) is now explicit; no breakdown is recorded for the other 5 h. Phase 1 totals 102 h with PB-47 (blueprint: 90 h); the Phase 2
-> outline totals 51 h (blueprint: 60 h, the rest is buffer).
+> outline totals 51 h (blueprint: 60 h, the rest is buffer). PB-55 (EV-126) adds a 2 h reference estimate.
 > PB-48 to PB-54 (failure handling, EV-59, EV-64) add 24 h of reference estimates: 126 h in Phase 1.
 > Owner (PB-12, EV-42): estimates are reference only. The work is self-paced and progress is judged
 > by finished items and their acceptance checks. PB-12 changed no estimate. "Actual" is agent
@@ -44,6 +44,7 @@ Record actual hours when an item is done.
 | PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard; proxy records each request's backend assignment and time (deferred from PB-11, EV-44) | 4 | done | AC-19 | PB-11 | 0.5 |
 | PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | done | AC-20 | PB-18 | 0.7 |
 | PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling, error term fed by the shared outcome classification | 4 | done | AC-21, AC-54 | PB-15, PB-19, PB-48 | 1.6 |
+| PB-55 | EP-03 | Reject repeated JSON keys in the proxy and worker config loaders and in `config_hash`, so one hash cannot stand for two effective configs (proposed in EV-122, approved EV-126) | 2 | todo | AC-56 | PB-17, PB-20 | |
 | PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | todo | AC-22, AC-23 | PB-20 | |
 | PB-22 | EP-04 | HALB degraded mode and slow start for rejoining workers, after readiness recovery and after a passive-health probe | 3 | todo | AC-24, AC-25 | PB-21 | |
 | PB-23 | EP-04 | Fixed-seed benchmark for all six policies; Grafana panels for routing decisions and fallback | 3 | todo | AC-26 | PB-17, PB-22 | |
