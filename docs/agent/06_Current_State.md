@@ -56,6 +56,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02: PB-19 started (EV-117, the owner picked the mechanism); execute, QA, review FIX, fix, QA, review PASS; done (AC-20, EV-118).
 - 2026-12-02: owner ordered the merge of PB-19 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-119).
 - 2026-12-02: owner approved the HALB error-term rules (OQ-46, EV-120); PB-20 not started.
+- 2026-12-02: PB-20 started (EV-121); execute, QA, adversarial, review BLOCK (EV-122); the owner decided OQ-92 (EV-123). Proposed for the owner's approval, not in the backlog: reject repeated JSON keys in the config loader and in `ConfigHash`.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -154,4 +155,4 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-89 | One concurrent capacity for all workers, or one per worker | PB-20 | — | answered: one for all (EV-121) |
 | OQ-90 | Latency term of a worker with no latency sample for the class | PB-20 | — | answered: the class reference, so the term is 0.5 (EV-121) |
 | OQ-91 | CPU term of a worker with no CPU reading, until PB-21 adds the fallback | PB-20 | — | answered: CPU is left out of that choice for both candidates; a reading of any age is used (EV-121) |
-| OQ-92 | Duplicate JSON keys: `LoadConfig` accepts them for every field, with the last value or a merge, and `runrecord.ConfigHash` keeps the last, so one hash can stand for two effective configs. PB-20's attack tests reject them inside the `halb` block (EV-122). Reject them in the `halb` block only, accept and record the limitation, or also open a new item to reject them everywhere including the hash? | PB-20 | None; ask (EV-122) | open |
+| OQ-92 | Duplicate JSON keys: `LoadConfig` accepts them for every field, with the last value or a merge, and `runrecord.ConfigHash` keeps the last, so one hash can stand for two effective configs. PB-20's attack tests reject them inside the `halb` block (EV-122). Reject them in the `halb` block only, accept and record the limitation, or also open a new item to reject them everywhere including the hash? | PB-20 | None; ask (EV-122) | answered: accept, record, and propose a new backlog item to reject them everywhere, hash included (EV-123) |
