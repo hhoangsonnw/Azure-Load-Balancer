@@ -34,7 +34,7 @@ here exists and that none is missing.
 | NFR-12 | AC-05, AC-43 | PB-05, PB-48 | EV-27, EV-108 |
 | NFR-13 | AC-25 | PB-08, PB-22 | EV-35 (two probes, partial) |
 | NFR-14 | AC-03, AC-11, AC-45, AC-51 | PB-03, PB-10, PB-48, PB-53 | EV-22, EV-39, EV-99 (partial), EV-108 |
-| NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21 | EV-118 (partial: sample age only) |
+| NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21, PB-23 | EV-118 (partial: sample age only) |
 | NFR-16 | AC-34 | PB-33, PB-34, PB-35, PB-38 | |
 | NFR-17 | AC-02, AC-34, AC-36 | PB-02, PB-33, PB-34, PB-35, PB-37, PB-38 | EV-21 (partial) |
 | NFR-18 | AC-05, AC-46 | PB-04, PB-05, PB-06, PB-49 | EV-25, EV-27, EV-29 |
