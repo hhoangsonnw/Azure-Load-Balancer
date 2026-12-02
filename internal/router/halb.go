@@ -50,7 +50,8 @@ func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
 		return eligible[0], nil
 	}
 	first, second := p.sampler.draw(eligible)
-	a, b := p.scorePair(class, first, second)
+	// Rescaling the weights can change the score order through rounding.
+	a, b := p.scorePairWith(class, first, second, halbClassWeights(class))
 	if b < a {
 		return second, nil
 	}
@@ -102,16 +103,19 @@ func (p *HALB) errorEstimate(backend *Backend, now time.Time) (float64, bool) {
 	return sample.estimate, true
 }
 
-func (p *HALB) weights(class Class) halbWeights {
-	var w halbWeights
+func halbClassWeights(class Class) halbWeights {
 	switch class {
 	case ClassCPU:
-		w = halbWeights{cpu: .55, latency: .15, active: .20, error: .10}
+		return halbWeights{cpu: .55, latency: .15, active: .20, error: .10}
 	case ClassIO:
-		w = halbWeights{cpu: .10, latency: .45, active: .30, error: .15}
+		return halbWeights{cpu: .10, latency: .45, active: .30, error: .15}
 	default:
-		w = halbWeights{cpu: .20, latency: .40, active: .25, error: .15}
+		return halbWeights{cpu: .20, latency: .40, active: .25, error: .15}
 	}
+}
+
+func (p *HALB) weights(class Class) halbWeights {
+	w := halbClassWeights(class)
 	if !p.config.ErrorAwareness {
 		remaining := 1 - w.error
 		w = halbWeights{cpu: w.cpu / remaining, latency: w.latency / remaining, active: w.active / remaining}
@@ -120,7 +124,10 @@ func (p *HALB) weights(class Class) halbWeights {
 }
 
 func (p *HALB) scorePair(class Class, a, b *Backend) (float64, float64) {
-	w := p.weights(class)
+	return p.scorePairWith(class, a, b, p.weights(class))
+}
+
+func (p *HALB) scorePairWith(class Class, a, b *Backend, w halbWeights) (float64, float64) {
 	cpuA, _, hasCPUA := p.registry.CPU(a.Name)
 	cpuB, _, hasCPUB := p.registry.CPU(b.Name)
 	if !hasCPUA || !hasCPUB {
@@ -133,7 +140,7 @@ func (p *HALB) scorePair(class Class, a, b *Backend) (float64, float64) {
 	now := time.Now()
 	errA, hasErrA := p.errorEstimate(a, now)
 	errB, hasErrB := p.errorEstimate(b, now)
-	if !hasErrA || !hasErrB {
+	if !p.config.ErrorAwareness || !hasErrA || !hasErrB {
 		w.error = 0
 	}
 	return p.score(class, a, w, cpuA, errA), p.score(class, b, w, cpuB, errB)
