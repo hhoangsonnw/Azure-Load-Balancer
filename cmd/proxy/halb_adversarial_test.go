@@ -28,12 +28,6 @@ func TestHALBAdversarialConfigValidation(t *testing.T) {
 		{"zero latency", halb(strings.Replace(valid, "0.5", "0", 1))},
 		{"negative capacity", halb(strings.Replace(valid, ":5", ":-5", 1))},
 		{"unknown field", halb(valid + `,"unknown":true`)},
-		{"null block shadowed", `"halb":null,` + halb(valid)},
-		{"unknown field shadowed", halb(`"unknown":true`) + halb(valid)},
-		{"null capacity ignored", halb(valid + `,"capacity_units":null`)},
-		{"required references merged", halb(`"reference_latency_ms":{"light":0.5},"reference_latency_ms":{"cpu":2,"io":3},` + adversarialHALBCapacity)},
-		{"unknown cost field shadowed", halb(valid + `,"cost_units":{"unknown":1},"cost_units":{"light":1,"cpu":4,"io":2}`)},
-		{"null class cost ignored", halb(valid + `,"cost_units":{"light":1,"cpu":4,"io":2,"io":null}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := router.LoadConfig(strings.NewReader("{" + tc.fields + halbAdversarialProxyFields))
@@ -49,6 +43,36 @@ func TestHALBAdversarialConfigValidation(t *testing.T) {
 			t.Error("accepted a duplicate but did not use the last value")
 		}
 	})
+}
+
+func TestHALBConfigRepeatedKeysAccepted(t *testing.T) {
+	// The whole config loader and runrecord.ConfigHash accept repeated keys
+	// under owner decision OQ-92 (EV-122 and EV-123). A separate item may change this.
+	const valid = adversarialHALBRefs + "," + adversarialHALBCapacity
+	halb := func(fields string) string { return `"halb":{` + fields + "}," }
+	want := router.HALBConfig{
+		ReferenceLatencyMS: router.ClassValues[float64]{Light: 0.5, CPU: 2, IO: 3},
+		CapacityUnits:      5,
+		CostUnits:          router.ClassValues[int]{Light: 1, CPU: 4, IO: 2},
+		ErrorAwareness:     true,
+	}
+	for _, tc := range []struct {
+		name, fields string
+	}{
+		{"null block shadowed", `"halb":null,` + halb(valid)},
+		{"unknown field shadowed", halb(`"unknown":true`) + halb(valid)},
+		{"null capacity ignored", halb(valid + `,"capacity_units":null`)},
+		{"required references merged", halb(`"reference_latency_ms":{"light":0.5},"reference_latency_ms":{"cpu":2,"io":3},` + adversarialHALBCapacity)},
+		{"unknown cost field shadowed", halb(valid + `,"cost_units":{"unknown":1},"cost_units":{"light":1,"cpu":4,"io":2}`)},
+		{"null class cost ignored", halb(valid + `,"cost_units":{"light":1,"cpu":4,"io":2,"io":null}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := router.LoadConfig(strings.NewReader("{" + tc.fields + halbAdversarialProxyFields))
+			if err != nil || cfg.HALB == nil || *cfg.HALB != want {
+				t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
+			}
+		})
+	}
 }
 
 const halbAdversarialProxyFields = `"listen":"127.0.0.1:0",
