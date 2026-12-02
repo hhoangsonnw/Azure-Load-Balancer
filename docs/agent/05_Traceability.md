@@ -8,14 +8,14 @@ here exists and that none is missing.
 ## A. Research questions → work
 | Source | Claim or question | AC | PB | Experiment | Evidence |
 |---|---|---|---|---|---|
-| H1 / RQ1 | HALB median paired P95 ≥ 10% below Least Requests under unequal capacity, ≥ 5 paired runs, success within 0.5 pp | AC-21, AC-27, AC-28, AC-29, AC-42 | PB-20, PB-24, PB-26, PB-27, PB-47 | E05 (local); E04 exploratory | EV-93, EV-94, EV-95 (weak-worker method only, partial) |
+| H1 / RQ1 | HALB median paired P95 ≥ 10% below Least Requests under unequal capacity, ≥ 5 paired runs, success within 0.5 pp | AC-21, AC-27, AC-28, AC-29, AC-42 | PB-20, PB-24, PB-26, PB-27, PB-47 | E05 (local); E04 exploratory | EV-93, EV-94, EV-95 (weak-worker method only, partial), EV-124 (HALB policy built, no evaluation, partial) |
 | RQ2 | Which HALB components add value? | AC-28, AC-31, AC-50 | PB-29, PB-30 | E04, E05 ablations |  |
 | RQ3 | How long do detection and repair take? | AC-09, AC-30, AC-39, AC-40 | PB-11, PB-28, PB-42, PB-43 | E07 local + Azure, E08 | EV-41, EV-45, EV-46, EV-49 (local lab, partial) |
 | RQ4 | Trade-offs across ingress paths (A vs B in Phase 2) | AC-40 | PB-43 | E10 (A vs B), E01/E06/E07 on Azure | |
 | RQ5 | Does autoscaling lower cost per success? | — | — (Phase 3, EP-09) | E09 | |
-| Baselines | Six policies behave as specified | AC-10, AC-14, AC-15, AC-21 | PB-09, PB-14, PB-15, PB-20 | E01–E04 | EV-37, EV-53, EV-58 (partial) |
+| Baselines | Six policies behave as specified | AC-10, AC-14, AC-15, AC-21 | PB-09, PB-14, PB-15, PB-20 | E01–E04 | EV-37, EV-53, EV-58, EV-124 (partial) |
 | Delivery | Estimates reviewed after P1.1 | AC-12 | PB-12 | — | EV-42 |
-| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | EV-99 (forwarding deadline only, partial), EV-108 |
+| Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | EV-99 (forwarding deadline only, partial), EV-108, EV-124 (AC-54 only, partial) |
 
 ## B. NFRs → work
 | NFR | AC | PB | Evidence |
@@ -24,7 +24,7 @@ here exists and that none is missing.
 | NFR-02 | AC-16, AC-42, AC-47 | PB-16, PB-47, PB-50 | EV-80, EV-93, EV-95 (partial) |
 | NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42, AC-46 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47, PB-49 | EV-25, EV-88, EV-93, EV-95 (partial), EV-112 |
 | NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54 | EV-88, EV-93, EV-95 (partial) |
-| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58 (partial) |
+| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58, EV-124 (partial) |
 | NFR-06 | AC-01, AC-16, AC-42 | PB-01, PB-16, PB-47 | EV-18, EV-80, EV-93, EV-95 (partial) |
 | NFR-07 | AC-40 | PB-41, PB-43 | |
 | NFR-08 | AC-40 | PB-41, PB-43 | |
@@ -46,6 +46,6 @@ here exists and that none is missing.
 | NFR-24 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
 | NFR-25 | AC-06, AC-32, AC-35 | PB-06, PB-31, PB-36, PB-40 | EV-29 (partial) |
 | NFR-26 | AC-35 | PB-36, PB-40 | |
-| NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | EV-108 |
+| NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | EV-108, EV-124 (partial) |
 | NFR-28 | AC-29, AC-46, AC-50, AC-55 | PB-27, PB-29, PB-49, PB-52 | |
 | NFR-29 | AC-51 | PB-53 | EV-99 |

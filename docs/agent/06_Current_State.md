@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-02 (PB-19 done and merged, EV-118, EV-119; OQ-46 approved, EV-120)
+**Last updated:** 2026-12-02 (PB-19 merged, EV-119; OQ-46 approved, EV-120; PB-20 done on its branch, EV-124; awaiting the owner's merge)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-20 (HALB scoring; OQ-46 answered, EV-120; OQ-18 is due with it, default the §04 weighted sum; branch `pb-20-halb-scoring` holds that record); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-21 (HALB idle decay and stale-metric fallback; branch it after PB-20 is merged); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -33,10 +33,11 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Weak-worker pilot (EV-92 to EV-95): `experiments/pilot.sh` options `TARGET`, `WEAK` (none, a, b, c) and `MIX` (light, e04), overlays `deploy/weak-{a,b,c}.yaml`, `workers.json` per run (`experiments/README.md`). E05 uses option A, `--cpus 0.5` (ADR-10). Runs `pb47-climb-*` and `pb47-lat-*` are pilot data only (NFR-04); sustainable rate 1400 requests/s unweakened, 700 for A.
 - Monitoring (PB-18, EV-112): the proxy serves `GET /metrics` on its own listener (`internal/metrics`: `proxy_requests_total{backend,class,code}` with code `aborted` for cut replies, `proxy_request_duration_seconds`, `proxy_routing_decisions_total`, `proxy_backend_state` 0/1/2); no route may use `/metrics`. `-assignment-log` (Compose `ASSIGNMENT_LOG`, off by default) writes one JSON line per assignment. `make lab` starts the lab plus Prometheus (19090, 2 s scrape) and Grafana (13000, anonymous viewer; the image's default admin password is unchanged, port bound to 127.0.0.1) on CPUs 6,7; needs 8 Docker CPUs. Dashboard `observability/dashboards/cloudadapt.json`; evidence in `observability/evidence/`. Limits: "Fallback rate" is empty until HALB; passive health state and injected fault times are not shown (PB-49); a pilot run does not stop monitoring (OQ-85).
 - Worker CPU sampling (PB-19, EV-118): `health.NewCPUSampler`, started by `cmd/proxy` under every policy, reads each backend's `/metrics` every 2 s (1 s limit); `Registry.CPU(name)` returns the use of the worker's CPU limit and the sample's age, `ok` false before the first sample. No sample on the first read, after a restart or after a gap over 6 s. PB-20 must cap the ratio (it can exceed 1) and PB-21 treats old or missing data. Limits: a nested cgroup CPU limit (for example systemd `CPUQuota` on a VM) is not seen; nothing exports the sample or its age; the cost of the reads is unmeasured.
+- HALB scoring (PB-20, EV-124): `-policy halb` with `router.HALB` (two distinct workers, lower score wins; C, L, A, E terms with the §04 class weights; error term from the shared outcome classification, ADR-11 §9). Needs a `halb` block in the proxy config (`reference_latency_ms` per class and `capacity_units`, no default; `cost_units` default 1/4/2; `error_awareness` default true). **Neither lab config has the block, so `-policy halb` stops at startup in the lab until values are set** (PB-23 or PB-24). Not built yet: idle decay and the stale-CPU fallback with its counter (PB-21), degraded mode and slow start (PB-22). Repeated JSON keys are accepted by `LoadConfig` and `ConfigHash` alike, with a blind spot in the hash (EV-122); a new item to close it is proposed to the owner, not in the backlog. The README policy table does not list `halb` yet.
 - The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- HALB, passive-health pilot values and per-run event files, any evaluation results (existing runs are learning, verification or pilot data).
+- HALB idle decay, stale-CPU fallback and its counter, degraded mode and slow start; HALB values for the lab configs; passive-health pilot values and per-run event files; any evaluation results (existing runs are learning, verification or pilot data).
 
 ## Last session
 - Earlier sessions: see `07_Evidence_Log.md`.
@@ -57,6 +58,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02: owner ordered the merge of PB-19 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-119).
 - 2026-12-02: owner approved the HALB error-term rules (OQ-46, EV-120); PB-20 not started.
 - 2026-12-02: PB-20 started (EV-121); execute, QA, adversarial, review BLOCK (EV-122); the owner decided OQ-92 (EV-123). Proposed for the owner's approval, not in the backlog: reject repeated JSON keys in the config loader and in `ConfigHash`.
+- 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS; awaiting the owner's merge.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
