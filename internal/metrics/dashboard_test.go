@@ -10,8 +10,8 @@ import (
 )
 
 // AC-19: the dashboard has each required panel, and its queries name only
-// metrics the proxy exports. HALB is not built, so its fallback counter is the
-// one name allowed to be missing.
+// metrics the proxy exports. The HALB fallback counter is exported only for
+// the halb policy, so the round-robin fixture exempts it.
 func TestDashboard(t *testing.T) {
 	data, err := os.ReadFile("../../observability/dashboards/cloudadapt.json")
 	if err != nil {
@@ -65,8 +65,11 @@ func TestDashboard(t *testing.T) {
 	name := regexp.MustCompile(`proxy_[a-z_]+`)
 	for _, query := range queries {
 		for _, metric := range name.FindAllString(query, -1) {
+			if metric == "proxy_halb_fallback_total" {
+				continue
+			}
 			base := strings.TrimSuffix(metric, "_bucket")
-			if metric != "proxy_halb_fallback_total" && !strings.Contains(exported, "# TYPE "+base+" ") {
+			if !strings.Contains(exported, "# TYPE "+base+" ") {
 				t.Errorf("query %q uses %s, which the proxy does not export", query, metric)
 			}
 		}

@@ -71,6 +71,14 @@ func New(cfg router.Config, status func(string) (health.State, time.Time, bool),
 	return m
 }
 
+// RegisterHALBFallbacks exposes the HALB policy's current fallback count.
+func (m *Metrics) RegisterHALBFallbacks(fallbacks func() uint64) {
+	m.registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name: "proxy_halb_fallback_total",
+		Help: "HALB choices that fell back to Least Requests because CPU data was old or missing.",
+	}, func() float64 { return float64(fallbacks()) }))
+}
+
 // Assigned is the router's assignment observer.
 func (m *Metrics) Assigned(r *http.Request, a router.Assignment) {
 	r.SetPathValue(backendValue, a.Backend.Name)
