@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-02 (PB-19 merged, EV-119; OQ-46 approved, EV-120; PB-20 done and merged, EV-124, EV-125; PB-55 added, EV-126)
+**Last updated:** 2026-12-02 (PB-19 merged, EV-119; OQ-46 approved, EV-120; PB-20 done and merged, EV-124, EV-125; PB-55 added and merged, EV-126, EV-127)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-21 (HALB idle decay and stale-metric fallback); PB-55 (reject repeated config keys, ready, EV-126); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
@@ -60,7 +60,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02: PB-20 started (EV-121); execute, QA, adversarial, review BLOCK (EV-122); the owner decided OQ-92 (EV-123). Proposed for the owner's approval, not in the backlog: reject repeated JSON keys in the config loader and in `ConfigHash`.
 - 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS.
 - 2026-12-02: owner ordered the merge of PB-20 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-125).
-- 2026-12-02: owner approved the proposed item; PB-55 and AC-56 added on branch `pb-55-config-repeated-keys`, not merged or pushed (EV-126).
+- 2026-12-02: owner approved the proposed item; PB-55 and AC-56 added on branch `pb-55-config-repeated-keys` (EV-126), then merged into `main` and pushed on the owner's "merge" (EV-127).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
