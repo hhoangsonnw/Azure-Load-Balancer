@@ -251,6 +251,36 @@ func TestHALBErrorObservations(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Pick honors error awareness", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			awareness bool
+			winner    int
+		}{
+			{"off", false, 0},
+			{"on", true, 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg := testHALBConfig
+				cfg.ErrorAwareness = tc.awareness
+				p, backends := halbFixture(cfg)
+				eligible := backends[:2]
+				a, b := eligible[0], eligible[1]
+				p.ObserveOutcome(Outcome{Backend: a, Kind: OutcomeBackendFailure})
+				p.ObserveOutcome(Outcome{Backend: b, Kind: OutcomeSuccess})
+				// One light request adds less to b's score than the failure adds to a's.
+				defer p.registry.ReserveUnits(b.Name, cfg.CostUnits.Light)()
+
+				want := eligible[tc.winner]
+				for range 24 {
+					got, err := p.Pick(ClassLight, eligible)
+					if err != nil || got != want {
+						t.Fatalf("Pick = %v, error = %v, want backend %s", got, err, want.Name)
+					}
+				}
+			})
+		}
+	})
 	t.Run("concurrent choices and observations", func(t *testing.T) {
 		p, backends := halbFixture(testHALBConfig)
 		var group sync.WaitGroup
