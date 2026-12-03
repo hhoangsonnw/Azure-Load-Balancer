@@ -3,8 +3,9 @@
 **Status:** approved (OQ-49, EV-77, as of commit d7561e1; the error rules of OQ-46, EV-120), except
 what names OQ-47, which stays proposed; what names OQ-51 and the OQ-14 limits were approved (EV-146). Direction approved (EV-59); owner decisions of EV-64,
 EV-67 and EV-70 applied.
-Implemented: §13 (PB-53) and §2 to §7 (PB-48,
-EV-108); §8, §9, §11 and §14 are not. Background:
+Implemented: §13 (PB-53), §2 to §7 (PB-48,
+EV-108), §8 except its detection and exclusion times, and §14 (PB-49, EV-147); §9 by PB-20 and PB-22
+(EV-124, EV-132); §11 is not. Proxy events also carry `seq`, their decision order (EV-147). Background:
 `docs/research/2026-11-29-failure-aware-routing.md`. Pilot plan:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 
@@ -449,7 +450,7 @@ enlarged, or signals sent close together can be dropped.
 **Worker settings [P]** (the block, its profile and delay: approved, EV-77; `error_count` and the log
 lines: OQ-51, and bounds: OQ-14, both approved, EV-146): a worker block `"workload_fault": {"profile":
 "error"|"slowdown", "delay_ms": n, "error_count": n}`, omitted meaning `error` with no count;
-`error_count` fails the next n workload requests after activation and then clears itself, for bursts
+`error_count` fails the next n workload requests after activation and then stops failing, for bursts (the fault stays active until the clear signal, which carries its counts)
 (OQ-51); delay at most 5000 ms, count at most 1000 (OQ-14). The worker logs each activation and
 deactivation signal with its UTC receipt time, whether or not it changes anything, a used-up
 burst, and the requests received and failed while active; its log has no timestamps today.
