@@ -23,6 +23,32 @@ func captureResponse(code int, body string) *http.Response {
 	return &http.Response{StatusCode: code, Status: http.StatusText(code), Body: io.NopCloser(strings.NewReader(body))}
 }
 
+func TestFallbackMetricsSumHALBDecisions(t *testing.T) {
+	body := "proxy_routing_decisions_total{backend=\"a\",class=\"light\",policy=\"halb\"} 10\n" +
+		"proxy_routing_decisions_total{backend=\"b\",class=\"io\",policy=\"halb\"} 4\n" +
+		"proxy_routing_decisions_total{backend=\"c\",class=\"light\",policy=\"halbx\"} 100\n" +
+		"proxy_routing_decisions_total{backend=\"d\",class=\"light\",policy=\"rr\"} 200\n" +
+		"proxy_halb_fallback_total 3\n"
+	client := &http.Client{Transport: captureTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != "http://127.0.0.1:18080/metrics" {
+			t.Errorf("metrics URL = %s", req.URL)
+		}
+		return captureResponse(http.StatusOK, body), nil
+	}), Timeout: workerRequestTimeout}
+	sources := WorkerSources{metrics: client}
+	snapshot, err := sources.fallbackMetrics(context.Background())
+	if err != nil || snapshot != (fallbackSnapshot{Decisions: 14, Fallbacks: 3}) {
+		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
+	}
+
+	client.Transport = captureTransport(func(*http.Request) (*http.Response, error) {
+		return captureResponse(http.StatusOK, "proxy_halb_fallback_total 0\n"), nil
+	})
+	if _, err := sources.fallbackMetrics(context.Background()); err == nil || !strings.Contains(err.Error(), "missing proxy_routing_decisions_total") {
+		t.Fatalf("missing decision counter error = %v", err)
+	}
+}
+
 func TestWorkersJSONMeasuredPhaseDelta(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workers.json")
 	synctest.Test(t, func(t *testing.T) {

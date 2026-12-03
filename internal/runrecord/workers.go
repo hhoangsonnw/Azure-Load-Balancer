@@ -36,6 +36,17 @@ type throttling struct {
 	ThrottledTime    *uint64 `json:"throttled_time"`
 }
 
+type fallbackSnapshot struct {
+	Decisions uint64 `json:"decisions"`
+	Fallbacks uint64 `json:"fallbacks"`
+}
+
+type fallbackCapture struct {
+	Start fallbackSnapshot `json:"start"`
+	End   fallbackSnapshot `json:"end"`
+	Error string           `json:"error,omitempty"`
+}
+
 // WorkerSources holds the container IDs resolved before the measured phase.
 type WorkerSources struct {
 	engine  *http.Client
@@ -103,11 +114,38 @@ func FindWorkers(ctx context.Context) WorkerSources {
 // Capture starts a baseline for each worker and takes the second snapshot when
 // measuring ends. Each request has its own timeout so the end snapshot can run
 // after the measurement context expires.
-func (sources WorkerSources) Capture(measuring context.Context, path string) error {
+func (sources WorkerSources) Capture(measuring context.Context, path string, captureFallback ...bool) error {
 	if sources.engine != nil {
 		defer sources.engine.CloseIdleConnections()
 	}
 	var results [len(workerNames)]workerResult
+	var fallback fallbackCapture
+	if len(captureFallback) != 0 && captureFallback[0] {
+		start, err := sources.fallbackMetrics(measuring)
+		if err != nil {
+			fallback.Error = "start: " + err.Error()
+		} else {
+			fallback.Start = start
+		}
+	}
+	var fallbackEnd chan struct {
+		snapshot fallbackSnapshot
+		err      error
+	}
+	if len(captureFallback) != 0 && captureFallback[0] {
+		fallbackEnd = make(chan struct {
+			snapshot fallbackSnapshot
+			err      error
+		}, 1)
+		go func() {
+			<-measuring.Done()
+			snapshot, err := sources.fallbackMetrics(context.Background())
+			fallbackEnd <- struct {
+				snapshot fallbackSnapshot
+				err      error
+			}{snapshot, err}
+		}()
+	}
 	var pending sync.WaitGroup
 	for i, name := range workerNames {
 		pending.Go(func() {
@@ -134,11 +172,92 @@ func (sources WorkerSources) Capture(measuring context.Context, path string) err
 		})
 	}
 	pending.Wait()
+	if fallbackEnd != nil {
+		end := <-fallbackEnd
+		if end.err != nil {
+			if fallback.Error != "" {
+				fallback.Error += "; "
+			}
+			fallback.Error += "end: " + end.err.Error()
+		} else {
+			fallback.End = end.snapshot
+		}
+		if err := writeJSON(filepath.Join(filepath.Dir(path), "fallback.json"), fallback); err != nil {
+			return err
+		}
+	}
 	output := make(map[string]workerResult, len(workerNames))
 	for i, name := range workerNames {
 		output[name] = results[i]
 	}
 	return writeWorkers(path, output)
+}
+
+func (sources WorkerSources) fallbackMetrics(ctx context.Context) (fallbackSnapshot, error) {
+	var snapshot fallbackSnapshot
+	err := readCapture(ctx, sources.metrics, "http://127.0.0.1:18080/metrics", func(body io.Reader) error {
+		decisionsFound, fallbacksFound := false, false
+		scanner := bufio.NewScanner(body)
+		for scanner.Scan() {
+			fields := strings.Fields(scanner.Text())
+			if len(fields) != 2 {
+				continue
+			}
+			name, raw := fields[0], fields[1]
+			if name == "proxy_halb_fallback_total" {
+				value, err := strconv.ParseUint(raw, 10, 64)
+				if err != nil {
+					return fmt.Errorf("invalid proxy_halb_fallback_total: %w", err)
+				}
+				snapshot.Fallbacks, fallbacksFound = value, true
+				continue
+			}
+			const prefix = "proxy_routing_decisions_total{"
+			if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, "}") {
+				continue
+			}
+			labels := strings.TrimSuffix(strings.TrimPrefix(name, prefix), "}")
+			halbPolicy := false
+			for _, label := range strings.Split(labels, ",") {
+				key, value, ok := strings.Cut(strings.TrimSpace(label), "=")
+				if ok && key == "policy" && value == `"halb"` {
+					halbPolicy = true
+					break
+				}
+			}
+			if !halbPolicy {
+				continue
+			}
+			value, err := strconv.ParseUint(raw, 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid HALB routing decision counter: %w", err)
+			}
+			if ^uint64(0)-snapshot.Decisions < value {
+				return errors.New("HALB routing decision counter overflow")
+			}
+			snapshot.Decisions += value
+			decisionsFound = true
+		}
+		if err := scanner.Err(); err != nil {
+			return err
+		}
+		if !decisionsFound {
+			return errors.New("missing proxy_routing_decisions_total{policy=\"halb\"}")
+		}
+		if !fallbacksFound {
+			return errors.New("missing proxy_halb_fallback_total")
+		}
+		return nil
+	})
+	return snapshot, err
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
 func (sources WorkerSources) throttling(ctx context.Context, name, phase string) throttling {

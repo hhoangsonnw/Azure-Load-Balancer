@@ -6,6 +6,7 @@
     {"name": "worker3", "url": "http://worker3:8080"}
   ],
   "routes": {"/light": "light", "/cpu": "cpu", "/io": "io"},
+  "halb": {"reference_latency_ms": {"light": 2, "cpu": 7, "io": 25}, "capacity_units": 17},
   "server": {
     "read_header_timeout_ms": 5000,
     "read_timeout_ms": 10000,
