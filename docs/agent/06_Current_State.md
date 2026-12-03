@@ -72,7 +72,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-11 | Can the owner create a Reader-only service principal on this subscription? | PB-37 | None; owner tries | open |
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
-| OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms, and the fault delay and error count) so a bad config fails at startup | PB-49 | None; ask (EV-25) | open |
+| OQ-14 | Upper bounds for worker config values (bytes, cpu_rounds, io_wait_ms, and the fault delay and error count) so a bad config fails at startup | PB-49 | None; ask (EV-25) | answered: byte sizes at most 1048576, cpu_rounds at most 1000000, io_wait_ms and fault delay_ms at most 5000, error_count at most 1000 (EV-146) |
 | OQ-15 | Reply for an unmapped route | PB-09 | — | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
 | OQ-16 | Initial backend eligibility | PB-08 | — | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
 | OQ-17 | Idle connections per backend | PB-09 | — | answered: 100 idle connections per backend (EV-36) |
@@ -109,7 +109,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-48 | Enhanced latency baseline: exploration interval, n, W, share threshold s, P95 tolerance T, evaluation budget, PF4 delay and timing, and the decay parameters if that design is compared | PB-51 | None; ask | open; deferred until PB-51 |
 | OQ-49 | Approval of the ADR-11 design | PB-53 | — | answered: approved at d7561e1 (EV-77) |
 | OQ-50 | Run length and validity for fault runs | PB-50 | — | answered: fixed duration and rate for PF5 (EV-64), extended to PF1 and PF2 by OQ-55 (EV-67) |
-| OQ-51 | Approve the workload-fault signal pair (proposed SIGALRM on, SIGVTALRM off; SIGHUP would change termination behaviour), the error-count burst method and the worker's signal and count log lines | PB-49 | None; ask (EV-63) | open; candidates only (EV-67), pair measured (EV-68) |
+| OQ-51 | Approve the workload-fault signal pair (proposed SIGALRM on, SIGVTALRM off; SIGHUP would change termination behaviour), the error-count burst method and the worker's signal and count log lines | PB-49 | None; ask (EV-63) | answered: SIGALRM on, SIGVTALRM off; `error_count` bursts re-armed by each off-to-on; the log lines of ADR-11 §14 (EV-146) |
 | OQ-52 | Slow start after HALF-OPEN to CLOSED (U-5) | PB-48 | — | answered: HALB ramps after a successful probe and after readiness recovery; baselines unchanged (EV-64, EV-67) |
 | OQ-53 | Which policies slow-start on readiness | PB-22 | — | answered: HALB only; the five baselines select as ordinary (EV-67) |
 | OQ-54 | Passive health in the evaluation configuration | OQ-49 | — | answered: on in the primary configuration with identical settings; events for every E05 run; matched off runs if ejection affects E05 (EV-67) |
@@ -135,7 +135,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-74 | PB-53 blocked: rewritten tests rejected | PB-53 | — | answered: restore the earlier tests, change only the two timing values, then QA and review (EV-98) |
 | OQ-75 | Class of a complete reply that crosses the forwarding deadline | PB-48 | None; ask (EV-105) | answered: keep neutral, as the §13 table gives it (EV-106) |
 | OQ-76 | Class of a reset before headers during an upload | PB-48 | None; ask (EV-105) | answered: ambiguous for both framings (EV-106) |
-| OQ-77 | A failed recovery probe is reported as `ejected` after `probe_result`; ADR-11 §8 names no reopen event, and this affects the run-length field and first-ejection time of the event file | PB-49 | None; ask (EV-105) | open |
+| OQ-77 | A failed recovery probe is reported as `ejected` after `probe_result`; ADR-11 §8 names no reopen event, and this affects the run-length field and first-ejection time of the event file | PB-49 | None; ask (EV-105) | answered: a failed probe writes `probe_result` only; `ejected` means CLOSED to OPEN (EV-146) |
 | OQ-78 | Half-close or malformed reply during an unfinished upload | PB-48 | None; ask | answered: keep ambiguous, a known limitation (EV-107) |
 | OQ-79 | Prometheus and Grafana image versions | PB-18 | None; ask | answered: those two tags (EV-110) |
 | OQ-80 | Where the proxy serves its metrics | PB-18 | None; ask | answered: `/metrics` on the existing listener (EV-110) |

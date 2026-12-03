@@ -1,7 +1,7 @@
 # ADR-11: shared passive failure detection and temporary ejection
 
 **Status:** approved (OQ-49, EV-77, as of commit d7561e1; the error rules of OQ-46, EV-120), except
-what names OQ-47 or OQ-51, which stays proposed. Direction approved (EV-59); owner decisions of EV-64,
+what names OQ-47, which stays proposed; what names OQ-51 and the OQ-14 limits were approved (EV-146). Direction approved (EV-59); owner decisions of EV-64,
 EV-67 and EV-70 applied.
 Implemented: §13 (PB-53) and §2 to §7 (PB-48,
 EV-108); §8, §9, §11 and §14 are not. Background:
@@ -9,7 +9,7 @@ EV-108); §8, §9, §11 and §14 are not. Background:
 `docs/research/2026-11-29-pb50-pilot-plan.md`.
 
 Marks: **[O]** owner decision (EV-59, EV-64, EV-67 or EV-70). **[P]** engineering proposal: approved
-with OQ-49 (EV-77) unless it names OQ-47 or OQ-51, which are open, or OQ-46, approved later (EV-120). **[D]** deliberately deferred. **[V]** measured in a scratch
+with OQ-49 (EV-77) unless it names OQ-47, which is open, or OQ-46 or OQ-51, approved later (EV-120, EV-146). **[D]** deliberately deferred. **[V]** measured in a scratch
 experiment (EV-65, EV-68, EV-71, EV-73, EV-74). §10 lists decisions, proposals, deferrals and limitations.
 
 ## 1. Context
@@ -53,7 +53,7 @@ for every applicable policy. [O]
      ▲                                                      │ cooldown elapsed (checked at selection)
      │ probe succeeds                                       ▼
      └──────────────────────────────────────────────── HALF-OPEN
-                  probe fails: back to OPEN, new cooldown of the same length
+                  probe fails: back to OPEN, new cooldown of the same length (event: probe_result only, EV-146)
                   probe client, ambiguous or rejected: stay HALF-OPEN, reservation released
 ```
 
@@ -291,9 +291,10 @@ two of these apply, the ramp starts at the later one. [P]
 **Owner decisions** are the lines marked [O]. **Engineering proposals** are the lines marked [P].
 
 **Proposed, approved separately from OQ-49:** error-term rules (OQ-46, approved, EV-120); pilot values
-and selection rule (OQ-47); fault signal pair and burst method (OQ-51).
+and selection rule (OQ-47); fault signal pair and burst method (OQ-51, approved, EV-146).
 
-**Deliberately deferred [D], no value proposed:** fault delay and count bounds (OQ-14);
+**Fault limits (OQ-14, EV-146):** delay at most 5000 ms, error count at most 1000.
+**Deliberately deferred [D], no value proposed:**
 latency-variant values (OQ-48); whether `lrt` and its variant share one EWMA factor in formal
 evaluation (OQ-57).
 
@@ -434,9 +435,9 @@ sample.
   for normal workload time. [O] Margin: delay plus the no-fault P99 at most half the response-header
   timeout. [P]
 
-**Signal pair [P], to be approved under OQ-51.** The named candidates were SIGALRM and SIGHUP. Measured [V]: SIGHUP ends
+**Signal pair, approved under OQ-51 (EV-146).** The named candidates were SIGALRM and SIGHUP. Measured [V]: SIGHUP ends
 the process today (exit 129 in a container), so handling it would stop a terminal hang-up from ending
-a host-run worker. **Proposed instead [P]: SIGALRM activates, SIGVTALRM deactivates.** Neither does
+a host-run worker. **Approved: SIGALRM activates, SIGVTALRM deactivates.** Neither does
 anything to a Go process without a handler, both are delivered repeatedly with `signal.Notify`, and
 SIGHUP, SIGINT and SIGTERM still end the process while they are handled. Seen on darwin/arm64
 natively and as PID 1, non-root, in `FROM scratch` containers for linux/arm64 and linux/amd64
@@ -446,9 +447,9 @@ tooling must confirm the worker's log line. The current signal channel holds one
 enlarged, or signals sent close together can be dropped.
 
 **Worker settings [P]** (the block, its profile and delay: approved, EV-77; `error_count` and the log
-lines: OQ-51; bounds: OQ-14): a worker block `"workload_fault": {"profile":
+lines: OQ-51, and bounds: OQ-14, both approved, EV-146): a worker block `"workload_fault": {"profile":
 "error"|"slowdown", "delay_ms": n, "error_count": n}`, omitted meaning `error` with no count;
 `error_count` fails the next n workload requests after activation and then clears itself, for bursts
-(OQ-51); upper bounds for delay and count (OQ-14). The worker logs each activation and
+(OQ-51); delay at most 5000 ms, count at most 1000 (OQ-14). The worker logs each activation and
 deactivation signal with its UTC receipt time, whether or not it changes anything, a used-up
 burst, and the requests received and failed while active; its log has no timestamps today.
