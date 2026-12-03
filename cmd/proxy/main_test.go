@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -9,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/health"
@@ -305,5 +309,167 @@ func TestMetricsPathIsNotARoute(t *testing.T) {
 	}
 	if _, err := parseConfig([]string{"-config", path}); err == nil || !strings.Contains(err.Error(), "/metrics") {
 		t.Fatalf("error = %v, want a /metrics route rejected", err)
+	}
+}
+
+type slowStartProbeTransport func(*http.Request) (*http.Response, error)
+
+func (f slowStartProbeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestSlowStartProxyReadiness(t *testing.T) {
+	path := writeHALBConfig(t)
+	for _, name := range []string{"halb", "rr", "wrr", "lr", "lrt", "p2c"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg, err := parseConfig([]string{"-config", path, "-policy", name})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.Backends = cfg.Backends[:2]
+				a, b := cfg.Backends[0], cfg.Backends[1]
+				reg := router.NewRegistry(cfg.Backends)
+				defer reg.Reserve(b.Name)()
+				policy, baseline := cfg.newPolicy(reg), cfg.newPolicy(reg)
+				cfg.newPolicy = func(*router.Registry) router.Policy { return policy }
+
+				var ready atomic.Bool
+				ready.Store(true)
+				checker := health.NewChecker(cfg.Backends, reg, slowStartProbeTransport(func(req *http.Request) (*http.Response, error) {
+					status := http.StatusOK
+					if !ready.Load() && req.URL.Host == a.URL.Host {
+						status = http.StatusServiceUnavailable
+					}
+					return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+				}))
+				newProxyHandler(cfg, reg, checker, nil)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go checker.Run(ctx)
+				synctest.Wait()
+
+				check := func(halbWant *router.Backend) {
+					t.Helper()
+					for range 12 {
+						got, _, err := router.Choose(reg, cfg.Routes, policy, "/light")
+						want := halbWant
+						if name != "halb" {
+							want, _, _ = router.Choose(reg, cfg.Routes, baseline, "/light")
+						}
+						if err != nil || got != want {
+							t.Fatalf("pick = %v, %v, want %v", got, err, want)
+						}
+					}
+				}
+				const probeInterval = 2 * time.Second
+				synctest.Sleep(probeInterval)
+				check(a) // The startup join gets full weight.
+				ready.Store(false)
+				synctest.Sleep(2 * probeInterval)
+				check(b)
+				ready.Store(true)
+				synctest.Sleep(probeInterval)
+				check(b) // One success does not restore eligibility.
+				synctest.Sleep(probeInterval)
+				if state, _, _ := checker.Status(a.Name); state != health.Recovering {
+					t.Fatalf("state = %s, want recovering", state)
+				}
+				check(b) // The active recovery starts at zero ramp.
+				synctest.Sleep(30 * time.Second)
+				check(a)
+			})
+		})
+	}
+}
+
+func TestSlowStartProxyPassive(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Connection", "close")
+		if r.URL.RawQuery == "fail" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprint(w, strings.Split(r.URL.Path, "/")[1])
+	}))
+	t.Cleanup(upstream.Close)
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Path = "/"
+	path := writeHALBConfig(t)
+	for _, name := range []string{"halb", "rr", "wrr", "lr", "lrt", "p2c"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg, err := parseConfig([]string{"-config", path, "-policy", name})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.Backends = cfg.Backends[:2]
+				cfg.PassiveHealth = &router.PassiveHealthConfig{ConsecutiveFailures: 1, CooldownMS: 1000, MaxEjected: 1}
+				a, b := cfg.Backends[0], cfg.Backends[1]
+				for _, backend := range cfg.Backends {
+					backend.URL = target.JoinPath(backend.Name)
+				}
+				run := func(wired bool) []string {
+					t.Helper()
+					reg := router.NewRegistry(cfg.Backends)
+					defer reg.Reserve(b.Name)()
+					checker := health.NewChecker(cfg.Backends, reg, nil)
+					var handler http.Handler
+					if wired {
+						handler = newProxyHandler(cfg, reg, checker, nil)
+					} else {
+						handler = router.NewProxy(cfg.Config, reg, cfg.newPolicy(reg))
+					}
+					get := func(path string, wantCode int) string {
+						t.Helper()
+						rec := httptest.NewRecorder()
+						handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+						if rec.Code != wantCode {
+							t.Fatalf("GET %s returned %d, want %d. Body: %q", path, rec.Code, wantCode, rec.Body.String())
+						}
+						return rec.Body.String()
+					}
+					setEligible := func(backend *router.Backend) {
+						t.Helper()
+						if err := reg.SetEligible(backend.Name, true); err != nil {
+							t.Fatal(err)
+						}
+					}
+					setEligible(a)
+					get("/light?fail", http.StatusInternalServerError)
+					setEligible(b)
+					if got := get("/light", http.StatusOK); got != b.Name {
+						t.Fatalf("before cooldown, picked %q, want %q", got, b.Name)
+					}
+					synctest.Sleep(time.Second)
+					if got := get("/light", http.StatusOK); got != a.Name {
+						t.Fatalf("probe picked %q, want %q", got, a.Name)
+					}
+					var trace []string
+					for range 12 {
+						trace = append(trace, get("/light", http.StatusOK))
+					}
+					synctest.Sleep(30 * time.Second)
+					return append(trace, get("/light", http.StatusOK))
+				}
+				got := run(true)
+				if name == "halb" {
+					for i, backend := range got {
+						want := b.Name
+						if i == len(got)-1 {
+							want = a.Name
+						}
+						if backend != want {
+							t.Fatalf("post-probe pick %d = %q, want %q", i, backend, want)
+						}
+					}
+				} else if want := run(false); !slices.Equal(got, want) {
+					t.Fatalf("post-probe picks = %v, want legacy picks %v", got, want)
+				}
+			})
+		})
 	}
 }

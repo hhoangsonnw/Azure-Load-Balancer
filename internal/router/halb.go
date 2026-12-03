@@ -11,6 +11,7 @@ const (
 	halbAlpha          = 0.2
 	halbErrorReference = 0.05
 	halbErrorExpiry    = 10 * time.Second
+	halbErrorInterval  = 5 * time.Second
 	halbLatencyDecay   = 10 * time.Second
 	halbCPUFreshness   = 6 * time.Second
 )
@@ -23,10 +24,19 @@ type HALB struct {
 	sampler   twoChoiceSampler
 	fallback  *LeastRequests
 	fallbacks atomic.Uint64
+	now       func() time.Time
 
 	mu        sync.Mutex
 	latencies map[latencyKey]halbLatencySample
 	errors    map[*Backend]halbErrorSample
+	ramps     map[*Backend]time.Time
+
+	poolError       float64
+	hasPoolError    bool
+	intervalEnd     time.Time
+	intervalSampled bool
+	degraded        bool
+	degradedStreak  int // Above threshold while off, below threshold while on.
 }
 
 type halbLatencySample struct {
@@ -44,17 +54,25 @@ type halbWeights struct {
 }
 
 func NewHALB(registry *Registry, seed uint64, config HALBConfig) *HALB {
-	return &HALB{
+	if config.SlowStartMS <= 0 {
+		config.SlowStartMS = defaultHALBSlowStartMS
+	}
+	p := &HALB{
 		registry:  registry,
 		config:    config,
 		sampler:   newTwoChoiceSampler(seed),
 		fallback:  NewLeastRequests(registry),
+		now:       time.Now,
 		latencies: make(map[latencyKey]halbLatencySample),
 		errors:    make(map[*Backend]halbErrorSample),
+		ramps:     make(map[*Backend]time.Time),
 	}
+	p.intervalEnd = p.now().Add(halbErrorInterval)
+	return p
 }
 
 func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
+	eligible = p.admit(eligible)
 	switch len(eligible) {
 	case 0:
 		return nil, ErrNoEligible
@@ -69,11 +87,66 @@ func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
 		return p.fallback.Pick(class, eligible)
 	}
 	// Rescaling the weights can change the score order through rounding.
-	a, b := p.scorePairWith(class, first, second, halbClassWeights(class), cpuA, cpuB)
+	a, b := p.scoreCandidates(class, first, second, halbClassWeights(class), cpuA, cpuB, true)
 	if b < a {
 		return second, nil
 	}
 	return first, nil
+}
+
+// StartSlowStart restarts the admission ramp for a rejoining backend.
+func (p *HALB) StartSlowStart(backend *Backend) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	if start, ok := p.ramps[backend]; !ok || now.After(start) {
+		p.ramps[backend] = now
+	}
+}
+
+func (p *HALB) admit(eligible []*Backend) []*Backend {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	p.rollErrorInterval(now)
+	if len(eligible) < 2 || len(p.ramps) == 0 {
+		return eligible
+	}
+	var admitted []*Backend
+	for i, backend := range eligible {
+		fraction := p.rampFraction(backend, now)
+		if fraction < 1 && p.sampler.float64() >= fraction {
+			if admitted == nil {
+				admitted = make([]*Backend, 0, len(eligible))
+				admitted = append(admitted, eligible[:i]...)
+			}
+			continue
+		}
+		if admitted != nil {
+			admitted = append(admitted, backend)
+		}
+	}
+	if len(admitted) == 0 {
+		return eligible
+	}
+	return admitted
+}
+
+// rampFraction requires p.mu to be held.
+func (p *HALB) rampFraction(backend *Backend, now time.Time) float64 {
+	start, ok := p.ramps[backend]
+	if !ok {
+		return 1
+	}
+	elapsed := now.Sub(start)
+	if elapsed.Milliseconds() >= int64(p.config.SlowStartMS) {
+		delete(p.ramps, backend)
+		return 1
+	}
+	elapsedMS := float64(elapsed) / float64(time.Millisecond)
+	return halbCap(elapsedMS / float64(p.config.SlowStartMS))
 }
 
 // Fallbacks returns the number of choices delegated to Least Requests.
@@ -84,7 +157,7 @@ func (p *HALB) Observe(class Class, backend *Backend, latency time.Duration) {
 	defer p.mu.Unlock()
 
 	key := latencyKey{class, backend}
-	now := time.Now()
+	now := p.now()
 	sample := float64(latency) / float64(time.Millisecond)
 	if old, ok := p.latencyEstimate(key, now); ok {
 		sample = halbEWMA(sample, old)
@@ -93,6 +166,11 @@ func (p *HALB) Observe(class Class, backend *Backend, latency time.Duration) {
 }
 
 func (p *HALB) ObserveOutcome(outcome Outcome) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	p.rollErrorInterval(now)
 	var sample float64
 	switch outcome.Kind {
 	case OutcomeSuccess:
@@ -102,14 +180,59 @@ func (p *HALB) ObserveOutcome(outcome Outcome) {
 	default:
 		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if p.hasPoolError {
+		p.poolError = halbEWMA(sample, p.poolError)
+	} else {
+		p.poolError, p.hasPoolError = sample, true
+	}
+	p.intervalSampled = true
 
-	now := time.Now()
 	if old, ok := p.errorEstimate(outcome.Backend, now); ok {
 		sample = halbEWMA(sample, old)
 	}
 	p.errors[outcome.Backend] = halbErrorSample{sample, now}
+}
+
+// rollErrorInterval requires p.mu to be held.
+func (p *HALB) rollErrorInterval(now time.Time) {
+	if now.Before(p.intervalEnd) {
+		return
+	}
+	// Only the first completed interval can have a sample. Skip any empty
+	// intervals while keeping the next boundary anchored to creation time.
+	p.intervalEnd = now.Add(halbErrorInterval - now.Sub(p.intervalEnd)%halbErrorInterval)
+	if !p.intervalSampled {
+		return
+	}
+	p.intervalSampled = false
+	if !p.config.ErrorAwareness {
+		return
+	}
+	if p.degraded {
+		if p.poolError < 0.02 {
+			p.degradedStreak++
+		} else {
+			p.degradedStreak = 0
+		}
+		if p.degradedStreak == 3 {
+			p.degraded, p.degradedStreak = false, 0
+		}
+	} else {
+		if p.poolError > halbErrorReference {
+			p.degradedStreak++
+		} else {
+			p.degradedStreak = 0
+		}
+		if p.degradedStreak == 2 {
+			p.degraded, p.degradedStreak = true, 0
+		}
+	}
+}
+
+func (p *HALB) degradedMode() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.degraded
 }
 
 func halbEWMA(sample, old float64) float64 {
@@ -159,16 +282,26 @@ func (p *HALB) weights(class Class) halbWeights {
 }
 
 func (p *HALB) scorePairWith(class Class, a, b *Backend, w halbWeights, cpuA, cpuB float64) (float64, float64) {
+	return p.scoreCandidates(class, a, b, w, cpuA, cpuB, false)
+}
+
+func (p *HALB) scoreCandidates(class Class, a, b *Backend, w halbWeights, cpuA, cpuB float64, applyDegraded bool) (float64, float64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	now := time.Now()
+	now := p.now()
 	errA, hasErrA := p.errorEstimate(a, now)
 	errB, hasErrB := p.errorEstimate(b, now)
 	if !p.config.ErrorAwareness || !hasErrA || !hasErrB {
 		w.error = 0
 	}
-	return p.score(class, a, w, cpuA, errA, now), p.score(class, b, w, cpuB, errB, now)
+	scoreA := p.score(class, a, w, cpuA, errA, now)
+	scoreB := p.score(class, b, w, cpuB, errB, now)
+	if applyDegraded && p.degraded && w.error != 0 {
+		scoreA *= 1 + 2*halbErrorTerm(errA)
+		scoreB *= 1 + 2*halbErrorTerm(errB)
+	}
+	return scoreA, scoreB
 }
 
 // score uses the weights shared by both candidates while p.mu is held.
@@ -179,7 +312,11 @@ func (p *HALB) score(class Class, backend *Backend, w halbWeights, cpu, estimate
 	}
 	active := p.registry.ActiveUnits(backend.Name) / float64(p.config.CapacityUnits)
 	return w.cpu*halbCap(cpu) + w.latency*latency + w.active*halbFraction(active) +
-		w.error*halbFraction(estimate/halbErrorReference)
+		w.error*halbErrorTerm(estimate)
+}
+
+func halbErrorTerm(estimate float64) float64 {
+	return halbFraction(estimate / halbErrorReference)
 }
 
 func halbFraction(value float64) float64 {

@@ -37,14 +37,14 @@ func TestLoadConfigHALB(t *testing.T) {
 	})
 	t.Run("defaults", func(t *testing.T) {
 		cfg, err := load("{" + refs + "," + capacity + "}")
-		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{1, 4, 2}, true}
+		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{1, 4, 2}, true, 30000}
 		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
 			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
 		}
 	})
 	t.Run("full", func(t *testing.T) {
 		cfg, err := load(full)
-		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{3, 7, 11}, false}
+		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{3, 7, 11}, false, 30000}
 		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
 			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
 		}
@@ -101,6 +101,37 @@ func TestLoadConfigHALB(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestSlowStartConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        int
+	}{
+		{name: "default", want: 30000},
+		{name: "explicit", value: "1250", want: 1250},
+		{name: "zero", value: "0"},
+		{name: "negative", value: "-1"},
+		{name: "fraction", value: "1.5"},
+		{name: "string", value: `"5"`},
+		{name: "null", value: "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := `"reference_latency_ms":{"light":1,"cpu":2,"io":3},"capacity_units":5`
+			if tc.value != "" {
+				fields += `,"slow_start_ms":` + tc.value
+			}
+			body := strings.Replace(routerConfig, "{", `{"halb":{`+fields+`},`, 1)
+			cfg, err := LoadConfig(strings.NewReader(body))
+			if tc.want == 0 {
+				if err == nil || !strings.Contains(err.Error(), "slow_start_ms") {
+					t.Fatalf("error = %v, want slow_start_ms error", err)
+				}
+			} else if err != nil || cfg.HALB == nil || cfg.HALB.SlowStartMS != tc.want {
+				t.Fatalf("HALB = %+v, error = %v, want slow_start_ms %d", cfg.HALB, err, tc.want)
+			}
+		})
 	}
 }
 
