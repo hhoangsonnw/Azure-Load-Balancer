@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-03 (PB-20 merged, EV-124, EV-125; PB-55 added and merged, EV-126, EV-127; PB-21 done on its branch, EV-129; awaiting the owner's merge)
+**Last updated:** 2026-12-03 (PB-20 merged, EV-124, EV-125; PB-55 added and merged, EV-126, EV-127; PB-21 done and merged, EV-129, EV-130)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-22 (HALB degraded mode and slow start; branch it after PB-21 is merged); PB-55 (reject repeated config keys, ready, EV-126); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-22 (HALB degraded mode and slow start); PB-55 (reject repeated config keys, ready, EV-126); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -61,7 +61,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS.
 - 2026-12-02: owner ordered the merge of PB-20 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-125).
 - 2026-12-02: owner approved the proposed item; PB-55 and AC-56 added on branch `pb-55-config-repeated-keys` (EV-126), then merged into `main` and pushed on the owner's "merge" (EV-127).
-- 2026-12-02 and 2026-12-03: PB-21 started (EV-128, the owner decided OQ-93 to OQ-95); execute, QA, adversarial (9 of 9 held), review PASS; done (AC-22, AC-23, EV-129); awaiting the owner's merge.
+- 2026-12-02 and 2026-12-03: PB-21 started (EV-128, the owner decided OQ-93 to OQ-95); execute, QA, adversarial (9 of 9 held), review PASS; done (AC-22, AC-23, EV-129).
+- 2026-12-03: owner ordered the merge of PB-21 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-130).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
