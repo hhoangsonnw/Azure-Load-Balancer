@@ -518,12 +518,11 @@ These tests are planned. None of them has final results yet.
 
 Next steps:
 
-1. Fix the final settings, then run the local tests.
-2. Do trial runs for passive health.
-3. Calibrate HALB's provisional lab values.
-4. Run the fixed-seed six-policy benchmark and review its run records.
-5. Release version 0.1 with local results.
-6. Test on Azure, then release version 0.2.
+1. Do trial runs for passive health.
+2. Calibrate HALB's provisional lab values.
+3. Fix the final settings, then run the local tests.
+4. Release version 0.1 with local results.
+5. Test on Azure, then release version 0.2.
 
 The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 
