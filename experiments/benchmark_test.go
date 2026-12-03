@@ -128,6 +128,7 @@ func TestBenchmarkStopsOnSignalReceivedWhilePilotRuns(t *testing.T) {
 	}{
 		{name: "INT", code: 130},
 		{name: "TERM", code: 143},
+		{name: "HUP", code: 129},
 	} {
 		t.Run(signal.name, func(t *testing.T) {
 			dir := t.TempDir()
