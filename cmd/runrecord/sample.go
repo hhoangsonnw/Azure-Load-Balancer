@@ -128,7 +128,7 @@ func waitForMeasure(ctx context.Context, path string) error {
 
 	reader := bufio.NewReader(file)
 	var line []byte
-	for ctx.Err() == nil {
+	for {
 		part, err := reader.ReadBytes('\n')
 		line = append(line, part...)
 		if err == nil {
@@ -141,10 +141,13 @@ func waitForMeasure(ctx context.Context, path string) error {
 		if !errors.Is(err, io.EOF) {
 			return err
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		select {
 		case <-ctx.Done():
+			// Check again for a marker written while the process was exiting.
 		case <-ticker.C:
 		}
 	}
-	return ctx.Err()
 }

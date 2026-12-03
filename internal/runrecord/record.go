@@ -54,7 +54,7 @@ type checks struct {
 	Reasons      []string `json:"invalid_reasons"`
 }
 
-func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool) (bool, error) {
+func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, eventFailures ...string) (bool, error) {
 	env, err := readJSON[environment](filepath.Join(dir, "env.json"))
 	if err != nil {
 		return false, fmt.Errorf("read env.json: %w", err)
@@ -66,7 +66,7 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool) (boo
 	summary, summaryErr := readJSON[struct {
 		Metrics metrics
 	}](filepath.Join(dir, "summary.json"))
-	var failures []string
+	failures := eventFailures
 	if captureFailed {
 		failures = append(failures, "run capture failed")
 	}

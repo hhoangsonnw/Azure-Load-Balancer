@@ -35,6 +35,17 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
+- `PROXY_CONFIG` defaults to `config/proxy.compose.json`. `WORKER_CONFIG` defaults to `config/worker.json` and applies to all three workers. Both paths must identify existing repository-relative files under `config/`, including after symlink resolution. Compose mounts them read-only and the pilot hashes their contents.
+- `FAULTS` defaults to empty. Set it to comma-separated `worker<1|2|3>:<on>:<off>` windows. Use non-negative decimal seconds below `DURATION`, `start` to activate after the lab is ready and before k6 starts, or `end` to deactivate after measurement. Each off time must follow its on time, and windows on the same worker cannot overlap. Each named service must match one backend URL in the proxy config. The pilot validates the paths and schedule before starting Docker.
+
+This sample enables passive health and activates the worker error profile from measured second 10 through second 30.
+
+```sh
+RATE=200 DURATION=60s VUS=50 PROXY_CONFIG=config/proxy.passive-sample.json \
+  WORKER_CONFIG=config/worker.fault-sample.json FAULTS=worker1:10:30 experiments/pilot.sh <name>
+```
+
+The sample passive settings are one pilot candidate. The worker config can also specify a fixed `slowdown` with `delay_ms`, or a burst with `error_count` in the `error` profile. The lab sends ALRM to activate and VTALRM to deactivate. It clears any active window before capturing logs, including after an interrupt.
 
 - The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
 - Never overwrite: if `results/raw/<name>/` exists, or `results/runs.csv` already has that `run_id`, the script exits 2 before Docker is called. A name is used once.
@@ -60,10 +71,28 @@ Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
   - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
+  - `events.jsonl`: timestamp-sorted run boundaries, observed workload faults, and proxy health events, including with passive health off and `FAULTS` empty.
   - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `fallback_rate`, `fallback_flag`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
   - `fallback.json` for HALB runs targeting the proxy: start and end measured-phase snapshots of routing decisions and fallback choices.
 - Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
   `run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash`
+
+### Event lines
+
+Every line has `event` and `time` (UTC RFC3339Nano). The pilot records `run_start` when it observes k6's measured-phase marker and `run_end` at the end of that measured window or at interruption. The file includes readiness before measurement and faults cleared after measurement.
+
+- `fault_injected` and `fault_cleared` use the worker's signal receipt as `time`, with the proxy's configured `backend` name, the scheduled UTC `requested_time`, and signed `difference_ms` (receipt minus requested time). For an early clear of a numeric window, the difference can be negative. `fault_cleared` includes `received` and `failed` counts from the active window. `fault_burst_used_up` has `backend` and the time the last burst request was failed. An exhausted burst stays active until VTALRM.
+- Proxy events also carry `since_start_ms` and `cause`. They include `backend`, `generation`, and `outcome` when applicable. `ejected` and `streak_reset` include the uncapped run length in `failures`. `half_open` includes `cooldown_end`. `readiness_changed` includes `ready`. A failed recovery probe emits `probe_result`, and a successful probe also emits `closed`.
+
+| Proxy events | Cause tokens |
+|---|---|
+| `ejected`, `ejection_blocked`, `probe_result`, `closed`, `streak_reset` | `upstream_status`, `transport_failure`, `request_body`, `response_body`, `response_write`, `deadline`, `client_cancel`, `incomplete_response`, `no_upstream_contact` according to the outcome |
+| `half_open`, `probe_start` | `cooldown_elapsed`, `recovery_reserved`, respectively |
+| `outcome_ignored` | `stale_generation`, `fail_open` |
+| `fail_open_start`, `fail_open_end` | `none_closed` for the start, `closed_available` or `none_ready` for the end. A recovery reservation leaves the interval as it was. |
+| `readiness_changed` | `probe_success`, `probe_failure` |
+
+The outcome values are `success`, `backend_failure`, `client`, and `ambiguous`. A `probe_result` without upstream contact has outcome `rejected`.
 
 ## When a run is valid
 The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether a run is valid (NFR-01, AC-18):
@@ -79,6 +108,9 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - k6 summary missing, unreadable, or lacking a needed metric (its values are `unavailable`).
   - The measured phase never started (`attempts`, `successes`, `dropped`, the latency percentiles, and `dropped_share` are `unavailable`).
   - Run capture failed, or `k6.log` or `services.log` is missing or empty.
+  - Event capture failed, the measured phase boundaries are missing, or `events.jsonl` could not be assembled or written.
+  - A worker signal command failed, or a requested signal has no matching complete worker log line. This catches older worker images that ignore the signals.
+  - The proxy log contains no `readiness_changed` event.
   - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
   - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).
     A Ctrl-C after the load test has stopped but before the `docker compose run` command has exited still counts as an interrupt: the run is marked invalid although its measurement is complete. Rerun it under a new name.
@@ -119,7 +151,7 @@ Script exit status:
 
 ## Provenance
 - `git_commit`: full `git rev-parse HEAD`, taken before images are built. Carries suffix `-dirty` if `git status --porcelain --untracked-files=all -- cmd internal config deploy experiments go.mod go.sum` prints anything.
-- `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": config/proxy.compose.json, "worker": config/worker.json}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
+- `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": PROXY_CONFIG contents, "worker": WORKER_CONFIG contents}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
 
 ## Weak-worker pilot (PB-47)
 The weak-worker pilot compared three methods for making worker1 weak under controlled load. The owner picked method A (ADR-10); methods B and C were removed on 2026-12-03 (EV-140):

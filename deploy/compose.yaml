@@ -3,11 +3,23 @@ name: cloudadapt
 x-worker: &worker
   build: {context: .., dockerfile: deploy/worker.Dockerfile}
   image: cloudadapt-worker:local
+  volumes:
+    - type: bind
+      source: "../${CLOUDADAPT_PILOT_WORKER_CONFIG:-config/worker.json}"
+      target: /config/worker.json
+      read_only: true
+      bind: {create_host_path: false}
 
 services:
   proxy:
     build: {context: .., dockerfile: deploy/proxy.Dockerfile}
     image: cloudadapt-proxy:local
+    volumes:
+      - type: bind
+        source: "../${CLOUDADAPT_PILOT_PROXY_CONFIG:-config/proxy.compose.json}"
+        target: /config/proxy.json
+        read_only: true
+        bind: {create_host_path: false}
     cpuset: "2"
     command: ["-policy", "${POLICY:-rr}", "-seed", "${SEED:-1}", "-assignment-log=${ASSIGNMENT_LOG:-false}"]
     ports:
