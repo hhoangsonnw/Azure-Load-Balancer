@@ -25,12 +25,19 @@ done
 printf 'Benchmark order (seed %s): %s\n' "$SEED" "${policies[*]}"
 
 failed=()
+interrupted=0
+trap 'interrupted=130' INT
+trap 'interrupted=143' TERM
+trap 'interrupted=129' HUP
 for policy in "${policies[@]}"; do
     printf '\nRunning %s with policy %s\n' "$1-$policy" "$policy"
     if POLICY=$policy SEED=$SEED "$pilot" "$1-$policy"; then
-        :
+        status=0
     else
         status=$?
+    fi
+    if ((interrupted)); then exit "$interrupted"; fi
+    if ((status != 0)); then
         if [[ $status == 129 || $status == 130 || $status == 143 ]]; then exit "$status"; fi
         failed+=("$policy")
     fi

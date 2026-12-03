@@ -49,6 +49,29 @@ func TestFallbackMetricsSumHALBDecisions(t *testing.T) {
 	}
 }
 
+func TestFallbackMetricsParsePrometheusExponentCounters(t *testing.T) {
+	body := "proxy_routing_decisions_total{backend=\"a\",class=\"light\",policy=\"halb\"} 1e+06\n" +
+		"proxy_routing_decisions_total{backend=\"b\",class=\"io\",policy=\"halb\"} 1.234567e+06\n" +
+		"proxy_halb_fallback_total 1e+06\n"
+	client := &http.Client{Transport: captureTransport(func(*http.Request) (*http.Response, error) {
+		return captureResponse(http.StatusOK, body), nil
+	}), Timeout: workerRequestTimeout}
+	snapshot, err := (WorkerSources{metrics: client}).fallbackMetrics(context.Background())
+	if err != nil || snapshot != (fallbackSnapshot{Decisions: 2_234_567, Fallbacks: 1_000_000}) {
+		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
+	}
+}
+
+func TestParseMetricCounterRejectsInvalidValues(t *testing.T) {
+	for _, raw := range []string{"-1", "1.5", "NaN", "+Inf", "1.8446744073709552e+19"} {
+		t.Run(raw, func(t *testing.T) {
+			if _, err := parseMetricCounter(raw); err == nil {
+				t.Fatalf("parseMetricCounter(%q) accepted invalid counter", raw)
+			}
+		})
+	}
+}
+
 func TestWorkersJSONMeasuredPhaseDelta(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workers.json")
 	synctest.Test(t, func(t *testing.T) {

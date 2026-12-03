@@ -48,7 +48,7 @@ Read it like this:
 2. **Errors.** A few requests fail right after the stop.
 3. **Backend state.** `worker2` turns red, then yellow, then green.
 4. **Event markers.** Each orange line shows a change in worker state.
-5. **Fallback rate.** It shows the share of HALB routing decisions that used the fallback.
+5. **Fallback rate.** It is empty in this picture because the run did not use HALB. For HALB runs, it shows the share of HALB routing decisions that used the fallback.
 
 A tool called Prometheus collects the numbers. All four targets are up in this picture.
 
@@ -518,11 +518,12 @@ These tests are planned. None of them has final results yet.
 
 Next steps:
 
-1. Do trial runs for passive health.
-2. Calibrate HALB's provisional lab values.
-3. Run the fixed-seed six-policy benchmark and review its run records.
-4. Release version 0.1 with local results.
-5. Test on Azure, then release version 0.2.
+1. Fix the final settings, then run the local tests.
+2. Do trial runs for passive health.
+3. Calibrate HALB's provisional lab values.
+4. Run the fixed-seed six-policy benchmark and review its run records.
+5. Release version 0.1 with local results.
+6. Test on Azure, then release version 0.2.
 
 The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 

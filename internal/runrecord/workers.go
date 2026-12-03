@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -205,7 +206,7 @@ func (sources WorkerSources) fallbackMetrics(ctx context.Context) (fallbackSnaps
 			}
 			name, raw := fields[0], fields[1]
 			if name == "proxy_halb_fallback_total" {
-				value, err := strconv.ParseUint(raw, 10, 64)
+				value, err := parseMetricCounter(raw)
 				if err != nil {
 					return fmt.Errorf("invalid proxy_halb_fallback_total: %w", err)
 				}
@@ -228,7 +229,7 @@ func (sources WorkerSources) fallbackMetrics(ctx context.Context) (fallbackSnaps
 			if !halbPolicy {
 				continue
 			}
-			value, err := strconv.ParseUint(raw, 10, 64)
+			value, err := parseMetricCounter(raw)
 			if err != nil {
 				return fmt.Errorf("invalid HALB routing decision counter: %w", err)
 			}
@@ -250,6 +251,17 @@ func (sources WorkerSources) fallbackMetrics(ctx context.Context) (fallbackSnaps
 		return nil
 	})
 	return snapshot, err
+}
+
+func parseMetricCounter(raw string) (uint64, error) {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) || math.Signbit(value) || math.Trunc(value) != value || value >= math.Exp2(64) {
+		return 0, fmt.Errorf("counter is not a non-negative whole uint64 value: %q", raw)
+	}
+	return uint64(value), nil
 }
 
 func writeJSON(path string, value any) error {
