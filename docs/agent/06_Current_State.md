@@ -41,26 +41,6 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 ## Last session
 - Earlier sessions: see `07_Evidence_Log.md`.
-- 2026-12-01: PB-47 measurement runs done on the owner's `start runs` (EV-93); the owner picked option A and ADR-10 was accepted (EV-94); OQ-73 raised. PB-47 done (AC-42, EV-95): one review FIX (stale state text), then PASS.
-- 2026-12-01: owner ordered the merge of PB-47 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-96).
-- 2026-12-01: PB-53 started; execute, QA, two review FIX rounds and the fallback round; QA failed the fallback's rewritten tests as weaker proofs; blocked (EV-97, OQ-74).
-- 2026-12-01: owner chose to restore the earlier tests with two changed values (EV-98); QA and review PASS; PB-53 done (AC-51, EV-99).
-- 2026-12-01: owner ordered the merge of PB-53 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-100).
-- 2026-12-01: README rewritten and repository cleanup applied on the owner's request (EV-101).
-- 2026-12-01: owner ordered the merge of the cleanup into `main` and the push; items 5 to 7 are kept, the owner's uncommitted files stay local (EV-102).
-- 2026-12-01: PB-48 (risky tier, EV-103): execute, QA, adversarial, review FIX, fix round, QA, review PASS; the owner decided OQ-75, OQ-76 and OQ-78 (EV-104 to EV-108). Done (EV-108).
-- 2026-12-01: owner ordered the merge of PB-48 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-109).
-- 2026-12-01: PB-18 built by the agent on the owner's choice (EV-110, EV-111) and done (AC-19, EV-112); awaiting the owner's merge.
-- 2026-12-01: README rewritten with test guides and screenshots on the owner's request, on branch `docs-readme-rewrite` (from `pb-18-monitoring`, not merged or pushed, EV-113).
-- 2026-12-01: owner ordered the README fix and the merge of PB-18 and the README into `main`; pushed with branch cleanup as offered (EV-114).
-- 2026-12-01: README Mermaid chart replaced by an architecture picture checked against the running lab, on branch `docs-architecture-diagram` (EV-115); the owner ordered its merge into `main` and the push (EV-116). The owner wants the diagram-design tool used for every diagram.
-- 2026-12-02: PB-19 started (EV-117, the owner picked the mechanism); execute, QA, review FIX, fix, QA, review PASS; done (AC-20, EV-118).
-- 2026-12-02: owner ordered the merge of PB-19 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-119).
-- 2026-12-02: owner approved the HALB error-term rules (OQ-46, EV-120); PB-20 not started.
-- 2026-12-02: PB-20 started (EV-121); execute, QA, adversarial, review BLOCK (EV-122); the owner decided OQ-92 (EV-123). Proposed for the owner's approval, not in the backlog: reject repeated JSON keys in the config loader and in `ConfigHash`.
-- 2026-12-02: PB-20 done (AC-21, AC-54, EV-124) after fix rounds, one more review FIX and PASS.
-- 2026-12-02: owner ordered the merge of PB-20 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-125).
-- 2026-12-02: owner approved the proposed item; PB-55 and AC-56 added on branch `pb-55-config-repeated-keys` (EV-126), then merged into `main` and pushed on the owner's "merge" (EV-127).
 - 2026-12-02 and 2026-12-03: PB-21 started (EV-128, the owner decided OQ-93 to OQ-95); execute, QA, adversarial (9 of 9 held), review PASS; done (AC-22, AC-23, EV-129).
 - 2026-12-03: owner ordered the merge of PB-21 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-130).
 - 2026-12-03: PB-22 started (EV-131, the owner decided OQ-96 to OQ-98); execute, adversarial (2 broken), planner fix, QA, review FIX, planner fix, narrow review PASS; done (AC-24, AC-25, EV-132, EV-133); awaiting the owner's merge.
@@ -91,7 +71,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-15 | Reply for an unmapped route | PB-09 | — | answered: the proxy returns 404 with an empty body and contacts no worker (EV-34) |
 | OQ-16 | Initial backend eligibility | PB-08 | — | answered: not eligible until 2 consecutive successful readiness probes (EV-34) |
 | OQ-17 | Idle connections per backend | PB-09 | — | answered: 100 idle connections per backend (EV-36) |
-| OQ-18 | Keep the §04 weighted-sum HALB, or switch to a two-step rule (hot/cold on cost-weighted active work, then latency) with CPU as an RQ2 ablation? Decide before any evaluation run | PB-20 | Keep the §04 weighted sum (EV-33) | answered: the default, the §04 weighted sum (EV-121) |
+| OQ-18 | HALB scoring: weighted sum or a two-step rule | PB-20 | Keep the §04 weighted sum (EV-33) | answered: the default, the §04 weighted sum (EV-121) |
 | OQ-19 | Proxy server and transport timeouts | PB-09 | — | answered: read header 5 s, read 10 s, write 30 s, idle 60 s; dial 1 s, response header 10 s, idle connection 30 s (EV-36) |
 | OQ-20 | Largest request body | PB-09 | — | answered: 1 MiB, then 413 (EV-36) |
 | OQ-21 | What active-work accounting stores | PB-10 | — | answered: in-flight request count only; PB-20 adds cost units (EV-38) |
@@ -119,7 +99,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-43 | Ejected, not-ready backend and the ejection cap (U-1) | PB-48 | — | answered: counts toward the cap; limitation L-1 accepted (EV-64, EV-67) |
 | OQ-44 | Stalled backend without a deadline (U-2) | PB-48 | — | answered: forwarding deadline for all requests, 15 s provisional (EV-67); attribution rules approved (EV-77) |
 | OQ-45 | ADR-11 proposed points (U-3) | PB-48 | — | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved (EV-77) |
-| OQ-46 | Approve the error-term rules of ADR-11 §9: no estimate until a first sample, which sets it, discarded after 10 s idle, term omitted when either candidate lacks one, all success and failure samples counted, one pool EWMA, meaning of off and its field `halb.error_awareness`; this replaces §04's conservative defaults for E | PB-20 | None; ask | answered: approved as written in ADR-11 §9 (EV-120) |
+| OQ-46 | HALB error-term rules (ADR-11 §9) | PB-20 | None; ask | answered: approved as written in ADR-11 §9 (EV-120) |
 | OQ-47 | Approve the pilot-plan §3 load values (before PB-54) and the §4 to §8 values and rules (before PB-50): duration formula and ranges of `o` and `u` (PF2 variation and the 70 s minimum already approved), faulted worker, exposure rule, `lrt` in PF5, F and R, tests X-1 to X-5, the tie and inconsistency rules, repetitions, and the PB-52 pass rule including plain `lrt` out of PF3 there | PB-54 | None; ask | open; concrete proposals made (EV-67) |
 | OQ-48 | Enhanced latency baseline: exploration interval, n, W, share threshold s, P95 tolerance T, evaluation budget, PF4 delay and timing, and the decay parameters if that design is compared | PB-51 | None; ask | open; deferred until PB-51 |
 | OQ-49 | Approval of the ADR-11 design | PB-53 | — | answered: approved at d7561e1 (EV-77) |
@@ -148,16 +128,16 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-72 | PB-47 runs per setup | PB-47 | — | answered: 3 runs per setup, rotated order (EV-91) |
 | OQ-73 | At 50% of the weak worker's sustainable rate, method A did not throttle and all-class latency matched the unweakened setup (EV-93). What offered load does E05 use relative to the weak worker's capacity, and is latency also recorded per request class? | PB-24 | None; ask (EV-93) | open |
 | OQ-74 | PB-53 blocked: rewritten tests rejected | PB-53 | — | answered: restore the earlier tests, change only the two timing values, then QA and review (EV-98) |
-| OQ-75 | A 2xx or 3xx reply that is copied whole but crosses the forwarding deadline is classed client or ambiguous (ADR-11 §13 table, which AC-44 points to), while the §5 success row also matches and `lrt` samples it. Which class? | PB-48 | None; ask (EV-105) | answered: keep neutral, as the §13 table gives it (EV-106) |
-| OQ-76 | A backend resets the connection before headers while the proxy is still uploading: ambiguous (AC-44, EV-70: unfinished upload, responsibility not established) or backend failure (ADR-11 §5: reset before headers)? Today the class depends on request framing | PB-48 | None; ask (EV-105) | answered: ambiguous for both framings (EV-106) |
+| OQ-75 | Class of a complete reply that crosses the forwarding deadline | PB-48 | None; ask (EV-105) | answered: keep neutral, as the §13 table gives it (EV-106) |
+| OQ-76 | Class of a reset before headers during an upload | PB-48 | None; ask (EV-105) | answered: ambiguous for both framings (EV-106) |
 | OQ-77 | A failed recovery probe is reported as `ejected` after `probe_result`; ADR-11 §8 names no reopen event, and this affects the run-length field and first-ejection time of the event file | PB-49 | None; ask (EV-105) | open |
-| OQ-78 | During an unfinished Content-Length upload, a backend half-close or malformed reply also ends ambiguous (Go returns the write error), while ADR-11 §5 lists both as backend failure and AC-44 makes an unfinished upload ambiguous | PB-48 | None; ask | answered: keep ambiguous, a known limitation (EV-107) |
-| OQ-79 | Prometheus and Grafana image versions for the lab. Latest releases read on 2026-12-01, both with arm64 images: `prom/prometheus:v3.16.0`, `grafana/grafana:13.3.2` | PB-18 | None; ask | answered: those two tags (EV-110) |
-| OQ-80 | Where the proxy serves its metrics: `/metrics` on its existing listener (no new port), or a separate listener | PB-18 | None; ask | answered: `/metrics` on the existing listener (EV-110) |
-| OQ-81 | AC-19 starts from `make lab`, which is a stub (named for PB-06 and PB-31). Does PB-18 implement it? | PB-18 | None; ask | answered: yes, a small `make lab`; the quick start stays in PB-31 (EV-110) |
-| OQ-82 | Prometheus scrape interval for the lab: no file gives a value (the tool default is 1 minute, longer than the 2 s readiness probe) | PB-18 | None; ask | answered: every 2 s (EV-111) |
-| OQ-83 | Grafana reads provisioning files only with a `.yaml` or `.yml` name, while OR-09 and `AGENTS.md` allow no YAML but Compose files | PB-18 | None; ask | answered: allow the two Grafana provisioning files, JSON syntax inside, as an exception (EV-111) |
-| OQ-84 | When the per-request backend assignment record is on: always, or on in `make lab` and off in pilot and measured runs | PB-18 | None; ask | answered: on in `make lab` and the failover check, off in pilot and measured runs unless asked (EV-111) |
+| OQ-78 | Half-close or malformed reply during an unfinished upload | PB-48 | None; ask | answered: keep ambiguous, a known limitation (EV-107) |
+| OQ-79 | Prometheus and Grafana image versions | PB-18 | None; ask | answered: those two tags (EV-110) |
+| OQ-80 | Where the proxy serves its metrics | PB-18 | None; ask | answered: `/metrics` on the existing listener (EV-110) |
+| OQ-81 | Whether PB-18 implements `make lab` | PB-18 | None; ask | answered: yes, a small `make lab`; the quick start stays in PB-31 (EV-110) |
+| OQ-82 | Prometheus scrape interval | PB-18 | None; ask | answered: every 2 s (EV-111) |
+| OQ-83 | Grafana provisioning files and the no-YAML rule | PB-18 | None; ask | answered: allow the two Grafana provisioning files, JSON syntax inside, as an exception (EV-111) |
+| OQ-84 | When the backend assignment record is on | PB-18 | None; ask | answered: on in `make lab` and the failover check, off in pilot and measured runs unless asked (EV-111) |
 | OQ-85 | Do measured runs keep Prometheus and Grafana running? Today a pilot run does not stop them, and the run record does not say whether they ran | PB-24 | None; ask (EV-112) | open |
 | OQ-86 | Time limit for one worker CPU sample read | PB-19 | — | answered: 1 s (EV-117) |
 | OQ-87 | Under which routing policies the proxy samples worker CPU | PB-19 | — | answered: all (EV-117) |
@@ -165,8 +145,8 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-89 | One concurrent capacity for all workers, or one per worker | PB-20 | — | answered: one for all (EV-121) |
 | OQ-90 | Latency term of a worker with no latency sample for the class | PB-20 | — | answered: the class reference, so the term is 0.5 (EV-121) |
 | OQ-91 | CPU term of a worker with no CPU reading, until PB-21 adds the fallback | PB-20 | — | answered: CPU is left out of that choice for both candidates; a reading of any age is used (EV-121); replaced by OQ-93 when PB-21 lands (EV-128) |
-| OQ-92 | Duplicate JSON keys: `LoadConfig` accepts them for every field, with the last value or a merge, and `runrecord.ConfigHash` keeps the last, so one hash can stand for two effective configs. PB-20's attack tests reject them inside the `halb` block (EV-122). Reject them in the `halb` block only, accept and record the limitation, or also open a new item to reject them everywhere including the hash? | PB-20 | None; ask (EV-122) | answered: accept, record, and propose a new backlog item to reject them everywhere, hash included (EV-123) |
-| OQ-93 | When a HALB choice falls back to Least Requests: which workers' CPU data counts, and what a worker with no reading does | PB-21 | — | answered: either of the two compared workers; data older than 6 s, or no reading at all, triggers the fallback; this replaces OQ-91's "leave CPU out" (EV-128) |
+| OQ-92 | Repeated JSON keys in configs | PB-20 | None; ask (EV-122) | answered: accept, record, and propose a new backlog item to reject them everywhere, hash included (EV-123) |
+| OQ-93 | Which CPU data triggers the HALB fallback | PB-21 | — | answered: either of the two compared workers; data older than 6 s, or no reading at all, triggers the fallback; this replaces OQ-91's "leave CPU out" (EV-128) |
 | OQ-94 | What "Least Requests" means for a fallback choice | PB-21 | — | answered: the existing Least Requests policy over all eligible workers, ties rotating (EV-128) |
 | OQ-95 | Who flags runs with fallback above 5% of decisions | PB-21 | — | answered: PB-23's run records; PB-21 only exports the counter `proxy_halb_fallback_total` (EV-128) |
 | OQ-96 | Shape of the HALB slow-start ramp inside the two-choice pick (AC-25, NFR-13) | PB-22 | — | answered: linear from 0 to 1 over the window; a ramping worker enters the two-choice draw with weight r(t) = elapsed / window; scoring of the two drawn workers unchanged; no floor (EV-131) |
@@ -175,4 +155,4 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-99 | A worker that is down when the proxy starts and first becomes ready later is treated as the startup join and joins at full weight; only a later recovery ramps. Should it ramp? | PB-28 | Keep: startup join at full weight (EV-133) | open |
 | OQ-100 | `halb.slow_start_ms` has no upper bound (9223372036854775807 loads and the ramp never ends). Pick a bound, or accept (like OQ-14 for worker values)? | PB-24 | Accept, no bound (EV-133) | open |
 | OQ-101 | Confirm the two agent readings of OQ-96 and OQ-94: the ramp is an admission probability r (not a draw weight), and while a ramp is active the stale-CPU fallback runs over the admitted workers (EV-133) | PB-23 | Keep both as built | open |
-| OQ-102 | AC-56 names a repeated key; Go also reads keys that differ only in letter case as one field, which still gives two effective configs under one hash. Reject those too? | PB-55 | None; ask | answered: yes, in every config object except the route paths inside `routes` (EV-136) |
+| OQ-102 | Keys that differ only in letter case (AC-56) | PB-55 | None; ask | answered: yes, in every config object except the route paths inside `routes` (EV-136) |
