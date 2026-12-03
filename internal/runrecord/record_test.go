@@ -62,11 +62,48 @@ func TestConfigHashRepeatedKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = ConfigHash(root)
-			if err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("ConfigHash error = %v, want repeated key %q", err, tc.field)
+			want := `repeated JSON key "` + tc.field + `"`
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("ConfigHash error = %v, want %q", err, want)
 			}
 		})
 	}
+}
+
+func TestConfigHashRepeatedKeysRoutesException(t *testing.T) {
+	t.Run("proxy allows case-distinct route paths", func(t *testing.T) {
+		root := copyConfigFiles(t)
+		path := filepath.Join(root, "config", "proxy.compose.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = []byte(strings.Replace(string(data), `"routes": {"/light": "light", "/cpu": "cpu", "/io": "io"}`, `"routes": {"/light": "light", "/Light": "cpu"}`, 1))
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ConfigHash(root); err != nil {
+			t.Fatalf("ConfigHash error = %v, want case-distinct proxy routes accepted", err)
+		}
+	})
+
+	t.Run("worker rejects case-distinct route paths", func(t *testing.T) {
+		root := copyConfigFiles(t)
+		path := filepath.Join(root, "config", "worker.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = []byte(strings.TrimSuffix(strings.TrimSpace(string(data)), "}") + `,"routes":{"/a":1,"/A":2}}`)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = ConfigHash(root)
+		const want = `repeated JSON key "/A"`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("ConfigHash error = %v, want %q", err, want)
+		}
+	})
 }
 
 func copyConfigFiles(t *testing.T) string {

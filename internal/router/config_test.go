@@ -107,8 +107,20 @@ func TestLoadConfigHALB(t *testing.T) {
 
 func TestConfigRepeatedKeysLoadConfig(t *testing.T) {
 	_, err := LoadConfig(strings.NewReader(strings.TrimSuffix(routerConfig, "}") + `,"server":{},"SERVER":{}}`))
-	if err == nil || !strings.Contains(err.Error(), "server") {
-		t.Fatalf("LoadConfig error = %v, want repeated key server", err)
+	const want = `repeated JSON key "server"`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("LoadConfig error = %v, want %q", err, want)
+	}
+}
+
+func TestConfigRepeatedKeysRoutesException(t *testing.T) {
+	input := strings.Replace(routerConfig, `"routes":{"/light":"light","/cpu":"cpu","/io":"io"}`, `"routes":{"/light":"light","/Light":"cpu"}`, 1)
+	cfg, err := LoadConfig(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("LoadConfig error = %v, want legal case-distinct route paths", err)
+	}
+	if len(cfg.Routes) != 2 || cfg.Routes["/light"] != "light" || cfg.Routes["/Light"] != "cpu" {
+		t.Fatalf("routes = %#v, want both /light and /Light", cfg.Routes)
 	}
 }
 

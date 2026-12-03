@@ -61,8 +61,9 @@ func TestConfigRepeatedKeysHALBAdversarial(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := router.LoadConfig(strings.NewReader("{" + tc.fields + halbAdversarialProxyFields))
-			if err == nil || !strings.Contains(err.Error(), tc.key) {
-				t.Fatalf("LoadConfig error = %v, want repeated key %q", err, tc.key)
+			want := `repeated JSON key "` + tc.key + `"`
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("LoadConfig error = %v, want %q", err, want)
 			}
 		})
 	}
