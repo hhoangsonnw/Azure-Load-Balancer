@@ -1,6 +1,7 @@
 package runrecord
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,15 +12,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/jsonkeys"
 )
 
 func ConfigHash(root string) (string, error) {
 	configs := make(map[string]any)
 	for key, name := range map[string]string{"proxy": "proxy.compose.json", "worker": "worker.json"} {
 		path := filepath.Join(root, "config", name)
-		value, err := readJSON[any](path)
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		if err := jsonkeys.Check(data, key == "proxy"); err != nil {
+			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		var value any
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		if err := decoder.Decode(&value); err != nil {
+			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		if err := decoder.Decode(new(any)); err != io.EOF {
+			return "", fmt.Errorf("%s: %w", path, errors.New("trailing data after JSON"))
 		}
 		configs[key] = value
 	}

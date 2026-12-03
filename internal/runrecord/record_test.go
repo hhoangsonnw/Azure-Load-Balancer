@@ -30,6 +30,63 @@ func testEnvironment() environment {
 	return env
 }
 
+func TestConfigHashRealConfigFiles(t *testing.T) {
+	root := copyConfigFiles(t)
+	hash, err := ConfigHash(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "6cdb3d097065dc9de133a4288943f01eab6a3e8fae40b92aebf20da721df0d90"
+	if hash != want {
+		t.Fatalf("ConfigHash = %s, want %s", hash, want)
+	}
+}
+
+func TestConfigHashRepeatedKeys(t *testing.T) {
+	for _, tc := range []struct {
+		file, field string
+	}{
+		{"proxy.compose.json", "listen"},
+		{"worker.json", "light_bytes"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			root := copyConfigFiles(t)
+			path := filepath.Join(root, "config", tc.file)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trimmed := strings.TrimSpace(string(data))
+			data = []byte(strings.TrimSuffix(trimmed, "}") + `,"` + tc.field + `":0}`)
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err = ConfigHash(root)
+			if err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("ConfigHash error = %v, want repeated key %q", err, tc.field)
+			}
+		})
+	}
+}
+
+func copyConfigFiles(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "config"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"proxy.compose.json", "worker.json"} {
+		data, err := os.ReadFile(filepath.Join("../../config", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "config", name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
 func testSummary(attempts, successes, dropped string) metrics {
 	return metrics{
 		"http_reqs{scenario:measure}":          {"count": json.RawMessage(attempts)},

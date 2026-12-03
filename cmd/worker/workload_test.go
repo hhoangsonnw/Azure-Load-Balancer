@@ -51,6 +51,31 @@ func TestWorkloadEndpoints(t *testing.T) {
 	}
 }
 
+func TestConfigRepeatedKeysDecodeConfig(t *testing.T) {
+	data := `{"listen":":8080","Listen":":8081","light_bytes":1,"cpu_bytes":1,"cpu_rounds":1,"io_bytes":1,"io_wait_ms":1}`
+	var cfg Config
+	err := decodeConfig(strings.NewReader(data), &cfg)
+	if err == nil || !strings.Contains(err.Error(), "Listen") {
+		t.Fatalf("decodeConfig error = %v, want repeated key Listen", err)
+	}
+}
+
+func TestConfigRepeatedKeysWorkerFiles(t *testing.T) {
+	for _, path := range []string{"../../config/worker.json", "../../config/worker.weak-c.json"} {
+		t.Run(path, func(t *testing.T) {
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			cfg := defaultConfig()
+			if err := decodeConfig(file, &cfg); err != nil {
+				t.Fatalf("decodeConfig(%s): %v", path, err)
+			}
+		})
+	}
+}
+
 func TestRequestID(t *testing.T) {
 	handler := newMux(defaultConfig(), new(atomic.Bool), 1)
 	generated := regexp.MustCompile(`^[0-9a-f]{32}$`)

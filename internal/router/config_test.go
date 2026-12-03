@@ -2,6 +2,7 @@ package router
 
 import (
 	"math"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -101,6 +102,28 @@ func TestLoadConfigHALB(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestConfigRepeatedKeysLoadConfig(t *testing.T) {
+	_, err := LoadConfig(strings.NewReader(strings.TrimSuffix(routerConfig, "}") + `,"server":{},"SERVER":{}}`))
+	if err == nil || !strings.Contains(err.Error(), "server") {
+		t.Fatalf("LoadConfig error = %v, want repeated key server", err)
+	}
+}
+
+func TestConfigRepeatedKeysConfigFiles(t *testing.T) {
+	for _, path := range []string{"../../config/proxy.compose.json", "../../config/proxy.json"} {
+		t.Run(path, func(t *testing.T) {
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if _, err := LoadConfig(file); err != nil {
+				t.Fatalf("LoadConfig(%s): %v", path, err)
+			}
+		})
 	}
 }
 

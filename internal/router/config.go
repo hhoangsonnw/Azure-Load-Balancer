@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/jsonkeys"
 )
 
 type Class string
@@ -98,6 +100,13 @@ type TransportConfig struct {
 }
 
 func LoadConfig(r io.Reader) (Config, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	if err := jsonkeys.Check(data, true); err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
 	var fields *struct {
 		Listen   json.RawMessage `json:"listen"`
 		Backends []*struct {
@@ -115,7 +124,7 @@ func LoadConfig(r io.Reader) (Config, error) {
 		PassiveHealth json.RawMessage `json:"passive_health"`
 		HALB          json.RawMessage `json:"halb"`
 	}
-	decoder := json.NewDecoder(r)
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&fields); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
