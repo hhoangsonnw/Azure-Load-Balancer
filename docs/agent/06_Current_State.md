@@ -47,6 +47,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-03: owner ordered the merge of PB-22 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-134).
 - 2026-12-03: owner approved harness replay experiments and then the `gpt-6-luna` normal-tier writer (EV-135); PB-55 run as its trial: one test-only fix round, review PASS, done (AC-56, EV-136, EV-137).
 - 2026-12-03: owner tiered PB-49 and PB-51 as risky and ordered the merge of PB-55 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-138).
+- 2026-12-03: owner approved three orchestrator fixes (EV-139) and a repository cleanup (EV-140), then ordered both merged into `main` and pushed (EV-141).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
