@@ -14,13 +14,15 @@ import (
 	"time"
 )
 
-// PhaseEvent records a measured boundary or a requested worker signal.
+// PhaseEvent records a host timestamp for a measured boundary or worker signal.
+// For signals, Time is the requested time and SentTime is the command return time.
 type PhaseEvent struct {
-	Event   string    `json:"event"`
-	Time    time.Time `json:"time"`
-	Service string    `json:"service,omitempty"`
-	Signal  string    `json:"signal,omitempty"`
-	Error   string    `json:"error,omitempty"`
+	Event    string    `json:"event"`
+	Time     time.Time `json:"time"`
+	SentTime time.Time `json:"sent_time,omitzero"`
+	Service  string    `json:"service,omitempty"`
+	Signal   string    `json:"signal,omitempty"`
+	Error    string    `json:"error,omitempty"`
 }
 
 type serviceEvent struct {
@@ -206,13 +208,18 @@ func checkFaultWindows(plan FaultPlan, start, end time.Time, faults map[string][
 		}
 		activate, clear := observed[0], observed[1]
 		faults[window.Service] = observed[2:]
-		onMatches := activate.requested.Time.Equal(on) && !activate.observed.Before(on)
+		onRequest, offRequest := activate.requested, clear.requested
+		onMatches := onRequest.Time.Equal(on) && !onRequest.SentTime.After(end)
 		if window.BeforeLoad {
-			onMatches = !activate.observed.Before(activate.requested.Time) && !activate.observed.After(start)
+			onMatches = onRequest.SentTime.Before(start)
 		}
-		offMatches := !clear.observed.Before(off) && (window.Off == plan.Duration || !clear.observed.After(end))
-		if activate.requested.Event != "fault_injected" || !onMatches || activate.observed.After(end) ||
-			clear.requested.Event != "fault_cleared" || !clear.requested.Time.Equal(off) || !offMatches ||
+		offMatches := !offRequest.SentTime.After(end)
+		if window.Off == plan.Duration {
+			offMatches = offRequest.SentTime.After(end)
+		}
+		if onRequest.Event != "fault_injected" || !onMatches || onRequest.SentTime.Before(onRequest.Time) ||
+			offRequest.Event != "fault_cleared" || !offRequest.Time.Equal(off) || !offMatches ||
+			offRequest.SentTime.Before(offRequest.Time) || offRequest.SentTime.Before(onRequest.SentTime) ||
 			clear.observed.Before(activate.observed) {
 			reasons = append(reasons, fmt.Sprintf("fault activation and clear for %s do not match the planned window", window.Service))
 		}

@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -122,8 +123,8 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 			journal := filepath.Join(dir, "journal")
 			records := []PhaseEvent{
 				{Event: "run_start", Time: at(start)},
-				{Event: "fault_injected", Time: at(on), Service: "worker1", Signal: "ALRM", Error: tc.commandError},
-				{Event: "fault_cleared", Time: at(off), Service: "worker1", Signal: "VTALRM"},
+				{Event: "fault_injected", Time: at(on), SentTime: at(on), Service: "worker1", Signal: "ALRM", Error: tc.commandError},
+				{Event: "fault_cleared", Time: at(off), SentTime: at(off), Service: "worker1", Signal: "VTALRM"},
 				{Event: "run_end", Time: at(end)},
 			}
 			file, err := os.Create(journal)
@@ -180,6 +181,94 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 			want := []string{"run_start", "readiness_changed", "fault_injected", "ejected", "fault_burst_used_up", "fault_cleared", "run_end"}
 			if !slices.Equal(names, want) {
 				t.Fatalf("events = %v, want %v", names, want)
+			}
+		})
+	}
+}
+
+func TestBuildEventsWithWorkerClockOffset(t *testing.T) {
+	start := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	const duration = 4 * time.Second
+	plan := FaultPlan{
+		Duration: duration,
+		Windows: []FaultWindow{
+			{Service: "worker1", On: time.Second, Off: 3 * time.Second},
+			{Service: "worker2", BeforeLoad: true, Off: 2 * time.Second},
+			{Service: "worker3", On: 2500 * time.Millisecond, Off: duration},
+		},
+		Backends: map[string]string{"worker1": "one", "worker2": "two", "worker3": "three"},
+	}
+	records := []PhaseEvent{
+		{Event: "fault_injected", Service: "worker2", Signal: "ALRM", Time: start.Add(-50 * time.Millisecond)},
+		{Event: "run_start", Time: start},
+		{Event: "fault_injected", Service: "worker1", Signal: "ALRM", Time: start.Add(time.Second)},
+		{Event: "fault_cleared", Service: "worker2", Signal: "VTALRM", Time: start.Add(2 * time.Second)},
+		{Event: "fault_injected", Service: "worker3", Signal: "ALRM", Time: start.Add(2500 * time.Millisecond)},
+		{Event: "fault_cleared", Service: "worker1", Signal: "VTALRM", Time: start.Add(3 * time.Second)},
+		{Event: "run_end", Time: start.Add(duration)},
+		{Event: "fault_cleared", Service: "worker3", Signal: "VTALRM", Time: start.Add(duration)},
+	}
+	for _, shift := range []time.Duration{-2 * time.Second, -200 * time.Millisecond, 200 * time.Millisecond, 2 * time.Second} {
+		t.Run(shift.String(), func(t *testing.T) {
+			var logs, journal strings.Builder
+			logs.WriteString(`proxy-1 | timestamp {"event":"readiness_changed","time":"2026-12-03T00:00:00Z"}` + "\n")
+			encoder := json.NewEncoder(&journal)
+			for _, event := range records {
+				if event.Service != "" {
+					event.SentTime = event.Time.Add(10 * time.Millisecond)
+					observed := "workload_fault_activate"
+					if event.Signal == "VTALRM" {
+						observed = "workload_fault_deactivate"
+					}
+					fmt.Fprintf(&logs, "%s-1 | timestamp {\"event\":%q,\"time\":%q,\"changed\":true,\"received\":1,\"failed\":1}\n",
+						event.Service, observed, event.Time.Add(5*time.Millisecond+shift).Format(time.RFC3339Nano))
+				}
+				if err := encoder.Encode(event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir := t.TempDir()
+			for name, content := range map[string]string{"services.log": logs.String(), "phases.jsonl": journal.String()} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if reasons := BuildEvents(dir, filepath.Join(dir, "phases.jsonl"), plan); len(reasons) != 0 {
+				t.Fatalf("worker clock shift %s invalidated the run: %v", shift, reasons)
+			}
+		})
+	}
+}
+
+func TestCheckFaultWindowsRejectsInvalidSignalTiming(t *testing.T) {
+	start := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	const duration = 4 * time.Second
+	for _, tc := range []struct {
+		name                 string
+		beforeLoad           bool
+		off, onSent, offSent time.Duration
+	}{
+		{"start activation at run_start", true, 2 * time.Second, 0, 2 * time.Second},
+		{"numeric clear before schedule", false, 2 * time.Second, time.Second, 1500 * time.Millisecond},
+		{"numeric clear after run_end", false, 2 * time.Second, time.Second, 5 * time.Second},
+		{"end clear at run_end", false, duration, time.Second, duration},
+		{"clear returned before activation", false, 2 * time.Second, 3 * time.Second, 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := FaultWindow{Service: "worker1", On: time.Second, Off: tc.off}
+			on := start.Add(window.On)
+			if tc.beforeLoad {
+				window.BeforeLoad, window.On = true, 0
+				on = start.Add(-time.Second)
+			}
+			off := start.Add(window.Off)
+			plan := FaultPlan{Duration: duration, Windows: []FaultWindow{window}}
+			faults := map[string][]faultObservation{"worker1": {
+				{PhaseEvent{Event: "fault_injected", Time: on, SentTime: start.Add(tc.onSent)}, on},
+				{PhaseEvent{Event: "fault_cleared", Time: off, SentTime: start.Add(tc.offSent)}, off},
+			}}
+			if reasons := checkFaultWindows(plan, start, start.Add(duration), faults); len(reasons) == 0 {
+				t.Fatal("invalid host signal timing accepted")
 			}
 		})
 	}

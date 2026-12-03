@@ -30,12 +30,6 @@ func TestFaultPhases(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				if interrupted {
-					go func() {
-						time.Sleep(3 * time.Second)
-						cancel()
-					}()
-				}
 				plan := runrecord.FaultPlan{
 					Duration: 10 * time.Second,
 					Windows: []runrecord.FaultWindow{
@@ -46,14 +40,23 @@ func TestFaultPhases(t *testing.T) {
 				}
 				var tape bytes.Buffer
 				var signals []string
+				var signalReturns []time.Time
 				var once bool
 				err := runPhases(ctx, plan, path, &tape, func() error {
 					if !slices.Equal(signals, []string{"worker1:ALRM"}) {
 						t.Fatalf("signals before k6 = %v", signals)
 					}
+					if interrupted {
+						go func() {
+							time.Sleep(3 * time.Second)
+							cancel()
+						}()
+					}
 					return nil
 				}, func(service, signal string) error {
 					signals = append(signals, service+":"+signal)
+					time.Sleep(time.Millisecond)
+					signalReturns = append(signalReturns, time.Now())
 					if service == "worker1" && signal == "VTALRM" && !once {
 						once = true
 						return errors.New("temporary signal failure")
@@ -80,6 +83,13 @@ func TestFaultPhases(t *testing.T) {
 					} else if err != nil {
 						t.Fatal(err)
 					}
+					if event.Service != "" {
+						if len(signalReturns) == 0 || !event.SentTime.Equal(signalReturns[0]) {
+							t.Fatalf("journal sent_time for %s %s = %s, remaining signal returns %v",
+								event.Service, event.Signal, event.SentTime, signalReturns)
+						}
+						signalReturns = signalReturns[1:]
+					}
 					switch {
 					case event.Event == "run_start":
 						start = event.Time
@@ -94,6 +104,9 @@ func TestFaultPhases(t *testing.T) {
 							t.Errorf("numeric signal at %s, run_start %s", event.Time, start)
 						}
 					}
+				}
+				if len(signalReturns) != 0 {
+					t.Errorf("journal is missing signal returns %v", signalReturns)
 				}
 				wantDuration := plan.Duration
 				if interrupted {

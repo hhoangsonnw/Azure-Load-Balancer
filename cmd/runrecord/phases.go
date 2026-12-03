@@ -51,6 +51,7 @@ func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, jour
 			event.Event, event.Signal = "fault_injected", "ALRM"
 		}
 		signalErr := signalWorker(service, event.Signal)
+		event.SentTime = time.Now().UTC()
 		if signalErr != nil {
 			event.Error = signalErr.Error()
 			fmt.Fprintf(os.Stderr, "%s %s: %v\n", service, event.Signal, signalErr)

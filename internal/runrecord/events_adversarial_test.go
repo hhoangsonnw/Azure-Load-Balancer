@@ -17,12 +17,12 @@ func TestPB49AdversarialFaultEvidenceValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, workerLog string
 		requestRecorded bool
+		onSent, offSent time.Duration
 	}{
-		{"numeric activation before measurement", strings.ReplaceAll(activated, "00:00:02Z", "00:00:00Z") + cleared, true},
-		{"numeric window observed after measurement", strings.ReplaceAll(activated, "00:00:02Z", "00:00:06Z") +
-			strings.ReplaceAll(cleared, "00:00:03Z", "00:00:07Z"), true},
-		{"extra activation after clear", activated + cleared + strings.ReplaceAll(activated, "00:00:02Z", "00:00:04Z"), true},
-		{"run ended before scheduled window", "", false},
+		{"numeric activation before measurement", activated + cleared, true, -time.Second, 2 * time.Second},
+		{"numeric window observed after measurement", activated + cleared, true, 5 * time.Second, 6 * time.Second},
+		{"extra activation after clear", activated + cleared + strings.ReplaceAll(activated, "00:00:02Z", "00:00:04Z"), true, time.Second, 2 * time.Second},
+		{"run ended before scheduled window", "", false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -43,8 +43,8 @@ func TestPB49AdversarialFaultEvidenceValidation(t *testing.T) {
 			end := start.Add(plan.Duration)
 			if tc.requestRecorded {
 				journal = append(journal,
-					PhaseEvent{Event: "fault_injected", Time: start.Add(time.Second), Service: "worker1", Signal: "ALRM"},
-					PhaseEvent{Event: "fault_cleared", Time: start.Add(2 * time.Second), Service: "worker1", Signal: "VTALRM"})
+					PhaseEvent{Event: "fault_injected", Time: start.Add(time.Second), SentTime: start.Add(tc.onSent), Service: "worker1", Signal: "ALRM"},
+					PhaseEvent{Event: "fault_cleared", Time: start.Add(2 * time.Second), SentTime: start.Add(tc.offSent), Service: "worker1", Signal: "VTALRM"})
 			} else {
 				end = start.Add(time.Millisecond)
 			}
