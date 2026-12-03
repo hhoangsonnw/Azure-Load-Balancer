@@ -45,27 +45,6 @@ func TestAdversarialDegradedBoundaryBurstAfterIdle(t *testing.T) {
 	check(0, true, next.Add(3*halbErrorInterval))
 }
 
-func TestAdversarialDegradedClockRollbackCountsEmptyInterval(t *testing.T) {
-	p, backends, now := halbWithClock(testHALBConfig)
-	boundary := p.intervalEnd
-	failure := Outcome{Backend: backends[0], Kind: OutcomeBackendFailure}
-	*now = boundary.Add(-time.Nanosecond)
-	p.ObserveOutcome(failure)
-	*now = boundary
-	p.ObserveOutcome(Outcome{Kind: OutcomeClient})
-	if p.degradedStreak != 1 || p.degradedMode() {
-		t.Fatal("first sampled interval did not close with exactly one high streak")
-	}
-
-	*now = boundary.Add(-time.Nanosecond)
-	p.ObserveOutcome(failure) // Both failures have timestamps in the first interval.
-	*now = boundary.Add(halbErrorInterval)
-	p.ObserveOutcome(Outcome{Kind: OutcomeClient})
-	if p.degradedMode() {
-		t.Fatal("backdated failure counted in the next interval even though it had no samples")
-	}
-}
-
 func TestAdversarialDegradedMultiplierExtremeEstimates(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

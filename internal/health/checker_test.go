@@ -509,13 +509,12 @@ func TestSlowStartCheckerRecovery(t *testing.T) {
 		synctest.Wait()
 
 		recovered := make(chan *router.Backend, 2)
-		release := make(chan struct{})
-		defer close(release)
 		checker.OnRecovery(func(b *router.Backend) {
-			// Reenter Status and deliberately remain blocked past shutdown.
-			checker.Status(b.Name)
+			// Runs before the backend is published as eligible.
+			if slices.Contains(reg.Eligible(), b) {
+				t.Error("recovery callback ran after eligibility was published")
+			}
 			recovered <- b
-			<-release
 		})
 		advance(probeInterval)
 		assertStatus(t, checker, reg, backend.Name, Recovering, time.Now())

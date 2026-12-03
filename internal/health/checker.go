@@ -74,8 +74,11 @@ func (c *Checker) Status(name string) (state State, since time.Time, ok bool) {
 	return backend.state, backend.since, true
 }
 
-// OnRecovery registers a callback for backends that regain eligibility.
-// The callback runs asynchronously, may run concurrently, and must not panic.
+// OnRecovery registers a callback for backends that regain eligibility after
+// having been eligible before. It runs under the checker's lock, before the
+// backend is published as eligible, so no request can see the worker first and
+// callbacks keep the order of the transitions. It must be fast, must not panic
+// and must not call back into the Checker.
 func (c *Checker) OnRecovery(f func(*router.Backend)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -150,25 +153,21 @@ func probe(ctx context.Context, transport http.RoundTripper, target string) (boo
 }
 
 func (c *Checker) record(ctx context.Context, backend *backendStatus, success bool, completed time.Time) {
-	old, next, notify := c.update(ctx, backend, success, completed)
-	if notify != nil {
-		go notify(backend.backend)
-	}
+	old, next := c.update(ctx, backend, success, completed)
 	if old != next {
 		log.Printf("backend %q readiness %s -> %s", backend.backend.Name, old, next)
 	}
 }
 
-func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State, func(*router.Backend)) {
+func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old := backend.state
 	if ctx.Err() != nil {
-		return old, old, nil
+		return old, old
 	}
 
 	next := old
-	var notify func(*router.Backend)
 	switch {
 	case old == Unhealthy && success:
 		backend.streak++
@@ -188,18 +187,20 @@ func (c *Checker) update(ctx context.Context, backend *backendStatus, success bo
 	}
 
 	if next != old {
+		// A recovery starts the slow-start ramp before eligibility is published.
+		recovery := old == Unhealthy && next == Recovering
+		if recovery && backend.joined && c.onRecovery != nil {
+			c.onRecovery(backend.backend)
+		}
 		// Hold the status lock across the registry write so Status cannot
 		// return the old state once the new eligibility has been published.
 		if err := c.registry.SetEligible(backend.backend.Name, next != Unhealthy); err != nil {
-			return old, old, nil
+			return old, old
 		}
 		backend.state, backend.since, backend.streak = next, completed, 0
-		if old == Unhealthy && next == Recovering {
-			if backend.joined {
-				notify = c.onRecovery
-			}
+		if recovery {
 			backend.joined = true
 		}
 	}
-	return old, next, notify
+	return old, next
 }

@@ -31,69 +31,36 @@ func TestAdversarialReadinessPublishesBeforeRamp(t *testing.T) {
 			}
 			return response(http.StatusOK), nil
 		}))
-		var callbacks atomic.Int32
-		firstBlocked, releaseFirst := make(chan struct{}), make(chan struct{})
-		release := sync.OnceFunc(func() { close(releaseFirst) })
-		defer release()
+		var callbacks, early atomic.Int32
 		checker.OnRecovery(func(backend *router.Backend) {
-			if callbacks.Add(1) == 1 {
-				// Suspend the first callback at entry, before it registers the ramp.
-				close(firstBlocked)
-				<-releaseFirst
+			callbacks.Add(1)
+			// The ramp must exist before the worker is published as eligible.
+			if slices.Contains(reg.Eligible(), backend) {
+				early.Add(1)
 			}
 			policy.StartSlowStart(backend)
 		})
 		startChecker(t, checker)
 		synctest.Wait()
 		advance(probeInterval)
-		pick := func() *router.Backend {
-			t.Helper()
-			got, err := policy.Pick(router.ClassLight, reg.Eligible())
-			if err != nil {
-				t.Fatal(err)
-			}
-			return got
-		}
-		if got := pick(); got != a || callbacks.Load() != 0 {
-			t.Fatalf("startup picked %s, callbacks = %d, want a and no callback", got.Name, callbacks.Load())
-		}
-		recoverA := func() {
+		for range 3 {
 			ready.Store(false)
 			advance(failureThreshold * probeInterval)
 			assertStatus(t, checker, reg, a.Name, Unhealthy, time.Now())
 			ready.Store(true)
 			advance(successThreshold * probeInterval)
-		}
-		recoverA()
-		select {
-		case <-firstBlocked:
-		default:
-			t.Fatal("first recovery callback did not enter")
-		}
-		if got := pick(); got != b {
-			t.Errorf("before recovery callback registered the zero ramp, Pick chose %s at full weight, want b", got.Name)
-		}
-		if !slices.Contains(reg.Eligible(), a) {
-			// The callback gates eligibility publication, so release it before probing again.
-			release()
-			synctest.Wait()
 			assertStatus(t, checker, reg, a.Name, Recovering, time.Now())
-			if got := pick(); got != b {
-				t.Errorf("pick after the gated callback = %s, want b", got.Name)
+			// Every pick right after the join sees the ramp at zero, so a never wins over b.
+			for range 20 {
+				got, err := policy.Pick(router.ClassLight, reg.Eligible())
+				if err != nil || got != b {
+					t.Fatalf("pick after recovery = %v, %v; want b while a ramps", got, err)
+				}
 			}
-			return
+			advance(recoveryWindow)
 		}
-
-		recoverA()
-		assertStatus(t, checker, reg, a.Name, Recovering, time.Now())
-		if got := pick(); got != b || callbacks.Load() != 2 {
-			t.Fatalf("second recovery picked %s, callbacks = %d, want b and two callbacks", got.Name, callbacks.Load())
-		}
-		advance(recoveryWindow)
-		release()
-		synctest.Wait()
-		if got := pick(); got != a {
-			t.Errorf("first recovery callback ran last and restarted the expired second ramp, picked %s, want a", got.Name)
+		if callbacks.Load() != 3 || early.Load() != 0 {
+			t.Fatalf("callbacks = %d, published before the callback = %d; want 3 and 0", callbacks.Load(), early.Load())
 		}
 	})
 }
@@ -115,7 +82,6 @@ func TestAdversarialRecoveryObserverLifecycle(t *testing.T) {
 		var mu sync.Mutex
 		var notifications []string
 		observe := func(backend *router.Backend) {
-			checker.Status(backend.Name)
 			mu.Lock()
 			defer mu.Unlock()
 			notifications = append(notifications, backend.Name)
@@ -171,7 +137,6 @@ func TestAdversarialRecoveryDuringHALBTraffic(t *testing.T) {
 		}))
 		var callbacks atomic.Int32
 		observe := func(backend *router.Backend) {
-			checker.Status(backend.Name)
 			policy.StartSlowStart(backend)
 			callbacks.Add(1)
 		}
