@@ -155,5 +155,8 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-98 | How the slow-start window is configured | PB-22 | — | answered: optional `halb.slow_start_ms`, default 30000, part of `config_hash` (EV-131) |
 | OQ-99 | A worker that is down when the proxy starts and first becomes ready later is treated as the startup join and joins at full weight; only a later recovery ramps. Should it ramp? | PB-28 | Keep: startup join at full weight (EV-133) | open |
 | OQ-100 | `halb.slow_start_ms` has no upper bound (9223372036854775807 loads and the ramp never ends). Pick a bound, or accept (like OQ-14 for worker values)? | PB-24 | Accept, no bound (EV-133) | open |
-| OQ-101 | Confirm the two agent readings of OQ-96 and OQ-94: the ramp is an admission probability r (not a draw weight), and while a ramp is active the stale-CPU fallback runs over the admitted workers (EV-133) | PB-23 | Keep both as built | open |
+| OQ-101 | Confirm the two agent readings of OQ-96 and OQ-94: the ramp is an admission probability r (not a draw weight), and while a ramp is active the stale-CPU fallback runs over the admitted workers (EV-133) | PB-23 | Keep both as built | default used: keep both as built (EV-142) |
 | OQ-102 | Keys that differ only in letter case (AC-56) | PB-55 | None; ask | answered: yes, in every config object except the route paths inside `routes` (EV-136) |
+| OQ-103 | Provisional HALB values for the lab configs (class reference latencies, capacity units) before PB-24 calibrates them | PB-23 | None; ask | answered: 2 / 7 / 25 ms, capacity 17, provisional (EV-142) |
+| OQ-104 | Offered load and worker setup of the fixed-seed benchmark | PB-23 | None; ask | answered: 1050 requests/s, E04 mix, equal workers (EV-142) |
+| OQ-105 | How a run with fallback above 5% of decisions is flagged in the run record | PB-23 | None; ask | answered: flag in checks.json, run stays valid (EV-142) |
