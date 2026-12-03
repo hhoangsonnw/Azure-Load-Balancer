@@ -30,6 +30,11 @@ type Outcome struct {
 	Kind    OutcomeKind
 }
 
+// SlowStarter is started for a backend just before a successful passive probe
+// returns it to normal traffic. It runs under the passive-health lock, so it
+// must be fast and must not call back into the proxy.
+type SlowStarter interface{ StartSlowStart(*Backend) }
+
 // OutcomeObserver receives the outcomes classified by the proxy.
 type OutcomeObserver interface {
 	ObserveOutcome(Outcome)

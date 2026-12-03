@@ -60,6 +60,8 @@ type passiveHealth struct {
 	backends map[*Backend]*passiveBackend
 	ejected  int
 	observe  func(PassiveEvent)
+	// onClose runs under mu, before a successful probe closes the backend.
+	onClose func(*Backend)
 }
 
 func newPassiveHealth(cfg PassiveHealthConfig, backends []*Backend, observe func(PassiveEvent)) *passiveHealth {
@@ -167,6 +169,9 @@ func (h *passiveHealth) apply(ticket passiveTicket, outcome OutcomeKind) Passive
 		state.reserved = false
 		switch outcome {
 		case OutcomeSuccess:
+			if h.onClose != nil {
+				h.onClose(ticket.backend)
+			}
 			state.mode = passiveClosed
 			state.failures = 0
 			state.generation++

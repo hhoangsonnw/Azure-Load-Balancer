@@ -3,6 +3,7 @@ package router
 import (
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -155,4 +156,26 @@ func TestSlowStartFallbackUsesAdmittedBackends(t *testing.T) {
 	if chosen < 450 || chosen > 550 {
 		t.Fatalf("fallback gave rejoining worker %d of 1000 picks, want approximately half", chosen)
 	}
+}
+
+// The ramp must exist before a successful probe returns the backend to normal
+// traffic, so no request can see it at full weight (AC-25, "never earlier").
+func TestSlowStartPassiveCloseStartsRampBeforeClosing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newPassiveFixture(t, 1, 1, 1)
+		var modes []passiveMode
+		f.health.onClose = func(b *Backend) { modes = append(modes, f.health.backends[b].mode) }
+
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure, PassiveEjected)
+		time.Sleep(f.cooldown())
+		f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+		if len(modes) != 0 {
+			t.Fatalf("failed probe started a ramp: %v", modes)
+		}
+		time.Sleep(f.cooldown())
+		f.finish(f.take(0, passiveProbe), OutcomeSuccess, PassiveProbeResult, PassiveClosed)
+		if len(modes) != 1 || modes[0] != passiveHalfOpen {
+			t.Fatalf("ramp start saw modes %v, want one call while half-open", modes)
+		}
+	})
 }

@@ -61,6 +61,9 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 	var passive *passiveHealth
 	if cfg.PassiveHealth != nil {
 		passive = newPassiveHealth(*cfg.PassiveHealth, cfg.Backends, settings.passive)
+		if starter, ok := policy.(SlowStarter); ok {
+			passive.onClose = starter.StartSlowStart
+		}
 	}
 	observeOutcomes := passive != nil || len(settings.consumers) > 0
 	observer, _ := policy.(LatencyObserver)
