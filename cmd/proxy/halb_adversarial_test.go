@@ -45,32 +45,24 @@ func TestHALBAdversarialConfigValidation(t *testing.T) {
 	})
 }
 
-func TestHALBConfigRepeatedKeysAccepted(t *testing.T) {
-	// The whole config loader and runrecord.ConfigHash accept repeated keys
-	// under owner decision OQ-92 (EV-122 and EV-123). A separate item may change this.
+func TestConfigRepeatedKeysHALBAdversarial(t *testing.T) {
+	// PB-55 / AC-56 supersedes OQ-92: repeated config keys are rejected.
 	const valid = adversarialHALBRefs + "," + adversarialHALBCapacity
 	halb := func(fields string) string { return `"halb":{` + fields + "}," }
-	want := router.HALBConfig{
-		ReferenceLatencyMS: router.ClassValues[float64]{Light: 0.5, CPU: 2, IO: 3},
-		CapacityUnits:      5,
-		CostUnits:          router.ClassValues[int]{Light: 1, CPU: 4, IO: 2},
-		ErrorAwareness:     true,
-		SlowStartMS:        30000,
-	}
 	for _, tc := range []struct {
-		name, fields string
+		name, fields, key string
 	}{
-		{"null block shadowed", `"halb":null,` + halb(valid)},
-		{"unknown field shadowed", halb(`"unknown":true`) + halb(valid)},
-		{"null capacity ignored", halb(valid + `,"capacity_units":null`)},
-		{"required references merged", halb(`"reference_latency_ms":{"light":0.5},"reference_latency_ms":{"cpu":2,"io":3},` + adversarialHALBCapacity)},
-		{"unknown cost field shadowed", halb(valid + `,"cost_units":{"unknown":1},"cost_units":{"light":1,"cpu":4,"io":2}`)},
-		{"null class cost ignored", halb(valid + `,"cost_units":{"light":1,"cpu":4,"io":2,"io":null}`)},
+		{"null block shadowed", `"halb":null,` + halb(valid), "halb"},
+		{"unknown field shadowed", halb(`"unknown":true`) + halb(valid), "halb"},
+		{"null capacity ignored", halb(valid + `,"capacity_units":null`), "capacity_units"},
+		{"required references repeated", halb(`"reference_latency_ms":{"light":0.5},"reference_latency_ms":{"cpu":2,"io":3},` + adversarialHALBCapacity), "reference_latency_ms"},
+		{"unknown cost field repeated", halb(valid + `,"cost_units":{"unknown":1},"cost_units":{"light":1,"cpu":4,"io":2}`), "cost_units"},
+		{"class cost repeated", halb(valid + `,"cost_units":{"light":1,"cpu":4,"io":2,"io":null}`), "io"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := router.LoadConfig(strings.NewReader("{" + tc.fields + halbAdversarialProxyFields))
-			if err != nil || cfg.HALB == nil || *cfg.HALB != want {
-				t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
+			_, err := router.LoadConfig(strings.NewReader("{" + tc.fields + halbAdversarialProxyFields))
+			if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("LoadConfig error = %v, want repeated key %q", err, tc.key)
 			}
 		})
 	}

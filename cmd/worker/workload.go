@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/jsonkeys"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -35,6 +36,13 @@ func defaultConfig() Config {
 }
 
 func decodeConfig(r io.Reader, cfg *Config) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	if err := jsonkeys.Check(data, false); err != nil {
+		return err
+	}
 	// Pointers distinguish explicit nulls from omitted fields with startup defaults.
 	fields := &struct {
 		Listen     *string `json:"listen"`
@@ -45,7 +53,7 @@ func decodeConfig(r io.Reader, cfg *Config) error {
 		IOWaitMS   *int    `json:"io_wait_ms"`
 	}{&cfg.Listen, &cfg.LightBytes, &cfg.CPUBytes, &cfg.CPURounds, &cfg.IOBytes, &cfg.IOWaitMS}
 
-	decoder := json.NewDecoder(r)
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&fields); err != nil {
 		return err
