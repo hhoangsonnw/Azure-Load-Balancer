@@ -3,6 +3,7 @@ package router
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,6 +60,7 @@ type PassiveEvent struct {
 	Kind        PassiveEventKind `json:"event"`
 	Outcome     Outcome          `json:"-"`
 	Time        time.Time        `json:"time"`
+	Seq         uint64           `json:"seq"`
 	Generation  *uint64          `json:"generation,omitempty"`
 	Cause       string           `json:"cause"`
 	Failures    int              `json:"failures,omitempty"`
@@ -66,8 +68,8 @@ type PassiveEvent struct {
 	Ready       *bool            `json:"ready,omitempty"`
 }
 
-func passiveEvent(kind PassiveEventKind, outcome Outcome, generation uint64, cause string) PassiveEvent {
-	return PassiveEvent{Kind: kind, Time: time.Now(), Outcome: outcome, Generation: &generation, Cause: cause}
+func (h *passiveHealth) event(kind PassiveEventKind, outcome Outcome, generation uint64, cause string) PassiveEvent {
+	return PassiveEvent{Kind: kind, Time: time.Now(), Seq: h.seq.Add(1), Outcome: outcome, Generation: &generation, Cause: cause}
 }
 
 type passiveHealth struct {
@@ -76,15 +78,17 @@ type passiveHealth struct {
 	backends map[*Backend]*passiveBackend
 	ejected  int
 	failOpen bool
+	seq      *atomic.Uint64
 	observe  func(PassiveEvent)
 	// onClose runs under mu, before a successful probe closes the backend.
 	onClose func(*Backend)
 }
 
-func newPassiveHealth(cfg PassiveHealthConfig, backends []*Backend, observe func(PassiveEvent)) *passiveHealth {
+func newPassiveHealth(cfg PassiveHealthConfig, backends []*Backend, seq *atomic.Uint64, observe func(PassiveEvent)) *passiveHealth {
 	h := &passiveHealth{
 		config:   cfg,
 		backends: make(map[*Backend]*passiveBackend, len(backends)),
+		seq:      seq,
 		observe:  observe,
 	}
 	for _, backend := range backends {
@@ -103,11 +107,6 @@ func (h *passiveHealth) chooseWithEvents(reg *Registry, policy Policy, class Cla
 		return passiveTicket{}, events, err
 	}
 	generation := generations[slices.Index(candidates, backend)]
-	if kind == passiveFailOpen {
-		if event, ok := h.startFailOpen(backend, generation); ok {
-			events = append(events, event)
-		}
-	}
 	for i := range events {
 		if events[i].Outcome.Backend == nil {
 			events[i].Outcome.Backend = backend
@@ -117,28 +116,19 @@ func (h *passiveHealth) chooseWithEvents(reg *Registry, policy Policy, class Cla
 	return passiveTicket{backend, generation, kind}, events, nil
 }
 
-// A policy rejection leaves the interval unchanged. Publish the start only
-// when the selection actually has a destination, after the unlocked pick.
-func (h *passiveHealth) startFailOpen(backend *Backend, generation uint64) (PassiveEvent, bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.failOpen {
-		return PassiveEvent{}, false
-	}
-	h.failOpen = true
-	return passiveEvent(PassiveFailOpenStart, Outcome{Backend: backend}, generation, "none_closed"), true
-}
-
 func (h *passiveHealth) selectBackends(reg *Registry, class Class) (passiveTicket, []*Backend, []uint64, passiveKind, []PassiveEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Keep readiness and the sequence of decisions based on it consistent.
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
 
 	var events []PassiveEvent
-	ready := reg.Eligible()
+	ready := reg.eligibleBackends()
 	if len(ready) == 0 {
 		if h.failOpen {
 			h.failOpen = false
-			events = append(events, PassiveEvent{Kind: PassiveFailOpenEnd, Time: time.Now(), Cause: "none_ready"})
+			events = append(events, PassiveEvent{Kind: PassiveFailOpenEnd, Time: time.Now(), Seq: h.seq.Add(1), Cause: "none_ready"})
 		}
 		return passiveTicket{}, nil, nil, passiveNormal, events
 	}
@@ -148,7 +138,7 @@ func (h *passiveHealth) selectBackends(reg *Registry, class Class) (passiveTicke
 			state.mode = passiveHalfOpen
 			state.waitingSince = state.cooldownEnd
 			cooldownEnd := state.cooldownEnd.UTC()
-			event := passiveEvent(PassiveHalfOpen, Outcome{Backend: backend}, state.generation, "cooldown_elapsed")
+			event := h.event(PassiveHalfOpen, Outcome{Backend: backend}, state.generation, "cooldown_elapsed")
 			event.CooldownEnd = &cooldownEnd
 			events = append(events, event)
 		}
@@ -179,17 +169,20 @@ func (h *passiveHealth) selectBackends(reg *Registry, class Class) (passiveTicke
 	if probe != nil {
 		state := h.backends[probe]
 		state.reserved = true
-		events = append(events, passiveEvent(PassiveProbeStarted, Outcome{Class: class, Backend: probe}, state.generation, "recovery_reserved"))
+		events = append(events, h.event(PassiveProbeStarted, Outcome{Class: class, Backend: probe}, state.generation, "recovery_reserved"))
 		return passiveTicket{probe, state.generation, passiveProbe}, nil, nil, passiveProbe, events
 	}
 
 	kind := passiveNormal
 	if best != passiveClosed {
 		kind = passiveFailOpen
-	}
-	if kind == passiveNormal && h.failOpen {
+		if !h.failOpen {
+			h.failOpen = true
+			events = append(events, PassiveEvent{Kind: PassiveFailOpenStart, Time: time.Now(), Seq: h.seq.Add(1), Cause: "none_closed"})
+		}
+	} else if h.failOpen {
 		h.failOpen = false
-		events = append(events, PassiveEvent{Kind: PassiveFailOpenEnd, Time: time.Now(), Cause: "closed_available"})
+		events = append(events, PassiveEvent{Kind: PassiveFailOpenEnd, Time: time.Now(), Seq: h.seq.Add(1), Cause: "closed_available"})
 	}
 	return passiveTicket{}, candidates, generations, kind, events
 }
@@ -221,14 +214,14 @@ func (h *passiveHealth) apply(ticket passiveTicket, outcome Outcome, cause strin
 			if ticket.generation != state.generation {
 				ignored = "stale_generation"
 			}
-			return []PassiveEvent{passiveEvent(PassiveIgnored, outcome, ticket.generation, ignored)}
+			return []PassiveEvent{h.event(PassiveIgnored, outcome, ticket.generation, ignored)}
 		}
 		return nil
 	}
 	if ticket.kind == passiveProbe {
 		state.reserved = false
 		now := time.Now()
-		result := PassiveEvent{Kind: PassiveProbeResult, Time: now, Outcome: outcome, Generation: new(state.generation), Cause: cause}
+		result := PassiveEvent{Kind: PassiveProbeResult, Time: now, Seq: h.seq.Add(1), Outcome: outcome, Generation: new(state.generation), Cause: cause}
 		events := []PassiveEvent{result}
 		switch outcome.Kind {
 		case OutcomeSuccess:
@@ -239,7 +232,7 @@ func (h *passiveHealth) apply(ticket passiveTicket, outcome Outcome, cause strin
 			state.failures, state.failureRun = 0, 0
 			state.generation++
 			h.ejected--
-			events = append(events, passiveEvent(PassiveClosed, outcome, state.generation, cause))
+			events = append(events, h.event(PassiveClosed, outcome, state.generation, cause))
 		case OutcomeBackendFailure:
 			h.open(state, now)
 		default:
@@ -252,7 +245,7 @@ func (h *passiveHealth) apply(ticket passiveTicket, outcome Outcome, cause strin
 		run := state.failureRun
 		state.failures, state.failureRun = 0, 0
 		if run > 0 {
-			event := passiveEvent(PassiveStreakReset, outcome, state.generation, cause)
+			event := h.event(PassiveStreakReset, outcome, state.generation, cause)
 			event.Failures = run
 			return []PassiveEvent{event}
 		}
@@ -263,12 +256,12 @@ func (h *passiveHealth) apply(ticket passiveTicket, outcome Outcome, cause strin
 		}
 		if state.failures == h.config.ConsecutiveFailures {
 			if h.ejected == h.config.MaxEjected {
-				return []PassiveEvent{passiveEvent(PassiveEjectionBlocked, outcome, state.generation, cause)}
+				return []PassiveEvent{h.event(PassiveEjectionBlocked, outcome, state.generation, cause)}
 			}
 			now := time.Now()
 			h.open(state, now)
 			h.ejected++
-			event := PassiveEvent{Kind: PassiveEjected, Time: now, Outcome: outcome, Generation: new(state.generation), Cause: cause, Failures: state.failureRun}
+			event := PassiveEvent{Kind: PassiveEjected, Time: now, Seq: h.seq.Add(1), Outcome: outcome, Generation: new(state.generation), Cause: cause, Failures: state.failureRun}
 			return []PassiveEvent{event}
 		}
 	}

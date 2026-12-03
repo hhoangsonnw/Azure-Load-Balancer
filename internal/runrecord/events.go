@@ -3,6 +3,7 @@ package runrecord
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ type PhaseEvent struct {
 type serviceEvent struct {
 	Event    string    `json:"event"`
 	Time     time.Time `json:"time"`
+	Seq      uint64    `json:"seq"`
 	Changed  *bool     `json:"changed"`
 	Received *int      `json:"received"`
 	Failed   *int      `json:"failed"`
@@ -33,13 +35,19 @@ type serviceEvent struct {
 type eventLine struct {
 	time time.Time
 	json json.RawMessage
+	seq  uint64
+}
+
+type faultObservation struct {
+	requested PhaseEvent
+	observed  time.Time
 }
 
 // BuildEvents combines the services' observed timestamps with the host journal.
 // Retain the evidence that was available even when the run must be invalidated.
 func BuildEvents(dir, journal string, plan FaultPlan) []string {
 	var reasons []string
-	var events []eventLine
+	var events, proxyEvents []eventLine
 	workerEvents := make(map[string][]serviceEvent)
 	var readiness bool
 	add := func(stamp time.Time, value any) {
@@ -48,7 +56,7 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 			reasons = append(reasons, "encode run event: "+err.Error())
 			return
 		}
-		events = append(events, eventLine{stamp, data})
+		events = append(events, eventLine{time: stamp, json: data})
 	}
 	err := scanLines(filepath.Join(dir, "services.log"), func(line []byte) error {
 		name, fields, found := bytes.Cut(line, []byte("|"))
@@ -76,7 +84,7 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 		switch {
 		case service == "proxy":
 			readiness = readiness || event.Event == "readiness_changed"
-			events = append(events, eventLine{event.Time, bytes.Clone(data)})
+			proxyEvents = append(proxyEvents, eventLine{event.Time, bytes.Clone(data), event.Seq})
 		case event.Event == "workload_fault_activate" || event.Event == "workload_fault_deactivate":
 			workerEvents[service] = append(workerEvents[service], event)
 		case event.Event == "workload_fault_burst_used_up":
@@ -99,6 +107,7 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 		reasons = append(reasons, "proxy log has no readiness_changed event")
 	}
 	boundaries := make(map[string]time.Time)
+	faults := make(map[string][]faultObservation)
 	err = scanLines(journal, func(line []byte) error {
 		var request PhaseEvent
 		if err := json.Unmarshal(line, &request); err != nil {
@@ -112,9 +121,16 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 		if request.Error != "" {
 			reasons = append(reasons, fmt.Sprintf("signal %s for %s failed: %s", request.Signal, request.Service, request.Error))
 		}
-		want := "workload_fault_activate"
-		if request.Event == "fault_cleared" {
-			want = "workload_fault_deactivate"
+		var want, signal string
+		switch request.Event {
+		case "fault_injected":
+			want, signal = "workload_fault_activate", "ALRM"
+		case "fault_cleared":
+			want, signal = "workload_fault_deactivate", "VTALRM"
+		}
+		if want == "" || request.Signal != signal || request.Time.IsZero() {
+			reasons = append(reasons, fmt.Sprintf("invalid fault request %s for %s", request.Event, request.Service))
+			return nil
 		}
 		observed := workerEvents[request.Service]
 		if len(observed) == 0 || observed[0].Event != want {
@@ -128,6 +144,7 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 			reasons = append(reasons, fmt.Sprintf("incomplete or unchanged %s for %s", want, request.Service))
 			return nil
 		}
+		faults[request.Service] = append(faults[request.Service], faultObservation{request, event.Time})
 		add(event.Time, struct {
 			Event         string    `json:"event"`
 			Time          time.Time `json:"time"`
@@ -143,14 +160,69 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 	if err != nil {
 		reasons = append(reasons, "read measured phase and fault journal: "+err.Error())
 	}
-	if boundaries["run_start"].IsZero() || boundaries["run_end"].IsZero() {
+	start, end := boundaries["run_start"], boundaries["run_end"]
+	if start.IsZero() || end.IsZero() || end.Before(start) {
 		reasons = append(reasons, "events.jsonl missing measured phase boundaries")
+	} else {
+		reasons = append(reasons, checkFaultWindows(plan, start, end, faults)...)
+	}
+	for service, pending := range workerEvents {
+		for _, event := range pending {
+			if event.Changed != nil && *event.Changed {
+				reasons = append(reasons, fmt.Sprintf("unrequested %s for %s", event.Event, service))
+			}
+		}
+	}
+
+	slices.SortStableFunc(proxyEvents, func(a, b eventLine) int { return cmp.Compare(a.seq, b.seq) })
+	// Advance the merge time monotonically. The archived JSON keeps the
+	// original timestamp, even if the proxy's wall clock moved backwards.
+	var mergeTime time.Time
+	for _, event := range proxyEvents {
+		if event.time.After(mergeTime) {
+			mergeTime = event.time
+		}
+		event.time = mergeTime
+		events = append(events, event)
 	}
 	slices.SortStableFunc(events, func(a, b eventLine) int { return a.time.Compare(b.time) })
 	if err := writeEvents(filepath.Join(dir, "events.jsonl"), events); err != nil {
 		reasons = append(reasons, "write events.jsonl: "+err.Error())
 	}
 	return slices.Compact(reasons)
+}
+
+func checkFaultWindows(plan FaultPlan, start, end time.Time, faults map[string][]faultObservation) []string {
+	var reasons []string
+	for _, window := range plan.Windows {
+		on, off := start.Add(window.On), start.Add(window.Off)
+		if on.After(end) || off.After(end) {
+			reasons = append(reasons, fmt.Sprintf("planned fault window for %s extends after run_end", window.Service))
+		}
+		observed := faults[window.Service]
+		if len(observed) < 2 {
+			reasons = append(reasons, fmt.Sprintf("missing requested and observed fault window for %s", window.Service))
+			continue
+		}
+		activate, clear := observed[0], observed[1]
+		faults[window.Service] = observed[2:]
+		onMatches := activate.requested.Time.Equal(on) && !activate.observed.Before(on)
+		if window.BeforeLoad {
+			onMatches = !activate.observed.Before(activate.requested.Time) && !activate.observed.After(start)
+		}
+		offMatches := !clear.observed.Before(off) && (window.Off == plan.Duration || !clear.observed.After(end))
+		if activate.requested.Event != "fault_injected" || !onMatches || activate.observed.After(end) ||
+			clear.requested.Event != "fault_cleared" || !clear.requested.Time.Equal(off) || !offMatches ||
+			clear.observed.Before(activate.observed) {
+			reasons = append(reasons, fmt.Sprintf("fault activation and clear for %s do not match the planned window", window.Service))
+		}
+	}
+	for service, pending := range faults {
+		if len(pending) != 0 {
+			reasons = append(reasons, fmt.Sprintf("fault requests for %s outside the plan", service))
+		}
+	}
+	return reasons
 }
 
 func scanLines(path string, visit func([]byte) error) error {

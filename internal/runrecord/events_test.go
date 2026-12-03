@@ -142,7 +142,12 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 					t.Fatal(err)
 				}
 			}
-			reasons := BuildEvents(dir, journal, FaultPlan{Backends: map[string]string{"worker1": "custom"}})
+			plan := FaultPlan{
+				Duration: 3 * time.Second,
+				Windows:  []FaultWindow{{Service: "worker1", On: time.Second, Off: 2 * time.Second}},
+				Backends: map[string]string{"worker1": "custom"},
+			}
+			reasons := BuildEvents(dir, journal, plan)
 			if got := strings.Join(reasons, "; "); (tc.wantReason == "" && got != "") || !strings.Contains(got, tc.wantReason) {
 				t.Fatalf("reasons = %q, want %q", got, tc.wantReason)
 			}

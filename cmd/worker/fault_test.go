@@ -70,7 +70,7 @@ func TestWorkloadFaultSignals(t *testing.T) {
 			lines := make(faultLog, 12)
 			fault := workloadFault{config: faultConfig{ErrorCount: count}, log: log.New(lines, "", 0)}
 			var readiness atomic.Bool
-			t.Cleanup(watchFaultSignals(&readiness, &fault))
+			t.Cleanup(consumeFaultSignals(registerFaultSignals(), &readiness, &fault))
 			handler := newMux(defaultConfig(), &readiness, 1, &fault)
 			read := func(name string) faultEvent {
 				t.Helper()

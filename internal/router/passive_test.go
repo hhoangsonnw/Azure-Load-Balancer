@@ -32,7 +32,7 @@ func newPassiveFixture(t *testing.T, count, threshold, cap int) *passiveFixture 
 	for i := range count {
 		f.ready(i, true)
 	}
-	f.health = newPassiveHealth(PassiveHealthConfig{threshold, 10, cap}, f.backend, func(event PassiveEvent) {
+	f.health = newPassiveHealth(PassiveHealthConfig{threshold, 10, cap}, f.backend, &f.reg.eventSeq, func(event PassiveEvent) {
 		f.events = append(f.events, event)
 	})
 	return f

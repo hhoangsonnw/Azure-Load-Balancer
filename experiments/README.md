@@ -71,7 +71,7 @@ Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
   - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
-  - `events.jsonl`: timestamp-sorted run boundaries, observed workload faults, and proxy health events, including with passive health off and `FAULTS` empty.
+  - `events.jsonl`: run boundaries and observed workload faults merged by time with proxy health events in sequence order, including with passive health off and `FAULTS` empty.
   - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `fallback_rate`, `fallback_flag`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
   - `fallback.json` for HALB runs targeting the proxy: start and end measured-phase snapshots of routing decisions and fallback choices.
 - Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
@@ -82,7 +82,7 @@ Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17
 Every line has `event` and `time` (UTC RFC3339Nano). The pilot records `run_start` when it observes k6's measured-phase marker and `run_end` at the end of that measured window or at interruption. The file includes readiness before measurement and faults cleared after measurement.
 
 - `fault_injected` and `fault_cleared` use the worker's signal receipt as `time`, with the proxy's configured `backend` name, the scheduled UTC `requested_time`, and signed `difference_ms` (receipt minus requested time). For an early clear of a numeric window, the difference can be negative. `fault_cleared` includes `received` and `failed` counts from the active window. `fault_burst_used_up` has `backend` and the time the last burst request was failed. An exhausted burst stays active until VTALRM.
-- Proxy events also carry `since_start_ms` and `cause`. They include `backend`, `generation`, and `outcome` when applicable. `ejected` and `streak_reset` include the uncapped run length in `failures`. `half_open` includes `cooldown_end`. `readiness_changed` includes `ready`. A failed recovery probe emits `probe_result`, and a successful probe also emits `closed`.
+- Proxy events carry a strictly increasing `seq` shared by readiness and passive health events. It records decision order even when log writes arrive out of order or the wall clock moves backwards. The merge preserves the original `time` and places each proxy event at or after the previous proxy event's position. Events also carry `since_start_ms` and `cause`, and include `backend`, `generation`, and `outcome` when applicable. `ejected` and `streak_reset` include the uncapped run length in `failures`. `half_open` includes `cooldown_end`. `readiness_changed` includes `ready`. A failed recovery probe emits `probe_result`, and a successful probe also emits `closed`.
 
 | Proxy events | Cause tokens |
 |---|---|
@@ -109,7 +109,7 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - The measured phase never started (`attempts`, `successes`, `dropped`, the latency percentiles, and `dropped_share` are `unavailable`).
   - Run capture failed, or `k6.log` or `services.log` is missing or empty.
   - Event capture failed, the measured phase boundaries are missing, or `events.jsonl` could not be assembled or written.
-  - A worker signal command failed, or a requested signal has no matching complete worker log line. This catches older worker images that ignore the signals.
+  - A worker signal failed, the requests and observed state changes do not match every planned window, a planned time falls after `run_end`, or a worker changed fault state without a matching request. This catches older worker images that ignore the signals.
   - The proxy log contains no `readiness_changed` event.
   - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
   - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).

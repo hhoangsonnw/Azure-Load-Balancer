@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"sync"
@@ -46,6 +47,7 @@ func TestPB49AdversarialFailOpenSnapshot(t *testing.T) {
 					t.Fatalf("original selection: %v", err)
 				}
 				var interval []PassiveEventKind
+				slices.SortFunc(f.events, func(a, b PassiveEvent) int { return cmp.Compare(a.Seq, b.Seq) })
 				for _, event := range f.events {
 					if event.Kind == PassiveFailOpenStart || event.Kind == PassiveFailOpenEnd {
 						interval = append(interval, event.Kind)
@@ -53,6 +55,9 @@ func TestPB49AdversarialFailOpenSnapshot(t *testing.T) {
 				}
 				if f.health.failOpen {
 					t.Errorf("fail-open still active after %s selection, interval events: %v", ending, interval)
+				}
+				if want := []PassiveEventKind{PassiveFailOpenStart, PassiveFailOpenEnd}; !slices.Equal(interval, want) {
+					t.Errorf("fail-open sequence after %s selection = %v, want %v", ending, interval, want)
 				}
 			})
 		})
@@ -86,18 +91,19 @@ func TestPB49AdversarialEventTimestampTie(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatalf("original selection: %v", err)
 		}
-		// BuildEvents parses the wall timestamp and sorts stably. Round(0)
-		// strips the monotonic reading, just as JSON encoding does.
-		slices.SortStableFunc(f.events, func(a, b PassiveEvent) int {
-			return a.Time.Round(0).Compare(b.Time.Round(0))
-		})
+		slices.SortFunc(f.events, func(a, b PassiveEvent) int { return cmp.Compare(a.Seq, b.Seq) })
 		var kinds []PassiveEventKind
+		var last uint64
 		for _, event := range f.events {
+			if event.Seq <= last {
+				t.Fatalf("event sequence %d after %d", event.Seq, last)
+			}
+			last = event.Seq
 			kinds = append(kinds, event.Kind)
 		}
 		want := []PassiveEventKind{PassiveEjected, PassiveHalfOpen, PassiveProbeStarted, PassiveProbeResult, PassiveClosed}
 		if !slices.Equal(kinds, want) {
-			t.Fatalf("time-sorted state events = %v, want %v", kinds, want)
+			t.Fatalf("sequence-sorted state events = %v, want %v", kinds, want)
 		}
 	})
 }

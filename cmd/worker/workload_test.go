@@ -290,7 +290,7 @@ func TestFaultFlagLocalOnly(t *testing.T) {
 	}
 
 	checkHTTP(false)
-	t.Cleanup(watchFaultSignals(&fault))
+	t.Cleanup(consumeFaultSignals(registerFaultSignals(), &fault, nil))
 	sendSignal(syscall.SIGUSR1, true)
 	checkHTTP(true)
 	sendSignal(syscall.SIGUSR2, false)

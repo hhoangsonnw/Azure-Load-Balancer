@@ -48,6 +48,7 @@ func TestPassiveEventsReadiness(t *testing.T) {
 				synctest.Sleep(6 * time.Second)
 				failing.Store(false)
 				synctest.Sleep(6 * time.Second)
+				synctest.Wait()
 				line := bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n"))
 				if len(line) != 3 {
 					t.Fatalf("want join, unready, rejoin, got %s", logs.Bytes())
@@ -59,6 +60,7 @@ func TestPassiveEventsReadiness(t *testing.T) {
 						Since                          int64 `json:"since_start_ms"`
 						Ready                          *bool `json:"ready"`
 						Generation                     *uint64
+						Seq                            uint64
 					}
 					wantCause := "probe_success"
 					if !want {
@@ -67,7 +69,7 @@ func TestPassiveEventsReadiness(t *testing.T) {
 					if err := json.Unmarshal(line[i], &event); err != nil || event.Event != "readiness_changed" ||
 						event.Backend != backend.Name || event.Cause != wantCause || event.Ready == nil || *event.Ready != want ||
 						event.Time.Location() != time.UTC || event.Since != event.Time.Sub(started).Milliseconds() ||
-						event.Generation != nil || event.Outcome != "" {
+						event.Generation != nil || event.Outcome != "" || event.Seq != uint64(i+1) {
 						t.Errorf("invalid readiness event %s (%v)", line[i], err)
 					}
 				}
@@ -79,9 +81,10 @@ func TestPassiveEventsReadiness(t *testing.T) {
 func TestPassiveEventsLogsConcurrent(t *testing.T) {
 	var logs bytes.Buffer
 	started := time.Now()
-	sink := log.New(&logs, "", 0)
-	events := logPassiveEvents(sink, started)
-	assignments := slog.New(slog.NewJSONHandler(proxyLogWriter{sink}, nil))
+	var logMu sync.Mutex
+	sink := proxyLogWriter{&logs, &logMu}
+	events := logPassiveEvents(log.New(sink, "", 0), started)
+	assignments := slog.New(slog.NewJSONHandler(sink, nil))
 	var wg sync.WaitGroup
 	const lines = 64
 	for range lines {

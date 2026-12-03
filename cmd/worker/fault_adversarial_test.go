@@ -79,7 +79,7 @@ func TestPB49AdversarialBlockedSignalLog(t *testing.T) {
 	release := sync.OnceFunc(func() { close(gate.release) })
 	var readyFault atomic.Bool
 	fault := workloadFault{log: log.New(gate, "", 0)}
-	stop := sync.OnceFunc(watchFaultSignals(&readyFault, &fault))
+	stop := sync.OnceFunc(consumeFaultSignals(registerFaultSignals(), &readyFault, &fault))
 	defer stop()
 	defer release()
 

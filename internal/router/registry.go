@@ -26,6 +26,7 @@ var (
 
 type Registry struct {
 	backends []*Backend
+	eventSeq atomic.Uint64
 	mu       sync.RWMutex
 	eligible map[string]bool
 	active   map[string]*backendWork // Entries are fixed at construction.
@@ -122,28 +123,33 @@ func (r *Registry) CPU(name string) (utilization float64, age time.Duration, ok 
 }
 
 func (r *Registry) SetEligible(name string, eligible bool) error {
-	_, err := r.UpdateEligibility(name, eligible)
+	_, _, err := r.UpdateEligibility(name, eligible)
 	return err
 }
 
-// UpdateEligibility returns the time of the change, or zero when unchanged.
-func (r *Registry) UpdateEligibility(name string, eligible bool) (time.Time, error) {
+// UpdateEligibility returns the event time and sequence, or zeros when unchanged.
+func (r *Registry) UpdateEligibility(name string, eligible bool) (time.Time, uint64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	old, exists := r.eligible[name]
 	if !exists {
-		return time.Time{}, fmt.Errorf("unknown backend %q", name)
+		return time.Time{}, 0, fmt.Errorf("unknown backend %q", name)
 	}
 	if old == eligible {
-		return time.Time{}, nil
+		return time.Time{}, 0, nil
 	}
 	r.eligible[name] = eligible
-	return time.Now(), nil
+	return time.Now(), r.eventSeq.Add(1), nil
 }
 
 func (r *Registry) Eligible() []*Backend {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.eligibleBackends()
+}
+
+// eligibleBackends requires at least a read lock on mu.
+func (r *Registry) eligibleBackends() []*Backend {
 	eligible := make([]*Backend, 0, len(r.backends))
 	for _, backend := range r.backends {
 		if r.eligible[backend.Name] {

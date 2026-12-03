@@ -162,8 +162,8 @@ read -r git_commit config_hash <<< "$identity"
 
 services=(proxy worker1 worker2 worker3)
 lab_started=yes
-isolated "${compose[@]}" --profile pilot down --remove-orphans
-isolated "${compose[@]}" up -d --build "${services[@]}"
+"${compose[@]}" --profile pilot down --remove-orphans
+"${compose[@]}" up -d --build "${services[@]}"
 
 for ((attempt = 1; attempt <= 30; attempt++)); do
     if code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 1 \

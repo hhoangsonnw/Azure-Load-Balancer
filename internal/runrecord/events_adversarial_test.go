@@ -72,10 +72,10 @@ func TestPB49AdversarialEventWallClock(t *testing.T) {
 	dir := t.TempDir()
 	// A backward wall-clock adjustment between ejection and the first
 	// post-cooldown selection does not move the proxy's monotonic clock.
-	const services = `proxy-1 | 2026-12-03T00:00:01Z {"event":"readiness_changed","time":"2026-12-03T00:00:01Z","backend":"worker1","since_start_ms":0}
-proxy-1 | 2026-12-03T00:00:02.2Z {"event":"ejected","time":"2026-12-03T00:00:02.2Z","backend":"worker1","since_start_ms":1200,"generation":1}
-proxy-1 | 2026-12-03T00:00:01.9Z {"event":"half_open","time":"2026-12-03T00:00:01.9Z","backend":"worker1","since_start_ms":1210,"generation":1}
-proxy-1 | 2026-12-03T00:00:01.91Z {"event":"probe_start","time":"2026-12-03T00:00:01.91Z","backend":"worker1","since_start_ms":1220,"generation":1}
+	const services = `proxy-1 | 2026-12-03T00:00:01Z {"event":"readiness_changed","time":"2026-12-03T00:00:01Z","backend":"worker1","since_start_ms":0,"seq":1}
+proxy-1 | 2026-12-03T00:00:02.2Z {"event":"ejected","time":"2026-12-03T00:00:02.2Z","backend":"worker1","since_start_ms":1200,"generation":1,"seq":2}
+proxy-1 | 2026-12-03T00:00:01.91Z {"event":"probe_start","time":"2026-12-03T00:00:01.9Z","backend":"worker1","since_start_ms":1210,"generation":1,"seq":4}
+proxy-1 | 2026-12-03T00:00:01.92Z {"event":"half_open","time":"2026-12-03T00:00:01.9Z","backend":"worker1","since_start_ms":1210,"generation":1,"seq":3}
 `
 	const phases = `{"event":"run_start","time":"2026-12-03T00:00:01.1Z"}
 {"event":"run_end","time":"2026-12-03T00:00:03Z"}
@@ -90,19 +90,17 @@ proxy-1 | 2026-12-03T00:00:01.91Z {"event":"probe_start","time":"2026-12-03T00:0
 	}
 	var sequence []string
 	err := scanLines(filepath.Join(dir, "events.jsonl"), func(line []byte) error {
-		var event struct{ Event, Backend string }
+		var event struct{ Event string }
 		if err := json.Unmarshal(line, &event); err != nil {
 			return err
 		}
-		if event.Backend == "worker1" {
-			sequence = append(sequence, event.Event)
-		}
+		sequence = append(sequence, event.Event)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"readiness_changed", "ejected", "half_open", "probe_start"}
+	want := []string{"readiness_changed", "run_start", "ejected", "half_open", "probe_start", "run_end"}
 	if !slices.Equal(sequence, want) {
 		t.Fatalf("archived sequence after wall clock moved back = %v, want %v", sequence, want)
 	}

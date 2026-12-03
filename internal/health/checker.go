@@ -44,7 +44,8 @@ type Checker struct {
 	mu                  sync.RWMutex
 	backends            map[string]*backendStatus
 	onRecovery          func(*router.Backend)
-	onEligibilityChange func(*router.Backend, bool, time.Time)
+	onEligibilityChange func(*router.Backend, bool, time.Time, uint64)
+	events              sync.WaitGroup
 }
 
 // NewChecker starts all backends unhealthy. Backend names must be unique,
@@ -86,16 +87,16 @@ func (c *Checker) OnRecovery(f func(*router.Backend)) {
 	c.onRecovery = f
 }
 
-// OnEligibilityChange runs under the checker lock after the registry changes.
-// The callback must be fast and must not call back into the checker.
-func (c *Checker) OnEligibilityChange(f func(*router.Backend, bool, time.Time)) {
+// OnEligibilityChange delivers transitions asynchronously after the checker
+// unlocks. The sequence reflects registry change order.
+func (c *Checker) OnEligibilityChange(f func(*router.Backend, bool, time.Time, uint64)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.onEligibilityChange = f
 }
 
 // Run probes each backend until ctx is cancelled, then waits for all probe
-// workers to exit. A probe completed before cancellation may still update
+// workers and eligibility callbacks to exit. A probe completed before cancellation may still update
 // state before Run returns. No state changes from this run occur after it
 // returns. Call Run at most once at a time per Checker.
 func (c *Checker) Run(ctx context.Context) {
@@ -114,6 +115,7 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 	<-ctx.Done()
 	workers.Wait()
+	c.events.Wait()
 }
 
 func newBackendTransport() *http.Transport {
@@ -162,18 +164,26 @@ func probe(ctx context.Context, transport http.RoundTripper, target string) (boo
 }
 
 func (c *Checker) record(ctx context.Context, backend *backendStatus, success bool, completed time.Time) {
-	old, next := c.update(ctx, backend, success, completed)
+	old, next, notify := c.update(ctx, backend, success, completed)
 	if old != next {
-		log.Printf("backend %q readiness %s -> %s", backend.backend.Name, old, next)
+		diagnostic := func() { log.Printf("backend %q readiness %s -> %s", backend.backend.Name, old, next) }
+		if notify == nil {
+			diagnostic()
+		} else {
+			c.events.Go(func() {
+				notify()
+				diagnostic()
+			})
+		}
 	}
 }
 
-func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State) {
+func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State, func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old := backend.state
 	if ctx.Err() != nil {
-		return old, old
+		return old, old, nil
 	}
 
 	next := old
@@ -204,17 +214,17 @@ func (c *Checker) update(ctx context.Context, backend *backendStatus, success bo
 		// Hold the status lock across the registry write so Status cannot
 		// return the old state once the new eligibility has been published.
 		ready := next != Unhealthy
-		changed, err := c.registry.UpdateEligibility(backend.backend.Name, ready)
+		changed, seq, err := c.registry.UpdateEligibility(backend.backend.Name, ready)
 		if err != nil {
-			return old, old
+			return old, old, nil
 		}
 		backend.state, backend.since, backend.streak = next, completed, 0
 		if recovery {
 			backend.joined = true
 		}
-		if !changed.IsZero() && c.onEligibilityChange != nil {
-			c.onEligibilityChange(backend.backend, ready, changed)
+		if notify := c.onEligibilityChange; seq != 0 && notify != nil {
+			return old, next, func() { notify(backend.backend, ready, changed, seq) }
 		}
 	}
-	return old, next
+	return old, next, nil
 }

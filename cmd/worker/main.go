@@ -48,6 +48,8 @@ func parseConfig(args []string) (Config, error) {
 
 func main() {
 	log.SetFlags(0)
+	signals := registerFaultSignals()
+	defer signal.Stop(signals)
 	cfg, err := parseConfig(os.Args[1:])
 	if err == flag.ErrHelp {
 		return
@@ -55,38 +57,48 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var readyFault atomic.Bool
+	fault := workloadFault{config: cfg.WorkloadFault, log: log.Default()}
+	defer consumeFaultSignals(signals, &readyFault, &fault)()
 	// ponytail: only the cgroup v2 root is checked. Nested limits such as systemd CPUQuota require resolving the process's cgroup.
 	cpuLimit, err := readCPULimit("/sys/fs/cgroup/cpu.max", runtime.NumCPU())
 	if err != nil {
 		log.Fatal(err)
 	}
-	var readyFault atomic.Bool
-	fault := workloadFault{config: cfg.WorkloadFault, log: log.Default()}
-	defer watchFaultSignals(&readyFault, &fault)()
 	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &readyFault, cpuLimit, &fault)}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func watchFaultSignals(fault *atomic.Bool, workload ...*workloadFault) func() {
-	watched := []os.Signal{syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGALRM, syscall.SIGVTALRM}
-	signals := make(chan os.Signal, len(watched))
-	signal.Notify(signals, watched...)
+func registerFaultSignals() chan os.Signal {
+	signals := make(chan os.Signal, 64)
+	signal.Notify(signals, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGALRM, syscall.SIGVTALRM)
+	return signals
+}
+
+func consumeFaultSignals(signals chan os.Signal, fault *atomic.Bool, workload *workloadFault) func() {
+	handle := func(sig os.Signal) {
+		if sig == syscall.SIGALRM || sig == syscall.SIGVTALRM {
+			if workload != nil {
+				workload.set(sig == syscall.SIGALRM, time.Now())
+			}
+			return
+		}
+		set := sig == syscall.SIGUSR1
+		if fault.Swap(set) != set {
+			log.Printf("readiness fault set=%t", set)
+		}
+	}
+	// Apply startup signals before serving the first request.
+	for range len(signals) {
+		handle(<-signals)
+	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		for sig := range signals {
-			if sig == syscall.SIGALRM || sig == syscall.SIGVTALRM {
-				if len(workload) != 0 {
-					workload[0].set(sig == syscall.SIGALRM, time.Now())
-				}
-				continue
-			}
-			set := sig == syscall.SIGUSR1
-			if fault.Swap(set) != set {
-				log.Printf("readiness fault set=%t", set)
-			}
+			handle(sig)
 		}
 	}()
 	return func() {

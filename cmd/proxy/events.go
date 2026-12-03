@@ -2,20 +2,24 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
 )
 
-// All proxy loggers use the same log.Logger to serialize writes.
-type proxyLogWriter struct{ logger *log.Logger }
+// Share a lock across the streams in case stderr is redirected into stdout.
+type proxyLogWriter struct {
+	writer io.Writer
+	mu     *sync.Mutex
+}
 
 func (w proxyLogWriter) Write(line []byte) (int, error) {
-	if err := w.logger.Output(2, string(line)); err != nil {
-		return 0, err
-	}
-	return len(line), nil
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writer.Write(line)
 }
 
 func logPassiveEvents(logger *log.Logger, started time.Time) func(router.PassiveEvent) {
