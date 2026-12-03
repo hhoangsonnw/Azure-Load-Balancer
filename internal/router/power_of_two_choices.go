@@ -38,6 +38,12 @@ func newTwoChoiceSampler(seed uint64) twoChoiceSampler {
 	return twoChoiceSampler{rng: rand.New(rand.NewPCG(seed, seed))}
 }
 
+func (s *twoChoiceSampler) float64() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rng.Float64()
+}
+
 func (s *twoChoiceSampler) draw(eligible []*Backend) (*Backend, *Backend) {
 	s.mu.Lock()
 	first := s.rng.IntN(len(eligible))

@@ -487,3 +487,86 @@ func TestEmptyPoolWaitsForCancellation(t *testing.T) {
 		<-done
 	})
 }
+
+func TestSlowStartCheckerRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := testBackend("worker")
+		backends := []*router.Backend{backend}
+		reg := router.NewRegistry(backends)
+		var ready atomic.Bool
+		ready.Store(true)
+		checker := NewChecker(backends, reg, roundTripFunc(func(*http.Request) (*http.Response, error) {
+			if !ready.Load() {
+				return response(http.StatusServiceUnavailable), nil
+			}
+			return response(http.StatusOK), nil
+		}))
+		cancel, done := startChecker(t, checker)
+		defer func() {
+			cancel()
+			<-done
+		}()
+		synctest.Wait()
+
+		recovered := make(chan *router.Backend, 2)
+		release := make(chan struct{})
+		defer close(release)
+		checker.OnRecovery(func(b *router.Backend) {
+			// Reenter Status and deliberately remain blocked past shutdown.
+			checker.Status(b.Name)
+			recovered <- b
+			<-release
+		})
+		advance(probeInterval)
+		assertStatus(t, checker, reg, backend.Name, Recovering, time.Now())
+		if len(recovered) != 0 {
+			t.Fatal("first join triggered a recovery")
+		}
+		ready.Store(false)
+		advance(2 * probeInterval)
+		assertStatus(t, checker, reg, backend.Name, Unhealthy, time.Now())
+		ready.Store(true)
+		advance(probeInterval)
+		assertChoice(t, reg, nil)
+		advance(probeInterval)
+		assertStatus(t, checker, reg, backend.Name, Recovering, time.Now())
+		if len(recovered) != 1 || <-recovered != backend {
+			t.Fatal("second successful probe did not notify exactly once")
+		}
+		advance(recoveryWindow)
+		assertStatus(t, checker, reg, backend.Name, Healthy, time.Now())
+		if len(recovered) != 0 {
+			t.Fatal("Recovering to Healthy triggered a recovery")
+		}
+		cancel()
+		<-done
+	})
+}
+
+func TestSlowStartCheckerObserverRegistrationWhileRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := testBackend("worker")
+		backends := []*router.Backend{backend}
+		reg := router.NewRegistry(backends)
+		var probes int
+		checker := NewChecker(backends, reg, roundTripFunc(func(*http.Request) (*http.Response, error) {
+			probes++
+			if probes == 3 || probes == 4 {
+				return response(http.StatusServiceUnavailable), nil
+			}
+			return response(http.StatusOK), nil
+		}))
+		startChecker(t, checker)
+		synctest.Wait()
+		advance(4 * probeInterval)
+		go func() {
+			time.Sleep(probeInterval)
+			for range 100 {
+				checker.OnRecovery(func(*router.Backend) {})
+				checker.OnRecovery(nil)
+			}
+		}()
+		advance(probeInterval)
+		assertStatus(t, checker, reg, backend.Name, Recovering, time.Now())
+	})
+}

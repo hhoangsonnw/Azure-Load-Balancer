@@ -88,7 +88,16 @@ func newProxyHandler(cfg proxyConfig, registry *router.Registry, checker *health
 	if counter, ok := policy.(interface{ Fallbacks() uint64 }); ok {
 		m.RegisterHALBFallbacks(counter.Fallbacks)
 	}
-	return m.Handler(router.NewProxy(cfg.Config, registry, policy, router.WithAssignmentObserver(m.Assigned)))
+	options := []router.ProxyOption{router.WithAssignmentObserver(m.Assigned)}
+	if s, ok := policy.(interface{ StartSlowStart(*router.Backend) }); ok {
+		checker.OnRecovery(s.StartSlowStart)
+		options = append(options, router.WithPassiveEvents(func(e router.PassiveEvent) {
+			if e.Kind == router.PassiveClosed && e.Outcome.Backend != nil {
+				s.StartSlowStart(e.Outcome.Backend)
+			}
+		}))
+	}
+	return m.Handler(router.NewProxy(cfg.Config, registry, policy, options...))
 }
 
 func main() {
@@ -102,12 +111,12 @@ func main() {
 	log.Printf("policy=%s seed=%d lrt_ewma_alpha=%g assignment_log=%t", cfg.policy, cfg.seed, cfg.LRTEWMAAlpha, cfg.assignmentLog)
 	registry := router.NewRegistry(cfg.Backends)
 	checker := health.NewChecker(cfg.Backends, registry, nil)
-	go checker.Run(context.Background())
-	go health.NewCPUSampler(cfg.Backends, registry, nil).Run(context.Background())
 	var assignments *slog.Logger
 	if cfg.assignmentLog {
 		assignments = slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	}
 	handler := newProxyHandler(cfg, registry, checker, assignments)
+	go checker.Run(context.Background())
+	go health.NewCPUSampler(cfg.Backends, registry, nil).Run(context.Background())
 	log.Fatal(router.NewServer(cfg.Config, handler).ListenAndServe())
 }

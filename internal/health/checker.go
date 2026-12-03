@@ -34,14 +34,16 @@ type backendStatus struct {
 	state   State
 	since   time.Time
 	streak  int // Consecutive successes while unhealthy, or failures while eligible.
+	joined  bool
 }
 
 // Checker probes backends and controls their routing eligibility.
 type Checker struct {
-	registry  *router.Registry
-	transport http.RoundTripper
-	mu        sync.RWMutex
-	backends  map[string]*backendStatus
+	registry   *router.Registry
+	transport  http.RoundTripper
+	mu         sync.RWMutex
+	backends   map[string]*backendStatus
+	onRecovery func(*router.Backend)
 }
 
 // NewChecker starts all backends unhealthy. Backend names must be unique,
@@ -70,6 +72,14 @@ func (c *Checker) Status(name string) (state State, since time.Time, ok bool) {
 		return "", time.Time{}, false
 	}
 	return backend.state, backend.since, true
+}
+
+// OnRecovery registers a callback for backends that regain eligibility.
+// The callback runs asynchronously, may run concurrently, and must not panic.
+func (c *Checker) OnRecovery(f func(*router.Backend)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onRecovery = f
 }
 
 // Run probes each backend until ctx is cancelled, then waits for all probe
@@ -140,21 +150,25 @@ func probe(ctx context.Context, transport http.RoundTripper, target string) (boo
 }
 
 func (c *Checker) record(ctx context.Context, backend *backendStatus, success bool, completed time.Time) {
-	old, next := c.update(ctx, backend, success, completed)
+	old, next, notify := c.update(ctx, backend, success, completed)
+	if notify != nil {
+		go notify(backend.backend)
+	}
 	if old != next {
 		log.Printf("backend %q readiness %s -> %s", backend.backend.Name, old, next)
 	}
 }
 
-func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State) {
+func (c *Checker) update(ctx context.Context, backend *backendStatus, success bool, completed time.Time) (State, State, func(*router.Backend)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	old := backend.state
 	if ctx.Err() != nil {
-		return old, old
+		return old, old, nil
 	}
 
 	next := old
+	var notify func(*router.Backend)
 	switch {
 	case old == Unhealthy && success:
 		backend.streak++
@@ -177,9 +191,15 @@ func (c *Checker) update(ctx context.Context, backend *backendStatus, success bo
 		// Hold the status lock across the registry write so Status cannot
 		// return the old state once the new eligibility has been published.
 		if err := c.registry.SetEligible(backend.backend.Name, next != Unhealthy); err != nil {
-			return old, old
+			return old, old, nil
 		}
 		backend.state, backend.since, backend.streak = next, completed, 0
+		if old == Unhealthy && next == Recovering {
+			if backend.joined {
+				notify = c.onRecovery
+			}
+			backend.joined = true
+		}
 	}
-	return old, next
+	return old, next, notify
 }

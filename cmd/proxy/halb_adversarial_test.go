@@ -55,6 +55,7 @@ func TestHALBConfigRepeatedKeysAccepted(t *testing.T) {
 		CapacityUnits:      5,
 		CostUnits:          router.ClassValues[int]{Light: 1, CPU: 4, IO: 2},
 		ErrorAwareness:     true,
+		SlowStartMS:        30000,
 	}
 	for _, tc := range []struct {
 		name, fields string

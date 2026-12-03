@@ -21,6 +21,7 @@ const (
 )
 
 const defaultForwardDeadlineMS = 15000
+const defaultHALBSlowStartMS = 30000
 
 // Backend and its URL are immutable after loading.
 type Backend struct {
@@ -53,6 +54,7 @@ type HALBConfig struct {
 	CapacityUnits      int                  `json:"capacity_units"`
 	CostUnits          ClassValues[int]     `json:"cost_units"`
 	ErrorAwareness     bool                 `json:"error_awareness"`
+	SlowStartMS        int                  `json:"slow_start_ms"`
 }
 
 // ClassValues holds one value per request class.
@@ -259,12 +261,14 @@ func LoadConfig(r io.Reader) (Config, error) {
 
 func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 	enabled := true
+	slowStart := defaultHALBSlowStartMS
 	fields := &struct {
 		ReferenceLatencyMS ClassValues[float64] `json:"reference_latency_ms"`
 		CapacityUnits      int                  `json:"capacity_units"`
 		CostUnits          json.RawMessage      `json:"cost_units"`
 		ErrorAwareness     *bool                `json:"error_awareness"`
-	}{ErrorAwareness: &enabled}
+		SlowStartMS        *int                 `json:"slow_start_ms"`
+	}{ErrorAwareness: &enabled, SlowStartMS: &slowStart}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&fields); err != nil {
@@ -278,6 +282,9 @@ func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 	}
 	if fields.ErrorAwareness == nil {
 		return nil, errors.New("error_awareness must be a boolean")
+	}
+	if fields.SlowStartMS == nil || *fields.SlowStartMS <= 0 {
+		return nil, errors.New("slow_start_ms must be a positive integer")
 	}
 	cost := ClassValues[int]{Light: 1, CPU: 4, IO: 2}
 	if fields.CostUnits != nil {
@@ -302,5 +309,6 @@ func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 		CapacityUnits:      fields.CapacityUnits,
 		CostUnits:          cost,
 		ErrorAwareness:     *fields.ErrorAwareness,
+		SlowStartMS:        *fields.SlowStartMS,
 	}, nil
 }
