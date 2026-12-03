@@ -67,6 +67,7 @@ Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17
 
 - Folder `results/raw/<name>/` (replaces flat `results/raw/<name>-*.json` for new runs; existing `pb13-*.json` and `pb16-*.json` stay in place):
   - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`); `started_at` is taken just before k6 starts.
+    The `load` object always records `faults`, `proxy_config`, and `worker_config` as strings so the pilot's inputs can be reused.
   - `summary.json`: k6 `--summary-export` (raw k6 output).
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.

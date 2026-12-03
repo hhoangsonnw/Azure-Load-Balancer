@@ -170,9 +170,7 @@ func BuildEvents(dir, journal string, plan FaultPlan) []string {
 	}
 	for service, pending := range workerEvents {
 		for _, event := range pending {
-			if event.Changed != nil && *event.Changed {
-				reasons = append(reasons, fmt.Sprintf("unrequested %s for %s", event.Event, service))
-			}
+			reasons = append(reasons, fmt.Sprintf("unrequested %s for %s", event.Event, service))
 		}
 	}
 

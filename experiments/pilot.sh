@@ -292,10 +292,12 @@ rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"target":"%s","weak":"%s","mix":"%s"},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
         "$name" "$started_at" "$git_commit" "$config_hash" "$scenario" \
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
-        "$rate" "$WARMUP" "$DURATION" "$vus" "$TARGET" "$WEAK" "$MIX" "$containers" "$k6_exit_code" > "$env_file"
+        "$rate" "$WARMUP" "$DURATION" "$vus" "$TARGET" "$WEAK" "$MIX" \
+        "$(json_string "$FAULTS")" "$(json_string "$PROXY_CONFIG")" "$(json_string "$WORKER_CONFIG")" \
+        "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
 valid=$(isolated "$runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed" "$event_reasons" "$phases_failed") ||
     archive_failure "Could not write run record for $name"

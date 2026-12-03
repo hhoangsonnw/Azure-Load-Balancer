@@ -217,7 +217,10 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			case "invalid-seed-hex", "invalid-seed-underscore", "invalid-seed-leading-zero", "invalid-seed-empty":
 				extraEnv = append(extraEnv, "MIX=e04")
 			case "custom-load":
-				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1")
+				write(filepath.Join(root, "config", "custom proxy.json"), []byte("{}"))
+				write(filepath.Join(root, "config", "custom worker.json"), []byte("{}"))
+				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1",
+					"PROXY_CONFIG=config/custom proxy.json", "WORKER_CONFIG=config/custom worker.json")
 			case "locked-project":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -420,6 +423,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 	policy, seed, rate, vus, warmup, duration := "rr", "1", "200", "50", "30s", "60s"
 	wantSeed, wantScenario := "1", "pilot"
 	target, mix := "http://proxy:8080", "light"
+	proxyConfig, workerConfig := "config/proxy.compose.json", "config/worker.json"
 	switch name {
 	case "light-hex-seed":
 		seed, wantSeed = "0x2", `"0x2"`
@@ -427,6 +431,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		policy, seed, rate, vus, warmup, duration = "quote\"\\\n\t\x01", "0", "0200", "050", "60s", "060s"
 		wantSeed, wantScenario = "0", "Smoke.A-1"
 		target, mix = "http://worker2:8080", "e04"
+		proxyConfig, workerConfig = "config/custom proxy.json", "config/custom worker.json"
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
 		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
@@ -455,6 +460,9 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 			Seed                                        json.RawMessage
 			Rate                                        int `json:"rate_per_s"`
 			VUs                                         int
+			Faults                                      *string
+			ProxyConfig                                 string `json:"proxy_config"`
+			WorkerConfig                                string `json:"worker_config"`
 		}
 		Containers []struct {
 			Name, Image, Status string
@@ -479,7 +487,8 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		t.Errorf("unexpected Docker metadata: %+v", docker)
 	}
 	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed ||
-		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 {
+		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
+		load.Faults == nil || *load.Faults != "" || load.ProxyConfig != proxyConfig || load.WorkerConfig != workerConfig {
 		t.Errorf("unexpected load metadata: %+v", load)
 	}
 	wantCPU := map[string]string{"proxy": "2", "worker1": "3", "worker2": "4", "worker3": "5", k6Name: "0,1"}

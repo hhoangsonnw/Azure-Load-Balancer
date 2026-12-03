@@ -86,8 +86,8 @@ func TestPilotConfigPaths(t *testing.T) {
 func TestBuildEvents(t *testing.T) {
 	const start = "2026-12-03T00:00:00Z"
 	const on = "2026-12-03T00:00:01Z"
-	const off = "2026-12-03T00:00:02Z"
-	const end = "2026-12-03T00:00:03Z"
+	const off = "2026-12-03T00:00:30Z"
+	const end = "2026-12-03T00:00:31Z"
 	proxy := `proxy-1 | 2026-12-03T00:00:01Z {"event":"readiness_changed","time":"2026-12-03T00:00:00.5Z","backend":"custom","ready":true}
 proxy-1 | 2026-12-03T00:00:01Z {"msg":"assigned","time":"2026-12-03T00:00:01Z"}
 proxy-1 | 2026-12-03T00:00:01Z {"event":"ejected","time":"2026-12-03T00:00:01.5Z","backend":"custom","failures":3}
@@ -95,7 +95,10 @@ proxy-1 | 2026-12-03T00:00:01Z {"event":"ejected","time":"2026-12-03T00:00:01.5Z
 	workerOn := `worker1-1 | 2026-12-03T00:00:01Z {"event":"workload_fault_activate","time":"2026-12-03T00:00:01.000002Z","changed":true}
 worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":"2026-12-03T00:00:01.9Z"}
 `
-	workerOff := `worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_deactivate","time":"2026-12-03T00:00:02.004Z","changed":true,"received":3,"failed":2}
+	workerOff := `worker1-1 | 2026-12-03T00:00:30Z {"event":"workload_fault_deactivate","time":"2026-12-03T00:00:30.004Z","changed":true,"received":3,"failed":2}
+`
+	strayClear := `worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_deactivate","time":"2026-12-03T00:00:02Z","changed":true,"received":3,"failed":2}
+worker1-1 | 2026-12-03T00:00:30Z {"event":"workload_fault_deactivate","time":"2026-12-03T00:00:30Z","changed":false,"received":0,"failed":0}
 `
 	for _, tc := range []struct {
 		name, services, commandError, wantReason string
@@ -105,6 +108,7 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 		{"missing readiness", workerOn + workerOff, "", "no readiness_changed", false},
 		{"old worker", proxy, "", "no matching workload_fault_activate", false},
 		{"missing clear", proxy + workerOn, "", "no matching workload_fault_deactivate", false},
+		{"stray early clear", proxy + workerOn + strayClear, "", "unrequested workload_fault_deactivate for worker1", false},
 		{"signal failed", proxy + workerOn + workerOff, "exit status 1", "signal ALRM", false},
 		{"write failed", proxy + workerOn + workerOff, "", "write events.jsonl", true},
 	} {
@@ -144,8 +148,8 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 				}
 			}
 			plan := FaultPlan{
-				Duration: 3 * time.Second,
-				Windows:  []FaultWindow{{Service: "worker1", On: time.Second, Off: 2 * time.Second}},
+				Duration: 31 * time.Second,
+				Windows:  []FaultWindow{{Service: "worker1", On: time.Second, Off: 30 * time.Second}},
 				Backends: map[string]string{"worker1": "custom"},
 			}
 			reasons := BuildEvents(dir, journal, plan)
@@ -169,7 +173,7 @@ worker1-1 | 2026-12-03T00:00:02Z {"event":"workload_fault_burst_used_up","time":
 				names = append(names, name)
 				if name == "fault_cleared" {
 					for key, want := range map[string]any{
-						"requested_time": off, "time": "2026-12-03T00:00:02.004Z", "backend": "custom",
+						"requested_time": off, "time": "2026-12-03T00:00:30.004Z", "backend": "custom",
 						"difference_ms": float64(4), "received": float64(3), "failed": float64(2),
 					} {
 						if !reflect.DeepEqual(event[key], want) {
@@ -195,6 +199,7 @@ func TestBuildEventsWithWorkerClockOffset(t *testing.T) {
 			{Service: "worker1", On: time.Second, Off: 3 * time.Second},
 			{Service: "worker2", BeforeLoad: true, Off: 2 * time.Second},
 			{Service: "worker3", On: 2500 * time.Millisecond, Off: duration},
+			{Service: "worker1", On: 3 * time.Second, Off: duration},
 		},
 		Backends: map[string]string{"worker1": "one", "worker2": "two", "worker3": "three"},
 	}
@@ -205,8 +210,10 @@ func TestBuildEventsWithWorkerClockOffset(t *testing.T) {
 		{Event: "fault_cleared", Service: "worker2", Signal: "VTALRM", Time: start.Add(2 * time.Second)},
 		{Event: "fault_injected", Service: "worker3", Signal: "ALRM", Time: start.Add(2500 * time.Millisecond)},
 		{Event: "fault_cleared", Service: "worker1", Signal: "VTALRM", Time: start.Add(3 * time.Second)},
+		{Event: "fault_injected", Service: "worker1", Signal: "ALRM", Time: start.Add(3 * time.Second)},
 		{Event: "run_end", Time: start.Add(duration)},
 		{Event: "fault_cleared", Service: "worker3", Signal: "VTALRM", Time: start.Add(duration)},
+		{Event: "fault_cleared", Service: "worker1", Signal: "VTALRM", Time: start.Add(duration)},
 	}
 	for _, shift := range []time.Duration{-2 * time.Second, -200 * time.Millisecond, 200 * time.Millisecond, 2 * time.Second} {
 		t.Run(shift.String(), func(t *testing.T) {
