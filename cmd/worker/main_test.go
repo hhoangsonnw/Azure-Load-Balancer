@@ -41,7 +41,7 @@ func TestConfigRejectsInvalidValues(t *testing.T) {
 		{"zero cpu rounds", `{"cpu_rounds":0}`, "cpu_rounds must be > 0"},
 		{"negative io bytes", `{"io_bytes":-1}`, "io_bytes must be > 0"},
 		{"zero io wait", `{"io_wait_ms":0}`, "io_wait_ms must be > 0"},
-		{"overflowing io wait", `{"io_wait_ms":9223372036855}`, "io_wait_ms exceeds the maximum timer duration"},
+		{"overflowing io wait", `{"io_wait_ms":9223372036855}`, "io_wait_ms must be <= 5000"},
 		{"null workload", `{"light_bytes":null}`, "light_bytes must be > 0"},
 		{"null listen", `{"listen":null}`, "listen must be a string"},
 		{"unknown", `{"extra":1}`, `unknown field "extra"`},
