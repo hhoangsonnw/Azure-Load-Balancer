@@ -44,7 +44,7 @@ Record actual hours when an item is done.
 | PB-18 | EP-04 | Learning: Prometheus + Grafana in Compose scraping proxy and workers; first dashboard; proxy records each request's backend assignment and time (deferred from PB-11, EV-44) | 4 | done | AC-19 | PB-11 | 0.5 |
 | PB-19 | EP-04 | Worker CPU sampling every 2 s and metric age available to the proxy (mechanism: OQ-03) | 3 | done | AC-20 | PB-18 | 0.7 |
 | PB-20 | EP-04 | HALB scoring terms, class weight profiles, P2C sampling, error term fed by the shared outcome classification | 4 | done | AC-21, AC-54 | PB-15, PB-19, PB-48 | 1.6 |
-| PB-55 | EP-03 | Reject repeated JSON keys in the proxy and worker config loaders and in `config_hash`, so one hash cannot stand for two effective configs (proposed in EV-122, approved EV-126) | 2 | doing | AC-56 | PB-17, PB-20 | |
+| PB-55 | EP-03 | Reject repeated JSON keys in the proxy and worker config loaders and in `config_hash`, so one hash cannot stand for two effective configs (proposed in EV-122, approved EV-126) | 2 | done | AC-56 | PB-17, PB-20 | 1.1 |
 | PB-21 | EP-04 | HALB idle decay and stale-metric fallback with counter | 3 | done | AC-22, AC-23 | PB-20 | 0.9 |
 | PB-22 | EP-04 | HALB degraded mode and slow start for rejoining workers, after readiness recovery and after a passive-health probe | 3 | done | AC-24, AC-25 | PB-21 | 3.5 |
 | PB-23 | EP-04 | Fixed-seed benchmark for all six policies; Grafana panels for routing decisions and fallback; the 5% fallback flag in the run record (AC-23, OQ-95, EV-128) | 3 | todo | AC-26 | PB-17, PB-22 | |
