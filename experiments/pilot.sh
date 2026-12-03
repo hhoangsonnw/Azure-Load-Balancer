@@ -18,6 +18,10 @@ WARMUP=${WARMUP-30s}
 TARGET=${TARGET-http://proxy:8080}
 WEAK=${WEAK-none}
 MIX=${MIX-light}
+PROXY_CONFIG=${PROXY_CONFIG-config/proxy.compose.json}
+WORKER_CONFIG=${WORKER_CONFIG-config/worker.json}
+FAULTS=${FAULTS-}
+export CLOUDADAPT_PILOT_PROXY_CONFIG=$PROXY_CONFIG CLOUDADAPT_PILOT_WORKER_CONFIG=$WORKER_CONFIG
 decimal_seed='^(0|[1-9][0-9]*)$'
 case $TARGET in
     http://proxy:8080|http://worker[123]:8080) ;;
@@ -62,7 +66,12 @@ compose=(docker compose -f "$root/deploy/compose.yaml")
 compose+=(--project-name cloudadapt)
 lab_started=no
 summary_writable=no
-run_pid= tee_pid= sampler_pid=
+run_pid= tee_pid= sampler_pid= phases_pid=
+phases_launching=no phases_failed=no events_captured=no
+fault_plan=$lock/fault-plan.json
+phase_journal=$lock/phases.jsonl
+phases_ready=$lock/phases-ready
+event_reasons='[]'
 launching=no wait_again=no
 interrupted= signal_status=
 k6_container=cloudadapt-k6-$name
@@ -74,6 +83,9 @@ isolated() {
 }
 
 interrupt() {
+    if [[ -z $phases_pid && $phases_launching == yes ]]; then
+        phases_pid=$!
+    fi
     # A signal can land after Bash starts the job but before run_pid is assigned.
     if [[ -z $run_pid && $launching == yes && $! != "$sampler_pid" ]]; then
         run_pid=$!
@@ -84,11 +96,31 @@ interrupt() {
     trap '' INT TERM HUP
     if kill -0 "$run_pid" 2>/dev/null; then
         interrupted=$1 signal_status=$2
+        # Stop scheduling immediately while k6 flushes its summary.
+        if [[ -n $phases_pid ]]; then
+            kill -TERM "$phases_pid" 2>/dev/null || :
+        fi
         # Signal k6 itself so it can flush its summary before Compose exits.
         isolated docker kill --signal "$1" "$k6_container" >/dev/null 2>&1 ||
             kill -TERM "$run_pid" 2>/dev/null || :
     fi
 }
+finish_phases() {
+    if [[ -n $phases_pid ]]; then
+        kill -TERM "$phases_pid" 2>/dev/null || :
+        wait "$phases_pid" || phases_failed=yes
+        phases_pid=
+    fi
+}
+
+capture_events() {
+    events_captured=yes
+    isolated "${compose[@]}" logs --no-color --timestamps "${services[@]}" > "$run_dir/services.log" 2>&1 || logs_failed=yes
+    if ! event_reasons=$(isolated "$runrecord" events "$run_dir" "$fault_plan" "$phase_journal"); then
+        event_reasons='["events.jsonl could not be built"]'
+    fi
+}
+
 cleanup() {
     trap '' INT TERM HUP
     exec 3>&- 4<&- 5>&-
@@ -99,6 +131,10 @@ cleanup() {
             wait "$pid" 2>/dev/null || :
         fi
     done
+    finish_phases
+    if [[ $lab_started == yes && -d $run_dir && $events_captured == no ]]; then
+        capture_events
+    fi
     if [[ $summary_writable == yes ]]; then
         chmod go-w "$summary_file" || printf '%s\n' "Could not restrict $summary_file" >&2
     fi
@@ -107,7 +143,7 @@ cleanup() {
         isolated "${compose[@]}" --profile pilot down --remove-orphans ||
             printf '%s\n' 'Could not remove the pilot containers' >&2
     fi
-    rm -f "$runrecord" "$lock/k6-output" "$lock/inspect-error"
+    rm -f "$runrecord" "$lock/k6-output" "$lock/inspect-error" "$fault_plan" "$phase_journal" "$phases_ready"
     rmdir "$lock"
 }
 trap cleanup EXIT
@@ -120,13 +156,14 @@ trap '' TTOU
 check_folder
 (cd "$root" && go build -o "$runrecord" ./cmd/runrecord)
 "$runrecord" check "$csv" "$name"
-identity=$("$runrecord" identity "$root")
+identity=$("$runrecord" identity "$root" "$PROXY_CONFIG" "$WORKER_CONFIG") || fail 2 'Invalid run config'
+"$runrecord" fault-plan "$root" "$PROXY_CONFIG" "$DURATION" "$FAULTS" > "$fault_plan" || fail 2 'Invalid fault plan'
 read -r git_commit config_hash <<< "$identity"
 
 services=(proxy worker1 worker2 worker3)
 lab_started=yes
-"${compose[@]}" --profile pilot down --remove-orphans
-"${compose[@]}" up -d --build "${services[@]}"
+isolated "${compose[@]}" --profile pilot down --remove-orphans
+isolated "${compose[@]}" up -d --build "${services[@]}"
 
 for ((attempt = 1; attempt <= 30; attempt++)); do
     if code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 1 \
@@ -146,6 +183,14 @@ summary_writable=yes
 chmod a+w "$summary_file"
 mkfifo "$lock/k6-output"
 : > "$run_dir/k6_cpu.log"
+logs_failed=no
+phases_launching=yes
+"$runrecord" exec "$runrecord" phases "$fault_plan" "$run_dir/k6.log" "$phase_journal" "$phases_ready" </dev/null &
+phases_pid=$! phases_launching=no
+while [[ $FAULTS == *:start:* && ! -e $phases_ready ]]; do
+    kill -0 "$phases_pid" 2>/dev/null || fail 1 'Could not start measured phase and fault capture'
+    sleep 0.1
+done
 # Open both FIFO ends here so either job can exit without stranding the other in open.
 exec 3<>"$lock/k6-output"
 exec 4<"$lock/k6-output" 5>"$lock/k6-output" 3>&-
@@ -183,7 +228,6 @@ sampling_failed=no
 # SIGTERM can arrive before the sampler installs its signal handler.
 wait "$sampler_pid" || [[ $? == 143 ]] || sampling_failed=yes
 sampler_pid=
-logs_failed=no
 if chmod go-w "$summary_file"; then
     summary_writable=no
 else
@@ -191,7 +235,8 @@ else
 fi
 wait "$tee_pid" || logs_failed=yes
 tee_pid=
-isolated "${compose[@]}" logs --no-color --timestamps "${services[@]}" > "$run_dir/services.log" 2>&1 || logs_failed=yes
+finish_phases
+capture_events
 
 docker_info=$(isolated docker info --format '{"server_version":{{json .ServerVersion}},"operating_system":{{json .OperatingSystem}},"ncpu":{{json .NCPU}},"mem_total_bytes":{{json .MemTotal}}}') || docker_info=null
 container_format='{"name":{{json (slice .Name 1)}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"cpuset_cpus":{{json .HostConfig.CpusetCpus}},"nano_cpus":{{json .HostConfig.NanoCpus}},"cpu_quota":{{json .HostConfig.CpuQuota}},"cpu_period":{{json .HostConfig.CpuPeriod}}}'
@@ -252,7 +297,7 @@ vus=${VUS#"${VUS%%[!0]*}"}
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$TARGET" "$WEAK" "$MIX" "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
-valid=$(isolated "$runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed") ||
+valid=$(isolated "$runrecord" write "$run_dir" "$csv" "$interrupted" "$logs_failed" "$sampling_failed" "$event_reasons" "$phases_failed") ||
     archive_failure "Could not write run record for $name"
 [[ $run_exit_status == 0 ]] || exit "$run_exit_status"
 [[ $logs_failed == no ]] || fail 1 "Could not capture all logs for $name"

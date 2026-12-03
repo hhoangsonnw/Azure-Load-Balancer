@@ -16,10 +16,57 @@ import (
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/jsonkeys"
 )
 
-func ConfigHash(root string) (string, error) {
+func configPath(root, name string) (string, error) {
+	check := func(path string) bool {
+		if !strings.HasPrefix(path, "config/") {
+			return false
+		}
+		for part := range strings.SplitSeq(path, "/") {
+			if part == ".." || strings.HasPrefix(part, ".env") || strings.Contains(part, ".tfstate") ||
+				strings.HasSuffix(part, ".tfvars") || strings.HasSuffix(part, ".tfvars.json") {
+				return false
+			}
+		}
+		return true
+	}
+	invalid := fmt.Errorf("config path %q must name a file under config/", name)
+	if !check(name) {
+		return "", invalid
+	}
+	physicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(physicalRoot, name))
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(physicalRoot, resolved)
+	if err != nil || !check(relative) {
+		return "", invalid
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", invalid
+	}
+	return resolved, nil
+}
+
+func ConfigHash(root string, paths ...string) (string, error) {
+	if len(paths) == 0 {
+		paths = []string{"config/proxy.compose.json", "config/worker.json"}
+	} else if len(paths) != 2 {
+		return "", errors.New("config hash requires proxy and worker paths")
+	}
 	configs := make(map[string]any)
-	for key, name := range map[string]string{"proxy": "proxy.compose.json", "worker": "worker.json"} {
-		path := filepath.Join(root, "config", name)
+	for i, key := range []string{"proxy", "worker"} {
+		path, err := configPath(root, paths[i])
+		if err != nil {
+			return "", fmt.Errorf("%s config: %w", key, err)
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", path, err)

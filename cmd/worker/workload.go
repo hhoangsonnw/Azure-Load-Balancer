@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -23,12 +22,13 @@ import (
 )
 
 type Config struct {
-	Listen     string
-	LightBytes int
-	CPUBytes   int
-	CPURounds  int
-	IOBytes    int
-	IOWaitMS   int
+	Listen        string
+	LightBytes    int
+	CPUBytes      int
+	CPURounds     int
+	IOBytes       int
+	IOWaitMS      int
+	WorkloadFault faultConfig
 }
 
 func defaultConfig() Config {
@@ -45,13 +45,14 @@ func decodeConfig(r io.Reader, cfg *Config) error {
 	}
 	// Pointers distinguish explicit nulls from omitted fields with startup defaults.
 	fields := &struct {
-		Listen     *string `json:"listen"`
-		LightBytes *int    `json:"light_bytes"`
-		CPUBytes   *int    `json:"cpu_bytes"`
-		CPURounds  *int    `json:"cpu_rounds"`
-		IOBytes    *int    `json:"io_bytes"`
-		IOWaitMS   *int    `json:"io_wait_ms"`
-	}{&cfg.Listen, &cfg.LightBytes, &cfg.CPUBytes, &cfg.CPURounds, &cfg.IOBytes, &cfg.IOWaitMS}
+		Listen        *string         `json:"listen"`
+		LightBytes    *int            `json:"light_bytes"`
+		CPUBytes      *int            `json:"cpu_bytes"`
+		CPURounds     *int            `json:"cpu_rounds"`
+		IOBytes       *int            `json:"io_bytes"`
+		IOWaitMS      *int            `json:"io_wait_ms"`
+		WorkloadFault json.RawMessage `json:"workload_fault"`
+	}{&cfg.Listen, &cfg.LightBytes, &cfg.CPUBytes, &cfg.CPURounds, &cfg.IOBytes, &cfg.IOWaitMS, nil}
 
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -66,29 +67,35 @@ func decodeConfig(r io.Reader, cfg *Config) error {
 		return errors.New("listen must be a string")
 	}
 	for _, field := range []struct {
-		name  string
-		value *int
+		name    string
+		value   *int
+		maximum int
 	}{
-		{"light_bytes", fields.LightBytes},
-		{"cpu_bytes", fields.CPUBytes},
-		{"cpu_rounds", fields.CPURounds},
-		{"io_bytes", fields.IOBytes},
-		{"io_wait_ms", fields.IOWaitMS},
+		{"light_bytes", fields.LightBytes, 1048576},
+		{"cpu_bytes", fields.CPUBytes, 1048576},
+		{"cpu_rounds", fields.CPURounds, 1000000},
+		{"io_bytes", fields.IOBytes, 1048576},
+		{"io_wait_ms", fields.IOWaitMS, 5000},
 	} {
 		if field.value == nil || *field.value <= 0 {
 			return fmt.Errorf("%s must be > 0", field.name)
 		}
+		if *field.value > field.maximum {
+			return fmt.Errorf("%s must be <= %d", field.name, field.maximum)
+		}
 	}
-	if int64(*fields.IOWaitMS) > math.MaxInt64/int64(time.Millisecond) {
-		return errors.New("io_wait_ms exceeds the maximum timer duration")
+	workloadFault, err := decodeFault(fields.WorkloadFault)
+	if err != nil {
+		return fmt.Errorf("workload_fault: %w", err)
 	}
 	*cfg = Config{
-		Listen:     *fields.Listen,
-		LightBytes: *fields.LightBytes,
-		CPUBytes:   *fields.CPUBytes,
-		CPURounds:  *fields.CPURounds,
-		IOBytes:    *fields.IOBytes,
-		IOWaitMS:   *fields.IOWaitMS,
+		Listen:        *fields.Listen,
+		LightBytes:    *fields.LightBytes,
+		CPUBytes:      *fields.CPUBytes,
+		CPURounds:     *fields.CPURounds,
+		IOBytes:       *fields.IOBytes,
+		IOWaitMS:      *fields.IOWaitMS,
+		WorkloadFault: workloadFault,
 	}
 	return nil
 }
@@ -97,7 +104,7 @@ const cpuSeed = "CloudAdapt"
 
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func newMux(cfg Config, fault *atomic.Bool, cpuLimit float64) http.Handler {
+func newMux(cfg Config, fault *atomic.Bool, cpuLimit float64, faults ...*workloadFault) http.Handler {
 	started := time.Now()
 	mux := http.NewServeMux()
 	registry := prometheus.NewRegistry()
@@ -123,6 +130,28 @@ func newMux(cfg Config, fault *atomic.Bool, cpuLimit float64) http.Handler {
 	)
 
 	workload := func(path string, handler http.HandlerFunc) {
+		if len(faults) != 0 {
+			serve := handler
+			handler = func(w http.ResponseWriter, r *http.Request) {
+				delay, fail := faults[0].arrive()
+				if fail {
+					w.Header().Set("Content-Length", "0")
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				if delay != 0 {
+					timer := time.NewTimer(delay)
+					defer timer.Stop()
+					select {
+					case <-r.Context().Done():
+						w.Header().Set("Content-Length", "0")
+						return
+					case <-timer.C:
+					}
+				}
+				serve(w, r)
+			}
+		}
 		labels := prometheus.Labels{"path": path}
 		mux.Handle("GET "+path, promhttp.InstrumentHandlerDuration(duration.MustCurryWith(labels),
 			promhttp.InstrumentHandlerCounter(requests.MustCurryWith(labels), handler)))

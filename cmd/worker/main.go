@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 const listenRequired = "listen address required (-listen or config listen)"
@@ -46,9 +47,6 @@ func parseConfig(args []string) (Config, error) {
 }
 
 func main() {
-	var fault atomic.Bool
-	stop := watchFaultSignals(&fault)
-	defer stop()
 	log.SetFlags(0)
 	cfg, err := parseConfig(os.Args[1:])
 	if err == flag.ErrHelp {
@@ -62,19 +60,29 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &fault, cpuLimit)}
+	var readyFault atomic.Bool
+	fault := workloadFault{config: cfg.WorkloadFault, log: log.Default()}
+	defer watchFaultSignals(&readyFault, &fault)()
+	server := &http.Server{Addr: cfg.Listen, Handler: newMux(cfg, &readyFault, cpuLimit, &fault)}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func watchFaultSignals(fault *atomic.Bool) func() {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGUSR1, syscall.SIGUSR2)
+func watchFaultSignals(fault *atomic.Bool, workload ...*workloadFault) func() {
+	watched := []os.Signal{syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGALRM, syscall.SIGVTALRM}
+	signals := make(chan os.Signal, len(watched))
+	signal.Notify(signals, watched...)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		for sig := range signals {
+			if sig == syscall.SIGALRM || sig == syscall.SIGVTALRM {
+				if len(workload) != 0 {
+					workload[0].set(sig == syscall.SIGALRM, time.Now())
+				}
+				continue
+			}
 			set := sig == syscall.SIGUSR1
 			if fault.Swap(set) != set {
 				log.Printf("readiness fault set=%t", set)

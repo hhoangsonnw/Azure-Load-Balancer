@@ -225,14 +225,21 @@ func assertPassiveProbe(t *testing.T, f *outcomeServer, kind OutcomeKind) {
 		{Kind: PassiveProbeStarted, Outcome: Outcome{ClassLight, f.backend, OutcomeNone}},
 		{Kind: PassiveProbeResult, Outcome: Outcome{ClassLight, f.backend, kind}},
 	}
-	switch kind {
-	case OutcomeSuccess:
+	if kind == OutcomeSuccess {
 		want = append(want, PassiveEvent{Kind: PassiveClosed, Outcome: want[1].Outcome})
-	case OutcomeBackendFailure:
-		want = append(want, PassiveEvent{Kind: PassiveEjected, Outcome: want[1].Outcome})
 	}
-	for _, expected := range want {
-		if event := awaitAdversarial(t, f.ctx, f.events, "probe event"); event != expected {
+	first := awaitAdversarial(t, f.ctx, f.events, "probe event")
+	if first.Kind == PassiveHalfOpen {
+		if first.Outcome.Backend != f.backend || first.CooldownEnd == nil {
+			t.Fatalf("half-open event = %+v", first)
+		}
+		first = awaitAdversarial(t, f.ctx, f.events, "probe start")
+	}
+	if first.Kind != want[0].Kind || first.Outcome != want[0].Outcome {
+		t.Fatalf("probe start = %+v, want %+v", first, want[0])
+	}
+	for _, expected := range want[1:] {
+		if event := awaitAdversarial(t, f.ctx, f.events, "probe event"); event.Kind != expected.Kind || event.Outcome != expected.Outcome {
 			t.Fatalf("probe event = %+v, want %+v", event, expected)
 		}
 	}

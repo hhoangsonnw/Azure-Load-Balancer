@@ -190,7 +190,7 @@ func TestPassiveAdversarialFailOpenOrderAndReadiness(t *testing.T) {
 		if !slices.Equal(f.reg.Eligible(), []*Backend{f.backend[1]}) {
 			t.Fatal("successful probe made its backend ready")
 		}
-		f.finish(second, OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+		f.finish(second, OutcomeBackendFailure, PassiveProbeResult)
 		if !slices.Equal(f.reg.Eligible(), []*Backend{f.backend[1]}) {
 			t.Fatal("failed probe made its backend unready")
 		}
@@ -261,9 +261,12 @@ func TestPassiveAdversarialPolicyAndProbePanic(t *testing.T) {
 	}
 	time.Sleep(time.Duration(cfg.PassiveHealth.CooldownMS) * time.Millisecond)
 	get("/light", 0, http.ErrAbortHandler)
+	if got := awaitAdversarial(t, ctx, events, "half_open"); got.Kind != PassiveHalfOpen || got.Outcome.Backend != backend {
+		t.Fatalf("half-open event = %+v", got)
+	}
 	for _, kind := range []PassiveEventKind{PassiveProbeStarted, PassiveProbeResult} {
-		want := PassiveEvent{kind, Outcome{ClassLight, backend, OutcomeNone}}
-		if got := awaitAdversarial(t, ctx, events, string(kind)); got != want {
+		want := Outcome{ClassLight, backend, OutcomeNone}
+		if got := awaitAdversarial(t, ctx, events, string(kind)); got.Kind != kind || got.Outcome != want {
 			t.Errorf("panic event = %+v, want %+v", got, want)
 		}
 	}

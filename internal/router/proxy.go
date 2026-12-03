@@ -137,13 +137,17 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 		}
 
 		var ticket passiveTicket
+		var events []PassiveEvent
 		var backend *Backend
 		var err error
 		if passive == nil {
 			backend, err = pickEligible(policy, class, registry.Eligible())
 		} else {
-			ticket, err = passive.choose(registry, policy, class)
+			ticket, events, err = passive.chooseWithEvents(registry, policy, class)
 			backend = ticket.backend
+		}
+		if err != nil && passive != nil {
+			passive.emit(events...)
 		}
 		switch {
 		case err == ErrUnmappedRoute:
@@ -163,11 +167,12 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 		if observeOutcomes {
 			defer func() {
 				outcome := Outcome{Class: class, Backend: backend}
+				cause := "no_upstream_contact"
 				if observation != nil {
-					outcome.Kind = observation.terminal(returned)
+					outcome.Kind, cause = observation.terminalWithCause(returned)
 				}
 				if passive != nil {
-					passive.finish(ticket, outcome)
+					passive.finish(ticket, outcome, cause)
 				}
 				if outcome.Kind != OutcomeNone {
 					for _, consume := range settings.consumers {
@@ -175,9 +180,9 @@ func NewProxy(cfg Config, registry *Registry, policy Policy, options ...ProxyOpt
 					}
 				}
 			}()
-			if passive != nil && ticket.kind == passiveProbe {
-				passive.emit(PassiveProbeStarted, Outcome{Class: class, Backend: backend})
-			}
+		}
+		if passive != nil {
+			passive.emit(events...)
 		}
 		if settings.assigned != nil {
 			settings.assigned(r, Assignment{Class: class, Backend: backend, Time: time.Now()})

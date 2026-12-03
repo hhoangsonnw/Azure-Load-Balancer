@@ -90,7 +90,7 @@ func TestPassiveState(t *testing.T) {
 		if probe.generation != 1 {
 			t.Fatalf("HALF-OPEN generation = %d, want 1", probe.generation)
 		}
-		f.finish(probe, OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+		f.finish(probe, OutcomeBackendFailure, PassiveProbeResult)
 		time.Sleep(f.cooldown() - time.Nanosecond)
 		if got := f.take(0, passiveFailOpen); got.generation != 2 {
 			t.Fatalf("reopened generation = %d, want 2", got.generation)
@@ -149,7 +149,7 @@ func TestPassiveEligibility(t *testing.T) {
 			f.finish(f.take(1, passiveFailOpen), OutcomeBackendFailure, PassiveIgnored)
 			f.finish(f.take(0, passiveFailOpen), OutcomeSuccess, PassiveIgnored)
 			f.finish(probe, OutcomeSuccess, PassiveProbeResult, PassiveClosed)
-			f.finish(secondProbe, OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+			f.finish(secondProbe, OutcomeBackendFailure, PassiveProbeResult)
 			f.take(0, passiveNormal)
 		})
 	})
@@ -300,7 +300,7 @@ func TestPassiveContractCooldown(t *testing.T) {
 			time.Sleep(f.cooldown() - time.Nanosecond)
 			f.take(1, passiveNormal)
 			time.Sleep(time.Nanosecond)
-			f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+			f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult)
 		}
 	})
 }
@@ -369,7 +369,9 @@ func TestPassiveContractSnapshot(t *testing.T) {
 func TestPassiveContractStreak(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newPassiveFixture(t, 1, 2, 1)
-		for _, outcome := range []OutcomeKind{OutcomeBackendFailure, OutcomeSuccess, OutcomeBackendFailure, OutcomeClient, OutcomeAmbiguous, OutcomeNone} {
+		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure)
+		f.finish(f.take(0, passiveNormal), OutcomeSuccess, PassiveStreakReset)
+		for _, outcome := range []OutcomeKind{OutcomeBackendFailure, OutcomeClient, OutcomeAmbiguous, OutcomeNone} {
 			f.finish(f.take(0, passiveNormal), outcome)
 		}
 		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure, PassiveEjected)
@@ -488,7 +490,7 @@ func TestPassiveProbationLRT(t *testing.T) {
 				t.Fatal("ejection changed readiness")
 			}
 			want := PassiveEvent{Kind: PassiveEjected, Outcome: Outcome{ClassLight, cfg.Backends[0], OutcomeBackendFailure}}
-			if !slices.Equal(events, []PassiveEvent{want}) {
+			if len(events) != 1 || events[0].Kind != want.Kind || events[0].Outcome != want.Outcome {
 				t.Fatalf("events = %+v, want %+v", events, want)
 			}
 		})

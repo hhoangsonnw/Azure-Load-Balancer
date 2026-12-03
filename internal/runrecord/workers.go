@@ -63,6 +63,22 @@ func InitWorkers(path string) error {
 	return writeWorkers(path, results)
 }
 
+// SignalWorker addresses the discovered Compose container and lets its
+// command finish even when the measured phase is interrupted.
+func (s WorkerSources) SignalWorker(service, signal string) error {
+	id := s.ids[service]
+	if id == "" {
+		return fmt.Errorf("no lab container for %s", service)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), workerRequestTimeout)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "docker", "kill", "-s", signal, id).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 func FindWorkers(ctx context.Context) WorkerSources {
 	sources := WorkerSources{metrics: &http.Client{Timeout: workerRequestTimeout}}
 	host := os.Getenv("DOCKER_HOST")

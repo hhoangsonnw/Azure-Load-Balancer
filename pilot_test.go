@@ -146,6 +146,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "tee-failed", env: "TEE_FAIL=1", exit: 1},
 		{name: "empty-k6-log", env: "EMPTY_K6_LOG=1", exit: 1},
 		{name: "empty-services-log", env: "EMPTY_LOGS=1", exit: 1},
+		{name: "missing-readiness-event", env: "NO_READY_EVENT=1", exit: 1},
 		{name: "signal-during-capture", env: "SIGNAL_PHASE=capture"},
 		{name: "signal-during-metadata", env: "SIGNAL_PHASE=metadata"},
 		{name: "signal-during-teardown", env: "SIGNAL_PHASE=teardown"},
@@ -575,9 +576,12 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 	} else if info.Mode().Perm()&0o022 != 0 {
 		t.Errorf("summary remains writable by other users: %v", info.Mode())
 	}
-	serviceOutput := "lab event\n"
-	if name == "empty-services-log" {
+	serviceOutput := "lab event\n" + pilotReadyLog + "\n"
+	switch name {
+	case "empty-services-log":
 		serviceOutput = ""
+	case "missing-readiness-event":
+		serviceOutput = "lab event\n"
 	}
 	if got := read(filepath.Join(runDir, "services.log")); got != serviceOutput ||
 		!strings.Contains(trace, "logs --no-color --timestamps proxy worker1 worker2 worker3\n") {
@@ -613,6 +617,8 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		wantReason = "k6.log missing, empty, or unreadable"
 	case name == "empty-services-log":
 		wantReason = "services.log missing or empty"
+	case name == "missing-readiness-event":
+		wantReason = "proxy log has no readiness_changed event"
 	case name == "stats-failed", name == "inspect-failed":
 		wantReason = "CPU sampling failed"
 	case strings.HasPrefix(name, "stopped-worker"), name == "missing-worker", name == "uninspectable-worker", name == "missing-cpuset":
@@ -624,6 +630,8 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		t.Errorf("reason = %q, want %q", rows[1][22], wantReason)
 	}
 }
+
+const pilotReadyLog = `proxy-1 | 2026-12-03T00:00:00Z {"event":"readiness_changed","time":"2026-12-03T00:00:00Z","backend":"worker1","ready":true,"cause":"probe_success","since_start_ms":2000}`
 
 const pilotDockerStub = `#!/bin/bash
 set -eu
@@ -707,6 +715,9 @@ case "$1" in
                     printf 'event\n'
                 elif [[ -z ${EMPTY_LOGS:-} ]]; then
                     printf 'lab event\n'
+                fi
+                if [[ -z ${EMPTY_LOGS:-} && -z ${NO_READY_EVENT:-} ]]; then
+                    printf '%s\n' '` + pilotReadyLog + `'
                 fi
                 [[ -z ${LOGS_FAIL:-} ]]
                 ;;
