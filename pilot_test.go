@@ -128,7 +128,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "existing-run-id", existing: "csv", diagnostic: "run_id already exists", exit: 2},
 		{name: "locked-project", diagnostic: "Cannot acquire the pilot lock", exit: 1},
 		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
-		{name: "invalid-weak", env: "WEAK=d", diagnostic: "WEAK", exit: 2},
+		{name: "invalid-weak", env: "WEAK=b", diagnostic: "WEAK", exit: 2},
 		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
 		{name: "invalid-seed-hex", env: "SEED=0x2", diagnostic: "SEED", exit: 2},
 		{name: "invalid-seed-underscore", env: "SEED=1_000", diagnostic: "SEED", exit: 2},
@@ -136,8 +136,6 @@ func TestPilotScript(t *testing.T) {
 		{name: "invalid-seed-empty", env: "SEED=", diagnostic: "SEED", exit: 2},
 		{name: "light-hex-seed", env: "SEED=0x2"},
 		{name: "weak-a", env: "WEAK=a"},
-		{name: "weak-b", env: "WEAK=b"},
-		{name: "weak-c", env: "WEAK=c"},
 		{name: "success"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
@@ -640,7 +638,7 @@ case "$1" in
         shift 3
         override=none
         if [[ $1 == -f ]]; then
-            [[ $2 == "$root"/deploy/weak-[abc].yaml ]]
+            [[ $2 == "$root"/deploy/weak-a.yaml ]]
             override=${2##*/weak-}
             override=${override%.yaml}
             shift 2

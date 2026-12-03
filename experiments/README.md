@@ -107,16 +107,14 @@ Script exit status:
 - `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": config/proxy.compose.json, "worker": config/worker.json}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
 
 ## Weak-worker pilot (PB-47)
-The weak-worker pilot compares three methods for making worker1 weak under controlled load:
+The weak-worker pilot compared three methods for making worker1 weak under controlled load. The owner picked method A (ADR-10); methods B and C were removed on 2026-12-03 (EV-140):
 - Environment variables:
   - `TARGET`: target base URL (default `http://proxy:8080`; also `http://worker1:8080`, `http://worker2:8080`, or `http://worker3:8080`; other values exit 2 before Docker is called).
-  - `WEAK`: weak-worker method (default `none`, or `a`, `b`, `c`; other values exit 2). Setting `a`, `b`, or `c` applies `deploy/weak-<x>.yaml` after `deploy/compose.yaml` to weaken `worker1`.
+  - `WEAK`: weak-worker method (default `none` or `a`; other values exit 2). Setting `a` applies `deploy/weak-a.yaml` after `deploy/compose.yaml` to weaken `worker1`.
   - `MIX`: workload mix (default `light`, or `e04`; other values exit 2). `light` requests `GET /light` only; `e04` requests 70% `/light`, 20% `/cpu`, and 10% `/io`, where iteration class depends deterministically on `SEED` and iteration index.
   - With `MIX=e04`, `SEED` defaults to `1` when unset. A supplied seed must be `0` or a positive decimal integer without leading zeros. Invalid seeds exit 2 before Docker is called.
-- Weakening methods:
+- Weakening method:
   - Method A (`deploy/weak-a.yaml`): limits `worker1` with `cpus: 0.5`.
-  - Method B (`deploy/weak-b.yaml`): limits `worker1` with `cpu_period: 10000` (10 ms) and `cpu_quota: 5000` (5 ms).
-  - Method C (`deploy/weak-c.yaml`, `config/worker.weak-c.json`): mounts `config/worker.weak-c.json` read-only over `/config/worker.json` on `worker1`, doubling `cpu_rounds` to 40,000.
 - Outputs:
   - `env.json` records the selected target, weakening method, and workload mix in `load.target`, `load.weak`, and `load.mix`.
   - Each run also writes `workers.json` in `results/raw/<name>/`, recording `GOMAXPROCS` and measured-phase throttling per worker as `throttled_periods` and `throttled_time` (nanoseconds). Zero throttled periods is normal for a worker with no CFS quota.

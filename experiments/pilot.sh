@@ -24,8 +24,8 @@ case $TARGET in
     *) fail 2 'TARGET must be http://proxy:8080 or http://worker[123]:8080' ;;
 esac
 case $WEAK in
-    none|a|b|c) ;;
-    *) fail 2 'WEAK must be none, a, b, or c' ;;
+    none|a) ;;
+    *) fail 2 'WEAK must be none or a' ;;
 esac
 case $MIX in
     light) ;;

@@ -566,9 +566,7 @@ other systems.
 | `docs/diagrams`      | Pictures of the system and their source files.        |
 | `docs/adr`           | Notes on big design choices.                          |
 | `docs/research`      | Background study and trial plans.                     |
-| `docs/audit`         | Old review reports.                                   |
 | `docs/agent`         | Needs, task list and proof log.                       |
-| `infra/terraform`    | Folders for Azure code. They are still empty.         |
 | `scripts`            | Checks for the project documents.                     |
 | `.agents`, `.claude` | Helper skills and settings for AI tools.              |
 

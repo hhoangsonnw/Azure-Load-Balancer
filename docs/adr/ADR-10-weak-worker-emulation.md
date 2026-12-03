@@ -60,3 +60,8 @@ Consequences:
   700 requests/s direct was 19.7 ms for A and 4.7 ms for B.
 
 No H1 evaluation data was used for the choice (NFR-04).
+
+## Later
+2026-12-03: the owner had the files for methods B and C removed (`deploy/weak-b.yaml`,
+`deploy/weak-c.yaml`, `config/worker.weak-c.json`; EV-140). The results above stay; git history has
+the files.

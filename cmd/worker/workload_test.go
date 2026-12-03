@@ -61,7 +61,7 @@ func TestConfigRepeatedKeysDecodeConfig(t *testing.T) {
 }
 
 func TestConfigRepeatedKeysWorkerFiles(t *testing.T) {
-	for _, path := range []string{"../../config/worker.json", "../../config/worker.weak-c.json"} {
+	for _, path := range []string{"../../config/worker.json"} {
 		t.Run(path, func(t *testing.T) {
 			file, err := os.Open(path)
 			if err != nil {
