@@ -44,10 +44,10 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 Run all six policies once, sequentially, with the same deterministic k6 request sequence:
 
 ```sh
-RATE=200 DURATION=60s VUS=50 SEED=1 experiments/benchmark.sh <prefix>
+RATE=1050 DURATION=60s VUS=50 SEED=1 experiments/benchmark.sh <prefix>
 ```
 
-The runner fixes `MIX=e04` and defaults `SCENARIO` to `benchmark`. It shuffles `rr`, `wrr`, `lr`, `lrt`, `p2c`, and `halb` from `SEED`, prints the order before the first run, and names each run `<prefix>-<policy>`. Each pilot recreates the lab, resetting worker state. It continues after failed or invalid runs, then exits non-zero with the failed policies; interrupt statuses 129, 130, and 143 stop the benchmark.
+The runner fixes `MIX=e04`, `TARGET=http://proxy:8080`, `WEAK=none`, and `WARMUP=30s`, and defaults `SCENARIO` to `benchmark`. This keeps every run on the proxy with equal workers and a 30-second warm-up, regardless of inherited shell values. It shuffles `rr`, `wrr`, `lr`, `lrt`, `p2c`, and `halb` from `SEED`, prints the order before the first run, and names each run `<prefix>-<policy>`. Each pilot recreates the lab, resetting worker state. It continues after failed or invalid runs, then exits non-zero with the failed policies; interrupt statuses 129, 130, and 143 stop the benchmark.
 
 `PILOT_COMMAND` optionally overrides the pilot executable for runner tests.
 

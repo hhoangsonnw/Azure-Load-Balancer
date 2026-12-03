@@ -10,7 +10,7 @@ fail() { printf '%s\n' "$*" >&2; exit 2; }
 SEED=${SEED:-1}
 [[ $SEED =~ ^(0|[1-9][0-9]*)$ ]] || fail 'SEED must be 0 or a positive decimal integer without leading zeros'
 SCENARIO=${SCENARIO:-benchmark}
-export SEED SCENARIO MIX=e04
+export SEED SCENARIO MIX=e04 TARGET=http://proxy:8080 WEAK=none WARMUP=30s
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 pilot=${PILOT_COMMAND:-$root/experiments/pilot.sh}

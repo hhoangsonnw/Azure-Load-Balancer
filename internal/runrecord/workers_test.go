@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"io"
 	"net"
@@ -155,6 +156,89 @@ func TestWorkersJSONMeasuredPhaseDelta(t *testing.T) {
 		if results[name] != expected {
 			t.Errorf("%s: got %+v, want %+v", name, results[name], expected)
 		}
+	}
+}
+
+func TestCaptureFallbackSnapshotsMeasuredPhase(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "workers.json")
+	synctest.Test(t, func(t *testing.T) {
+		measuring, finish := context.WithCancel(context.Background())
+		defer finish()
+		metrics := captureTransport(func(*http.Request) (*http.Response, error) {
+			if measuring.Err() == nil {
+				return captureResponse(200, "proxy_routing_decisions_total{policy=\"halb\"} 1000\nproxy_halb_fallback_total 500\n"), nil
+			}
+			return captureResponse(200, "proxy_routing_decisions_total{policy=\"halb\"} 1010\nproxy_halb_fallback_total 501\n"), nil
+		})
+		sources := WorkerSources{metrics: &http.Client{Transport: metrics, Timeout: workerRequestTimeout}}
+		done := make(chan error, 1)
+		go func() { done <- sources.Capture(measuring, path, true) }()
+		synctest.Wait()
+		finish()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	data, err := os.ReadFile(filepath.Join(dir, "fallback.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var capture fallbackCapture
+	if err := json.Unmarshal(data, &capture); err != nil {
+		t.Fatal(err)
+	}
+	if capture.Start != (fallbackSnapshot{Decisions: 1000, Fallbacks: 500}) || capture.End != (fallbackSnapshot{Decisions: 1010, Fallbacks: 501}) {
+		t.Fatalf("fallback snapshots = %+v, want start 1000/500 and end 1010/501", capture)
+	}
+
+	env := testEnvironment()
+	env.Load.Policy, env.Load.Target = "halb", "http://proxy:8080"
+	envData, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaryData, err := json.Marshal(struct{ Metrics metrics }{testSummary("10", "10", "0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{
+		"env.json":     envData,
+		"k6.log":       []byte(MeasureStart + "\n"),
+		"services.log": []byte("services ready\n"),
+		"summary.json": summaryData,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	csvPath := filepath.Join(dir, "runs.csv")
+	if _, err := Write(dir, csvPath, "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	checksData, err := os.ReadFile(filepath.Join(dir, "checks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result checks
+	if err := json.Unmarshal(checksData, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.FallbackRate != 0.1 {
+		t.Fatalf("checks fallback_rate = %v, want 0.1", result.FallbackRate)
+	}
+	csvFile, err := os.Open(csvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer csvFile.Close()
+	rows, err := csv.NewReader(csvFile).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[1][16] != "0.1" {
+		t.Fatalf("CSV fallback_rate row = %v, want 0.1", rows)
 	}
 }
 
