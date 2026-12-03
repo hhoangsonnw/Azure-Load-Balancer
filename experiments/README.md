@@ -35,6 +35,18 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
+
+### Fixed-seed benchmark
+
+Run all six policies once, sequentially, with the same deterministic k6 request sequence:
+
+```sh
+RATE=200 DURATION=60s VUS=50 SEED=1 experiments/benchmark.sh <prefix>
+```
+
+The runner fixes `MIX=e04` and defaults `SCENARIO` to `benchmark`. It shuffles `rr`, `wrr`, `lr`, `lrt`, `p2c`, and `halb` from `SEED`, prints the order before the first run, and names each run `<prefix>-<policy>`. Each pilot recreates the lab, resetting worker state. It continues after failed or invalid runs, then exits non-zero with the failed policies; interrupt statuses 129, 130, and 143 stop the benchmark.
+
+`PILOT_COMMAND` optionally overrides the pilot executable for runner tests.
 - The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
 - Never overwrite: if `results/raw/<name>/` exists, or `results/runs.csv` already has that `run_id`, the script exits 2 before Docker is called. A name is used once.
 
@@ -47,7 +59,8 @@ Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
   - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
-  - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
+  - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `fallback_rate`, `fallback_flag`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
+  - `fallback.json` for HALB runs targeting the proxy: start and end measured-phase snapshots of routing decisions and fallback choices.
 - Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
   `run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash`
 
@@ -61,6 +74,7 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - Dropped share: `dropped / (attempts + dropped) > 0.01` (exactly 1% is valid; compared with integers) (NFR-01).
   - k6 exit code not 0 (includes exit 99 when fewer than 10,000 successful requests were recorded in measurement).
   - Lab check failed (the PB-16 checks: a service not running, a container missing, an empty cpuset).
+  - HALB fallback telemetry missing, unreadable, incomplete, decreased, or with zero routing decisions. A measured `fallback_flag` above 5% does not make a run invalid.
   - k6 summary missing, unreadable, or lacking a needed metric (its values are `unavailable`).
   - The measured phase never started (`attempts`, `successes`, `dropped`, the latency percentiles, and `dropped_share` are `unavailable`).
   - Run capture failed, or `k6.log` or `services.log` is missing or empty.
@@ -91,7 +105,7 @@ Script exit status:
   - `dropped`: `dropped_iterations{scenario:measure}.count`
   - `p50_ms`, `p95_ms`, `p99_ms`: p(50), p(95), p(99) of k6 Trend `measured_success_duration` (status-200 requests of measure scenario only), copied without rounding; `unavailable` when `successes` is 0
   - `cpu_sd`: `unavailable`
-  - `fallback_rate`: `unavailable` if policy is `halb`, else `not_applicable`
+  - `fallback_rate`: for HALB runs targeting the proxy, fallback counter delta divided by the summed `proxy_routing_decisions_total{policy="halb"}` delta across backends; `0` is a measured zero. `fallback_flag` in `checks.json` is true only above 5%, using integer comparison. Missing or invalid telemetry makes the run invalid and the rate `unavailable`. Other policies and worker targets use `not_applicable`.
   - `credits_min`, `detection_s`, `repair_s`, `cost_usd`: `not_applicable`
   - `run_valid`: `true` or `false`
   - `invalid_reason`: `not_applicable` when valid, else reasons joined by `; `

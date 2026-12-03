@@ -38,17 +38,20 @@ type environment struct {
 		Policy string
 		Seed   json.RawMessage
 		Rate   json.Number `json:"rate_per_s"`
+		Target string
 	}
 }
 
 type checks struct {
-	Samples int      `json:"generator_cpu_samples"`
-	Mean    any      `json:"generator_cpu_mean_pct"`
-	Peak    any      `json:"generator_cpu_peak_pct"`
-	Limit   any      `json:"generator_cpu_limit_pct"`
-	Dropped any      `json:"dropped_share"`
-	Valid   bool     `json:"run_valid"`
-	Reasons []string `json:"invalid_reasons"`
+	Samples      int      `json:"generator_cpu_samples"`
+	Mean         any      `json:"generator_cpu_mean_pct"`
+	Peak         any      `json:"generator_cpu_peak_pct"`
+	Limit        any      `json:"generator_cpu_limit_pct"`
+	Dropped      any      `json:"dropped_share"`
+	FallbackRate any      `json:"fallback_rate"`
+	FallbackFlag bool     `json:"fallback_flag"`
+	Valid        bool     `json:"run_valid"`
+	Reasons      []string `json:"invalid_reasons"`
 }
 
 func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool) (bool, error) {
@@ -77,7 +80,15 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool) (boo
 	if info, err := os.Stat(filepath.Join(dir, "services.log")); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		failures = append(failures, "services.log missing or empty")
 	}
-	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures)
+	var fallback []fallbackCapture
+	if env.Load.Policy == "halb" && env.Load.Target == "http://proxy:8080" {
+		capture, err := readJSON[fallbackCapture](filepath.Join(dir, "fallback.json"))
+		if err != nil {
+			capture.Error = err.Error()
+		}
+		fallback = append(fallback, capture)
+	}
+	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures, fallback...)
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return false, err
@@ -111,10 +122,11 @@ func readK6Log(path string) (measured, readable bool) {
 	return false, readable && lines.Err() == nil
 }
 
-func evaluate(env environment, summary metrics, summaryErr error, samples []float64, signal string, measured bool, failures []string) ([]string, checks) {
+func evaluate(env environment, summary metrics, summaryErr error, samples []float64, signal string, measured bool, failures []string, fallbackCaptures ...fallbackCapture) ([]string, checks) {
 	result := checks{
 		Samples: len(samples), Mean: unavailable, Peak: unavailable, Limit: unavailable, Dropped: unavailable,
-		Reasons: []string{},
+		FallbackRate: notApplicable,
+		Reasons:      []string{},
 	}
 	cpuLimits, k6CPUs, labFailures := labSettings(env)
 	if k6CPUs > 0 {
@@ -190,13 +202,40 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 	}
 	result.Reasons = append(result.Reasons, failures...)
 
+	fallbackRate := notApplicable
+	if env.Load.Policy == "halb" && env.Load.Target == "http://proxy:8080" {
+		fallbackRate = unavailable
+		if len(fallbackCaptures) == 0 {
+			result.Reasons = append(result.Reasons, "missing fallback telemetry: no measured-phase snapshots")
+		} else {
+			capture := fallbackCaptures[0]
+			switch {
+			case capture.Error != "":
+				result.Reasons = append(result.Reasons, "missing fallback telemetry: "+capture.Error)
+			case capture.End.Decisions < capture.Start.Decisions:
+				result.Reasons = append(result.Reasons, "missing fallback telemetry: routing decisions counter went down")
+			case capture.End.Fallbacks < capture.Start.Fallbacks:
+				result.Reasons = append(result.Reasons, "missing fallback telemetry: fallback counter went down")
+			default:
+				decisions := capture.End.Decisions - capture.Start.Decisions
+				fallbacks := capture.End.Fallbacks - capture.Start.Fallbacks
+				if decisions == 0 {
+					result.Reasons = append(result.Reasons, "missing fallback telemetry: zero routing decisions")
+				} else if fallbacks > decisions {
+					result.Reasons = append(result.Reasons, "missing fallback telemetry: fallbacks exceed routing decisions")
+				} else {
+					share := float64(fallbacks) / float64(decisions)
+					fallbackRate = strconv.FormatFloat(share, 'f', -1, 64)
+					result.FallbackRate = share
+					result.FallbackFlag = fallbacks > decisions/20
+				}
+			}
+		}
+	}
 	result.Valid = len(result.Reasons) == 0
-	reason, fallback := notApplicable, notApplicable
+	reason := notApplicable
 	if !result.Valid {
 		reason = strings.Join(result.Reasons, "; ")
-	}
-	if env.Load.Policy == "halb" {
-		fallback = unavailable
 	}
 	seed := string(env.Load.Seed)
 	if len(seed) != 0 && seed[0] == '"' {
@@ -204,7 +243,7 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 	}
 	row := []string{env.Name, env.StartedAt, "local", env.Scenario, seed, env.Load.Policy, notApplicable,
 		cpuLimits, env.Load.Rate.String(), attempts, successes, dropped, p50, p95, p99,
-		unavailable, fallback, notApplicable, notApplicable, notApplicable, notApplicable,
+		unavailable, fallbackRate, notApplicable, notApplicable, notApplicable, notApplicable,
 		strconv.FormatBool(result.Valid), reason, env.GitCommit, env.ConfigHash}
 	return row, result
 }

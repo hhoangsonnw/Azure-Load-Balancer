@@ -152,7 +152,7 @@ exec 4<"$lock/k6-output" 5>"$lock/k6-output" 3>&-
 "$runrecord" exec tee "$run_dir/k6.log" <&4 4<&- 5>&- &
 tee_pid=$!
 exec 4<&-
-"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" "$workers_file" </dev/null 5>&- &
+"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" "$workers_file" "$POLICY" "$TARGET" </dev/null 5>&- &
 sampler_pid=$!
 started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 k6_exit_code=0

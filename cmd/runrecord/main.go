@@ -54,7 +54,7 @@ func run(args []string) (int, error) {
 				return 1, err
 			}
 			return 0, nil
-		case args[0] == "sample" && (len(args) == 5 || len(args) == 6):
+		case args[0] == "sample" && (len(args) == 5 || len(args) == 6 || len(args) == 8):
 			if err := sampleCPU(args[1], args[2], args[3], args[4], args[5:]...); err != nil {
 				return 1, err
 			}

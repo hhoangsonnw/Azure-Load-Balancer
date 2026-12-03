@@ -105,8 +105,7 @@ func TestPolicyFlag(t *testing.T) {
 }
 
 func TestHALBPolicyFlag(t *testing.T) {
-	const config = "../../config/proxy.json"
-	if _, err := parseConfig([]string{"-config", config, "-policy", "halb"}); err == nil ||
+	if _, err := parseConfig([]string{"-config", writeNoHALBConfig(t), "-policy", "halb"}); err == nil ||
 		!strings.Contains(err.Error(), "-policy halb requires a halb config block") {
 		t.Fatalf("missing HALB config error = %v", err)
 	}
@@ -140,8 +139,22 @@ func writeHALBConfig(t *testing.T) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "proxy.json")
-	body := strings.Replace(string(data), "{",
-		`{"halb":{"reference_latency_ms":{"light":1,"cpu":2,"io":3},"capacity_units":5},`, 1)
+	body := strings.Replace(string(data), `"halb": {"reference_latency_ms": {"light": 2, "cpu": 7, "io": 25}, "capacity_units": 17}`,
+		`"halb":{"reference_latency_ms":{"light":1,"cpu":2,"io":3},"capacity_units":5}`, 1)
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeNoHALBConfig(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../config/proxy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(data), "  \"halb\": {\"reference_latency_ms\": {\"light\": 2, \"cpu\": 7, \"io\": 25}, \"capacity_units\": 17},\n", "", 1)
+	path := filepath.Join(t.TempDir(), "proxy.json")
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +280,9 @@ func TestComposeConfigParity(t *testing.T) {
 	}
 	if compose.LRTEWMAAlpha != host.LRTEWMAAlpha {
 		t.Errorf("Compose EWMA factor = %g, want %g", compose.LRTEWMAAlpha, host.LRTEWMAAlpha)
+	}
+	if !reflect.DeepEqual(compose.HALB, host.HALB) {
+		t.Errorf("Compose HALB config = %+v, want %+v", compose.HALB, host.HALB)
 	}
 	if compose.Listen != ":8080" {
 		t.Errorf("Compose listen = %q, want :8080", compose.Listen)

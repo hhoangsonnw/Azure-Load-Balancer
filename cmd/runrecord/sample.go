@@ -48,11 +48,12 @@ func sampleCPU(logPath, cpuPath, container, durationText string, workersPath ...
 	defer cancel()
 	var workersDone chan struct{}
 	if sources != nil {
+		captureFallback := len(workersPath) >= 3 && workersPath[1] == "halb" && workersPath[2] == "http://proxy:8080"
 		workersDone = make(chan struct{})
 		go func() {
 			defer close(workersDone)
 			workerSources := <-sources
-			if err := workerSources.Capture(measuring, workersPath[0]); err != nil {
+			if err := workerSources.Capture(measuring, workersPath[0], captureFallback); err != nil {
 				fmt.Fprintln(os.Stderr, "worker capture:", err)
 			}
 		}()

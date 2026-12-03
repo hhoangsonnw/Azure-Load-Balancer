@@ -14,7 +14,7 @@ project. We will report the answer even if it is "no".
 ## What you get
 
 - A Go proxy that you can read, run and change.
-- Five routing methods. You switch between them with one setting.
+- Six routing methods. You switch between them with one setting.
 - Health checks that take a broken worker out of use.
 - A live page that shows request rate, speed, errors and worker state.
 - A load test tool that marks bad runs as invalid.
@@ -48,7 +48,7 @@ Read it like this:
 2. **Errors.** A few requests fail right after the stop.
 3. **Backend state.** `worker2` turns red, then yellow, then green.
 4. **Event markers.** Each orange line shows a change in worker state.
-5. **Fallback rate.** It is empty, because HALB is not built yet.
+5. **Fallback rate.** It shows the share of HALB routing decisions that used the fallback.
 
 A tool called Prometheus collects the numbers. All four targets are up in this picture.
 
@@ -144,7 +144,7 @@ This also deletes the numbers that Prometheus saved.
 | `lr`           | Least Requests       | The one with the fewest open requests. This is the one to beat. |
 | `lrt`          | Least Response Time  | The one with the fastest recent replies.                        |
 | `p2c`          | Power of two choices | Looks at two workers and takes the less busy one.               |
-| none yet       | HALB                 | Planned. It is not built.                                       |
+| `halb`          | Hybrid Adaptive Load Balancer | Uses CPU, latency, active requests and error signals; lab reference latencies and capacity are provisional and uncalibrated. |
 
 
 Change the method in the lab:
@@ -507,20 +507,20 @@ These tests are planned. None of them has final results yet.
 | Part                                    | State                      |
 | --------------------------------------- | -------------------------- |
 | Workers, proxy and health checks.       | Built.                     |
-| Five routing methods.                   | Built.                     |
+| Six routing methods.                    | Built.                     |
 | Total time limit for each request.      | Built.                     |
 | Passive health.                         | Built, but off in the lab. |
 | Load runs that check their own quality. | Built.                     |
 | Live page and request record.           | Built.                     |
-| HALB.                                   | Not built.                 |
+| HALB.                                   | Built; lab values are provisional and uncalibrated. |
 | Azure.                                  | Not built.                 |
 
 
 Next steps:
 
 1. Do trial runs for passive health.
-2. Measure worker CPU use, then build HALB.
-3. Fix the final settings, then run the local tests.
+2. Calibrate HALB's provisional lab values.
+3. Run the fixed-seed six-policy benchmark and review its run records.
 4. Release version 0.1 with local results.
 5. Test on Azure, then release version 0.2.
 

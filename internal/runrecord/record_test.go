@@ -36,7 +36,7 @@ func TestConfigHashRealConfigFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "6cdb3d097065dc9de133a4288943f01eab6a3e8fae40b92aebf20da721df0d90"
+	const want = "a4e356ffcbba43dc4f2916f3b921494ea149d84b7a1cb5a70883a9630b4ea3f7"
 	if hash != want {
 		t.Fatalf("ConfigHash = %s, want %s", hash, want)
 	}
@@ -180,9 +180,10 @@ func TestRunRecordFields(t *testing.T) {
 	}
 
 	env.Load.Policy = "halb"
+	env.Load.Target = "http://worker1:8080"
 	row, result = evaluate(env, testSummary("0", "0", "0"), nil, []float64{0}, "", true, nil)
 	if !slices.Equal(row[9:15], []string{"0", "0", "0", unavailable, unavailable, unavailable}) ||
-		row[16] != unavailable || result.Dropped != unavailable || !result.Valid {
+		row[16] != notApplicable || result.Dropped != unavailable || !result.Valid {
 		t.Fatalf("zero-count record = %q, checks = %+v", row, result)
 	}
 }
@@ -243,6 +244,55 @@ func TestRunValidity(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFallbackFlag(t *testing.T) {
+	base := testEnvironment()
+	base.Load.Policy, base.Load.Target = "halb", "http://proxy:8080"
+	tests := []struct {
+		name                string
+		capture             fallbackCapture
+		wantRate            string
+		wantFlag, wantValid bool
+		wantReason          string
+	}{
+		{name: "above five percent", capture: fallbackCapture{Start: fallbackSnapshot{Decisions: 10, Fallbacks: 1}, End: fallbackSnapshot{Decisions: 49, Fallbacks: 3}}, wantRate: "0.05128205128205128", wantFlag: true, wantValid: true},
+		{name: "exactly five percent", capture: fallbackCapture{End: fallbackSnapshot{Decisions: 20, Fallbacks: 1}}, wantRate: "0.05", wantValid: true},
+		{name: "below five percent", capture: fallbackCapture{End: fallbackSnapshot{Decisions: 21, Fallbacks: 1}}, wantRate: "0.047619047619047616", wantValid: true},
+		{name: "zero fallbacks", capture: fallbackCapture{End: fallbackSnapshot{Decisions: 10}}, wantRate: "0", wantValid: true},
+		{name: "zero decisions", capture: fallbackCapture{}, wantRate: unavailable, wantReason: "zero routing decisions"},
+		{name: "decision counter down", capture: fallbackCapture{Start: fallbackSnapshot{Decisions: 2}, End: fallbackSnapshot{Decisions: 1}}, wantRate: unavailable, wantReason: "routing decisions counter went down"},
+		{name: "fallback counter down", capture: fallbackCapture{Start: fallbackSnapshot{Decisions: 2, Fallbacks: 1}, End: fallbackSnapshot{Decisions: 3}}, wantRate: unavailable, wantReason: "fallback counter went down"},
+		{name: "failed read", capture: fallbackCapture{Error: "start: connection refused"}, wantRate: unavailable, wantReason: "missing fallback telemetry"},
+		{name: "warmup excluded by start baseline", capture: fallbackCapture{Start: fallbackSnapshot{Decisions: 1000, Fallbacks: 500}, End: fallbackSnapshot{Decisions: 1010, Fallbacks: 501}}, wantRate: "0.1", wantFlag: true, wantValid: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			row, result := evaluate(base, testSummary("10", "10", "0"), nil, []float64{0}, "", true, nil, tc.capture)
+			if row[16] != tc.wantRate || result.FallbackFlag != tc.wantFlag || result.Valid != tc.wantValid {
+				t.Fatalf("fallback=%q, flag=%t, valid=%t checks=%+v", row[16], result.FallbackFlag, result.Valid, result)
+			}
+			if tc.wantReason != "" && !strings.Contains(strings.Join(result.Reasons, "; "), tc.wantReason) {
+				t.Fatalf("reasons = %q, want %q", result.Reasons, tc.wantReason)
+			}
+		})
+	}
+	t.Run("non HALB policy", func(t *testing.T) {
+		env := base
+		env.Load.Policy = "rr"
+		row, result := evaluate(env, testSummary("10", "10", "0"), nil, []float64{0}, "", true, nil)
+		if row[16] != notApplicable || result.FallbackFlag || !result.Valid {
+			t.Fatalf("row=%q checks=%+v", row, result)
+		}
+	})
+	t.Run("worker target", func(t *testing.T) {
+		env := base
+		env.Load.Target = "http://worker1:8080"
+		row, result := evaluate(env, testSummary("10", "10", "0"), nil, []float64{0}, "", true, nil)
+		if row[16] != notApplicable || result.FallbackFlag || !result.Valid {
+			t.Fatalf("row=%q checks=%+v", row, result)
+		}
+	})
 }
 
 func TestConfigHash(t *testing.T) {
