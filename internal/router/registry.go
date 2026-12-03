@@ -122,13 +122,23 @@ func (r *Registry) CPU(name string) (utilization float64, age time.Duration, ok 
 }
 
 func (r *Registry) SetEligible(name string, eligible bool) error {
+	_, err := r.UpdateEligibility(name, eligible)
+	return err
+}
+
+// UpdateEligibility returns the time of the change, or zero when unchanged.
+func (r *Registry) UpdateEligibility(name string, eligible bool) (time.Time, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.eligible[name]; !exists {
-		return fmt.Errorf("unknown backend %q", name)
+	old, exists := r.eligible[name]
+	if !exists {
+		return time.Time{}, fmt.Errorf("unknown backend %q", name)
+	}
+	if old == eligible {
+		return time.Time{}, nil
 	}
 	r.eligible[name] = eligible
-	return nil
+	return time.Now(), nil
 }
 
 func (r *Registry) Eligible() []*Backend {

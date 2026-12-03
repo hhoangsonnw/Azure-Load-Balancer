@@ -257,7 +257,7 @@ func TestHALBAdversarialPassiveGenerations(t *testing.T) {
 			backend := cfg.Backends[0]
 			setEligible(t, reg, backend, true)
 			p := NewHALB(reg, 42, half)
-			events := make(chan PassiveEvent, 8)
+			events := make(chan PassiveEvent, 9)
 			h := NewProxy(cfg, reg, p, WithPassiveEvents(func(e PassiveEvent) { events <- e }))
 			request := func(path string) *http.Request {
 				return httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
@@ -305,14 +305,16 @@ func TestHALBAdversarialPassiveGenerations(t *testing.T) {
 			checkHALBEstimate(t, p, backend, .712, true)
 			work(0, 0)
 			for _, want := range []PassiveEvent{
-				{PassiveEjected, Outcome{ClassLight, backend, OutcomeBackendFailure}},
-				{PassiveProbeStarted, Outcome{ClassCPU, backend, OutcomeNone}},
-				{PassiveIgnored, Outcome{ClassLight, backend, OutcomeSuccess}},
-				{PassiveProbeResult, Outcome{ClassCPU, backend, OutcomeSuccess}},
-				{PassiveClosed, Outcome{ClassCPU, backend, OutcomeSuccess}},
-				{PassiveIgnored, Outcome{ClassIO, backend, OutcomeBackendFailure}},
+				{Kind: PassiveEjected, Outcome: Outcome{ClassLight, backend, OutcomeBackendFailure}},
+				{Kind: PassiveHalfOpen, Outcome: Outcome{Backend: backend}},
+				{Kind: PassiveProbeStarted, Outcome: Outcome{ClassCPU, backend, OutcomeNone}},
+				{Kind: PassiveFailOpenStart, Outcome: Outcome{Backend: backend}},
+				{Kind: PassiveIgnored, Outcome: Outcome{ClassLight, backend, OutcomeSuccess}},
+				{Kind: PassiveProbeResult, Outcome: Outcome{ClassCPU, backend, OutcomeSuccess}},
+				{Kind: PassiveClosed, Outcome: Outcome{ClassCPU, backend, OutcomeSuccess}},
+				{Kind: PassiveIgnored, Outcome: Outcome{ClassIO, backend, OutcomeBackendFailure}},
 			} {
-				if got := awaitAdversarial(t, ctx, events, string(want.Kind)); got != want {
+				if got := awaitAdversarial(t, ctx, events, string(want.Kind)); got.Kind != want.Kind || got.Outcome != want.Outcome {
 					t.Errorf("passive event = %+v, want %+v", got, want)
 				}
 			}

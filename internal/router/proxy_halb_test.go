@@ -56,9 +56,9 @@ func testHALBProxyProbe(t *testing.T) {
 				}
 				return
 			}
-			if len(events) != 4 || events[0].Kind != PassiveEjected || events[1].Kind != PassiveProbeStarted ||
-				events[2].Kind != PassiveProbeResult || events[2].Outcome.Kind != OutcomeSuccess ||
-				events[3].Kind != PassiveClosed {
+			if len(events) != 5 || events[0].Kind != PassiveEjected || events[1].Kind != PassiveHalfOpen ||
+				events[2].Kind != PassiveProbeStarted || events[3].Kind != PassiveProbeResult ||
+				events[3].Outcome.Kind != OutcomeSuccess || events[4].Kind != PassiveClosed {
 				t.Errorf("passive events = %+v, want ejection and successful probe recovery", events)
 			}
 		})

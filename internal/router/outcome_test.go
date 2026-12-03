@@ -851,8 +851,11 @@ func TestPassiveOutcomeFailOpenLatency(t *testing.T) {
 		t.Fatalf("fail-open reply = %+v, want 204", got)
 	}
 	f.assert(OutcomeSuccess, nil)
+	if event := awaitAdversarial(t, f.ctx, f.events, "fail-open start"); event.Kind != PassiveFailOpenStart {
+		t.Fatalf("event = %+v, want fail_open_start", event)
+	}
 	want := PassiveEvent{Kind: PassiveIgnored, Outcome: Outcome{ClassLight, f.backend, OutcomeSuccess}}
-	if event := awaitAdversarial(t, f.ctx, f.events, "fail-open outcome"); event != want || len(f.events) != 0 {
+	if event := awaitAdversarial(t, f.ctx, f.events, "fail-open outcome"); event.Kind != want.Kind || event.Outcome != want.Outcome || len(f.events) != 0 {
 		t.Fatalf("event = %+v, want one %+v", event, want)
 	}
 	checkLRTSample(t, f.policy, f.backend, ClassLight)

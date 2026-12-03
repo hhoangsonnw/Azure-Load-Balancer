@@ -168,7 +168,7 @@ func TestSlowStartPassiveCloseStartsRampBeforeClosing(t *testing.T) {
 
 		f.finish(f.take(0, passiveNormal), OutcomeBackendFailure, PassiveEjected)
 		time.Sleep(f.cooldown())
-		f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult, PassiveEjected)
+		f.finish(f.take(0, passiveProbe), OutcomeBackendFailure, PassiveProbeResult)
 		if len(modes) != 0 {
 			t.Fatalf("failed probe started a ramp: %v", modes)
 		}

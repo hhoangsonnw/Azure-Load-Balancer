@@ -39,11 +39,12 @@ type backendStatus struct {
 
 // Checker probes backends and controls their routing eligibility.
 type Checker struct {
-	registry   *router.Registry
-	transport  http.RoundTripper
-	mu         sync.RWMutex
-	backends   map[string]*backendStatus
-	onRecovery func(*router.Backend)
+	registry            *router.Registry
+	transport           http.RoundTripper
+	mu                  sync.RWMutex
+	backends            map[string]*backendStatus
+	onRecovery          func(*router.Backend)
+	onEligibilityChange func(*router.Backend, bool, time.Time)
 }
 
 // NewChecker starts all backends unhealthy. Backend names must be unique,
@@ -83,6 +84,14 @@ func (c *Checker) OnRecovery(f func(*router.Backend)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.onRecovery = f
+}
+
+// OnEligibilityChange runs under the checker lock after the registry changes.
+// The callback must be fast and must not call back into the checker.
+func (c *Checker) OnEligibilityChange(f func(*router.Backend, bool, time.Time)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onEligibilityChange = f
 }
 
 // Run probes each backend until ctx is cancelled, then waits for all probe
@@ -194,12 +203,17 @@ func (c *Checker) update(ctx context.Context, backend *backendStatus, success bo
 		}
 		// Hold the status lock across the registry write so Status cannot
 		// return the old state once the new eligibility has been published.
-		if err := c.registry.SetEligible(backend.backend.Name, next != Unhealthy); err != nil {
+		ready := next != Unhealthy
+		changed, err := c.registry.UpdateEligibility(backend.backend.Name, ready)
+		if err != nil {
 			return old, old
 		}
 		backend.state, backend.since, backend.streak = next, completed, 0
 		if recovery {
 			backend.joined = true
+		}
+		if !changed.IsZero() && c.onEligibilityChange != nil {
+			c.onEligibilityChange(backend.backend, ready, changed)
 		}
 	}
 	return old, next

@@ -51,22 +51,23 @@ const (
 type observationKey struct{}
 
 type forwardingObservation struct {
-	mu            sync.Mutex // The transport can read an upload while the proxy is copying the reply.
-	client        context.Context
-	forward       context.Context
-	deadline      time.Time
-	upload        bool
-	unread        int64
-	inProgress    [3]int
-	contact       bool
-	connected     bool
-	status        int
-	requestErr    OutcomeKind
-	deadlineErr   OutcomeKind
-	transportErr  OutcomeKind
-	backendFailed bool
-	writeFailed   bool
-	bodyComplete  bool
+	mu                  sync.Mutex // The transport can read an upload while the proxy is copying the reply.
+	client              context.Context
+	forward             context.Context
+	deadline            time.Time
+	upload              bool
+	unread              int64
+	inProgress          [3]int
+	contact             bool
+	connected           bool
+	status              int
+	requestErr          OutcomeKind
+	deadlineErr         OutcomeKind
+	transportErr        OutcomeKind
+	transportCause      string
+	backendFailureCause string
+	writeFailed         bool
+	bodyComplete        bool
 }
 
 // Check the deadline before each operation changes the recorded phase. This
@@ -128,9 +129,9 @@ func (o *forwardingObservation) end(op operation, n int, err error) {
 			o.bodyComplete = true
 		} else if err != nil && o.deadlineErr == OutcomeNone {
 			if o.client.Err() != nil || errors.Is(err, context.Canceled) {
-				o.transportErr = OutcomeClient
-			} else {
-				o.backendFailed = true
+				o.transportErr, o.transportCause = OutcomeClient, "client_cancel"
+			} else if o.backendFailureCause == "" {
+				o.backendFailureCause = "response_body"
 			}
 		}
 	case downstreamWrite:
@@ -180,7 +181,7 @@ func (o *forwardingObservation) recordRoundTrip(resp *http.Response, err error) 
 	if resp != nil {
 		o.status = resp.StatusCode
 		if resp.StatusCode >= http.StatusInternalServerError && o.client.Err() == nil && o.deadlineErr == OutcomeNone {
-			o.backendFailed = true
+			o.backendFailureCause = "upstream_status"
 		}
 	}
 	if err == nil || !o.contact || o.deadlineErr != OutcomeNone {
@@ -189,45 +190,52 @@ func (o *forwardingObservation) recordRoundTrip(resp *http.Response, err error) 
 	var networkErr *net.OpError
 	switch {
 	case o.client.Err() != nil || errors.Is(err, context.Canceled):
-		o.transportErr = OutcomeClient
+		o.transportErr, o.transportCause = OutcomeClient, "client_cancel"
 	case o.requestErr != OutcomeNone:
-		o.transportErr = o.requestErr
+		o.transportErr, o.transportCause = o.requestErr, "request_body"
 	case o.connected && o.upload && errors.As(err, &networkErr) &&
 		(networkErr.Op == "write" || networkErr.Op == "readfrom"):
 		// TCPConn.ReadFrom wraps write errors during fixed-length uploads.
 		// A failed upload write leaves attribution ambiguous.
-		o.transportErr = OutcomeAmbiguous
+		o.transportErr, o.transportCause = OutcomeAmbiguous, "transport_failure"
 	default:
 		// Connect failure, response-header timeout, or a failed response read.
-		o.backendFailed = true
+		o.backendFailureCause = "transport_failure"
 	}
 }
 
 func (o *forwardingObservation) terminal(returned bool) OutcomeKind {
+	kind, _ := o.terminalWithCause(returned)
+	return kind
+}
+
+func (o *forwardingObservation) terminalWithCause(returned bool) (OutcomeKind, string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.checkDeadline()
 	switch {
 	case !o.contact:
-		return OutcomeNone
-	case o.backendFailed:
-		return OutcomeBackendFailure
+		return OutcomeNone, "no_upstream_contact"
+	case o.backendFailureCause != "":
+		return OutcomeBackendFailure, o.backendFailureCause
 	case o.requestErr != OutcomeNone:
-		return o.requestErr
+		return o.requestErr, "request_body"
 	case o.writeFailed:
-		return OutcomeClient
+		return OutcomeClient, "response_write"
 	case o.deadlineErr != OutcomeNone:
-		return o.deadlineErr
+		return o.deadlineErr, "deadline"
+	case o.client.Err() == context.DeadlineExceeded:
+		return OutcomeClient, "deadline"
 	case o.client.Err() != nil:
-		return OutcomeClient
+		return OutcomeClient, "client_cancel"
 	case o.transportErr != OutcomeNone:
-		return o.transportErr
+		return o.transportErr, o.transportCause
 	case o.status >= 400 && o.status < 500:
-		return OutcomeClient
+		return OutcomeClient, "upstream_status"
 	case returned && o.status >= 200 && o.status < 400 && o.bodyComplete:
-		return OutcomeSuccess
+		return OutcomeSuccess, "upstream_status"
 	default:
-		return OutcomeAmbiguous
+		return OutcomeAmbiguous, "incomplete_response"
 	}
 }
 

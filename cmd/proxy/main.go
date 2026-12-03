@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/health"
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/metrics"
@@ -22,6 +23,7 @@ type proxyConfig struct {
 	seed      uint64
 
 	assignmentLog bool
+	events        func(router.PassiveEvent)
 }
 
 func parseConfig(args []string) (proxyConfig, error) {
@@ -91,10 +93,24 @@ func newProxyHandler(cfg proxyConfig, registry *router.Registry, checker *health
 	if s, ok := policy.(router.SlowStarter); ok {
 		checker.OnRecovery(s.StartSlowStart)
 	}
-	return m.Handler(router.NewProxy(cfg.Config, registry, policy, router.WithAssignmentObserver(m.Assigned)))
+	if cfg.events != nil {
+		checker.OnEligibilityChange(func(backend *router.Backend, ready bool, changed time.Time) {
+			cause := "probe_success"
+			if !ready {
+				cause = "probe_failure"
+			}
+			cfg.events(router.PassiveEvent{
+				Kind: router.ReadinessChanged, Time: changed, Cause: cause, Ready: &ready,
+				Outcome: router.Outcome{Backend: backend},
+			})
+		})
+	}
+	return m.Handler(router.NewProxy(cfg.Config, registry, policy,
+		router.WithAssignmentObserver(m.Assigned), router.WithPassiveEvents(cfg.events)))
 }
 
 func main() {
+	started := time.Now()
 	cfg, err := parseConfig(os.Args[1:])
 	if err == flag.ErrHelp {
 		return
@@ -102,12 +118,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	sink := log.New(os.Stdout, "", 0)
+	log.SetOutput(proxyLogWriter{sink})
+	cfg.events = logPassiveEvents(sink, started)
 	log.Printf("policy=%s seed=%d lrt_ewma_alpha=%g assignment_log=%t", cfg.policy, cfg.seed, cfg.LRTEWMAAlpha, cfg.assignmentLog)
 	registry := router.NewRegistry(cfg.Backends)
 	checker := health.NewChecker(cfg.Backends, registry, nil)
 	var assignments *slog.Logger
 	if cfg.assignmentLog {
-		assignments = slog.New(slog.NewJSONHandler(os.Stdout, nil))
+		assignments = slog.New(slog.NewJSONHandler(proxyLogWriter{sink}, nil))
 	}
 	handler := newProxyHandler(cfg, registry, checker, assignments)
 	go checker.Run(context.Background())
