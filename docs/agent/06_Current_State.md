@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-03 (PB-23 done on its branch, not merged, EV-142 to EV-144; PB-22 and PB-55 done and merged; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-03 (PB-23 done and merged, EV-142 to EV-145; PB-22 and PB-55 done and merged; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** none is ready without an owner answer: PB-49 needs OQ-51, OQ-14 and OQ-77 first (risky tier); PB-54 waits for the OQ-47 load values. PB-23 is done on branch `pb-23-fixed-seed-benchmark`, awaiting the owner's merge (EV-144). PB-49 and PB-51 are risky tier (EV-138). The owner picks. Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** none is ready without an owner answer: PB-49 needs OQ-51, OQ-14 and OQ-77 first (risky tier); PB-54 waits for the OQ-47 load values. PB-23 is done and merged (EV-144, EV-145). PB-49 and PB-51 are risky tier (EV-138). The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -50,7 +50,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-03: owner tiered PB-49 and PB-51 as risky and ordered the merge of PB-55 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-138).
 - 2026-12-03: owner approved three orchestrator fixes (EV-139) and a repository cleanup (EV-140), then ordered both merged into `main` and pushed (EV-141).
 
-- 2026-12-03: PB-23 started (EV-142, the owner decided OQ-103 to OQ-105); execute, planner findings fix, QA, review FIX, fix, QA, re-review PASS; six-policy benchmark rerun after two invalid runs (EV-143); done (AC-26, AC-23, EV-144); awaiting the owner's merge.
+- 2026-12-03: PB-23 started (EV-142, the owner decided OQ-103 to OQ-105); execute, planner findings fix, QA, review FIX, fix, QA, re-review PASS; six-policy benchmark rerun after two invalid runs (EV-143); done (AC-26, AC-23, EV-144).
+- 2026-12-03: owner ordered the merge of PB-23 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-145).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
