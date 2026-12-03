@@ -91,6 +91,42 @@ func TestBenchmarkStopsOnInterruptStatus(t *testing.T) {
 	}
 }
 
+func TestBenchmarkStopsOnSignalReceivedWhilePilotRuns(t *testing.T) {
+	for _, signal := range []struct {
+		name string
+		code int
+	}{
+		{name: "INT", code: 130},
+		{name: "TERM", code: 143},
+	} {
+		t.Run(signal.name, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "calls")
+			pilot := filepath.Join(dir, "pilot")
+			script := "#!/bin/bash\nprintf '%s\\n' \"$POLICY\" >> \"$CALL_LOG\"\n" +
+				"if [[ ! -e \"$CALL_LOG.once\" ]]; then touch \"$CALL_LOG.once\"; kill -" + signal.name + " \"$PPID\"; sleep 0.5; fi\nexit 0\n"
+			if err := os.WriteFile(pilot, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", "benchmark.sh", "fixed")
+			cmd.Env = append(os.Environ(), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
+				"CALL_LOG="+logPath, "SEED=9")
+			output, err := cmd.CombinedOutput()
+			calls, readErr := os.ReadFile(logPath)
+			if readErr != nil {
+				t.Fatalf("read pilot calls: %v\n%s", readErr, output)
+			}
+			if len(strings.Fields(string(calls))) != 1 {
+				t.Fatalf("ran more than one pilot: calls=%q output=%s", calls, output)
+			}
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != signal.code {
+				t.Fatalf("exit = %v, want %d; output=%s", err, signal.code, output)
+			}
+		})
+	}
+}
+
 func mustStatus(t *testing.T, status string) int {
 	t.Helper()
 	if status == "129" {

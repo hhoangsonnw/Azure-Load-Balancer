@@ -36,6 +36,9 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `SEED` defaults to `1`.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
 
+- The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
+- Never overwrite: if `results/raw/<name>/` exists, or `results/runs.csv` already has that `run_id`, the script exits 2 before Docker is called. A name is used once.
+
 ### Fixed-seed benchmark
 
 Run all six policies once, sequentially, with the same deterministic k6 request sequence:
@@ -47,8 +50,6 @@ RATE=200 DURATION=60s VUS=50 SEED=1 experiments/benchmark.sh <prefix>
 The runner fixes `MIX=e04` and defaults `SCENARIO` to `benchmark`. It shuffles `rr`, `wrr`, `lr`, `lrt`, `p2c`, and `halb` from `SEED`, prints the order before the first run, and names each run `<prefix>-<policy>`. Each pilot recreates the lab, resetting worker state. It continues after failed or invalid runs, then exits non-zero with the failed policies; interrupt statuses 129, 130, and 143 stop the benchmark.
 
 `PILOT_COMMAND` optionally overrides the pilot executable for runner tests.
-- The script holds the lock directory `results/raw/.pilot-lock` while it runs; if a run was killed hard (SIGKILL) and the directory remains, check that no pilot is running, then remove it with `rmdir results/raw/.pilot-lock`.
-- Never overwrite: if `results/raw/<name>/` exists, or `results/runs.csv` already has that `run_id`, the script exits 2 before Docker is called. A name is used once.
 
 ### Outputs
 Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17):
