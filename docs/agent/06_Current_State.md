@@ -2,7 +2,7 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-03 (PB-21 merged, EV-129, EV-130; PB-22 done, EV-132, EV-133, awaiting the owner's merge)
+**Last updated:** 2026-12-03 (PB-21 merged, EV-129, EV-130; PB-22 done and merged, EV-132, EV-133, EV-134)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
 **Next ready item:** PB-23 (fixed-seed benchmark; needs HALB values and the OQ-95 flag; depends on PB-17 and PB-22, so it waits for PB-22 on `main`); PB-55 (reject repeated config keys, ready, EV-126); PB-49 needs OQ-51, OQ-14 and OQ-77 answered first; PB-54 waits for OQ-47 load values. The owner picks. Branch each from `main`. Push or merge only on the owner's word.
 
@@ -64,6 +64,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-02 and 2026-12-03: PB-21 started (EV-128, the owner decided OQ-93 to OQ-95); execute, QA, adversarial (9 of 9 held), review PASS; done (AC-22, AC-23, EV-129).
 - 2026-12-03: owner ordered the merge of PB-21 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-130).
 - 2026-12-03: PB-22 started (EV-131, the owner decided OQ-96 to OQ-98); execute, adversarial (2 broken), planner fix, QA, review FIX, planner fix, narrow review PASS; done (AC-24, AC-25, EV-132, EV-133); awaiting the owner's merge.
+- 2026-12-03: owner ordered the merge of PB-22 into `main`, the cleanup of its worktree and branches, and the push of `main` (EV-134).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
