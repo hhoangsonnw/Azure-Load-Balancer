@@ -15,7 +15,7 @@ Phase 2 items are `outline` and get tiered when refined. Azure changes always ne
 | # | Role | Who | Normal | Risky |
 |---|---|---|---|---|
 | 1 | Plan | Claude, main session | yes | yes, plus a risk list |
-| 2 | Execute | codex · `gpt-6.2-sol` | `--effort medium` | `--effort high` |
+| 2 | Execute | codex | `gpt-6-luna`, `--effort high` | `gpt-6.2-sol`, `--effort high` |
 | 2b | Assist (parallel with 2) | antigravity · no `--model` (inherits Gemini 3.8 Flash) | boilerplate only | boilerplate only |
 | 3 | QA verify | codex · `gpt-6-luna` | `--effort high` | `--effort high` |
 | 3b | Adversarial tests | codex · `gpt-6.2-sol` | skipped | `--effort xhigh` |
@@ -31,5 +31,8 @@ Antigravity's launch receipt reports no model: read its terminal footer, record 
 the worker if it is not Gemini 3.8 Flash (EV-16).
 
 ## Why these models
-- `gpt-6.2-sol`: listed as "fast, go-to model for coding".
+- `gpt-6.2-sol`: listed as "fast, go-to model for coding". Writes risky items; attacks and fallback.
 - `gpt-6-luna`: "fast and affordable for easier tasks". QA verify is mechanical and needs thoroughness, so effort is high.
+  Also writes normal items since 2026-12-03: in replays of PB-19 and PB-21 it matched Sol on hidden
+  tests for about a fifth of the plan limit (EV-135). PB-55 is its first live item; if it does worse
+  there, the owner decides whether to go back. Fix rounds stay with the writer; fallback stays Sol.

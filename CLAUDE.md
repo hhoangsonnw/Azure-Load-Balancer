@@ -76,6 +76,7 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-11-28 | Learning items need no reviewer; FIX/BLOCK routes; Assist commits; worker restrictions in the spec header; push prompt text | orchestrator, routing, task-spec, tools, pb-reviewer, AGENTS.md | P1.1 audit, owner approved (EV-43, EV-44) |
 | 2026-12-01 | Project skills in `.claude/skills` are links to `.agents/skills` (one copy) | `.claude/skills` | Owner-approved repository cleanup (EV-101) |
 | 2026-12-01 | PB-48 runs in the risky tier | routing.md | State machine and concurrency; owner picked (EV-103) |
+| 2026-12-03 | Normal-tier writer `gpt-6.2-sol` medium → `gpt-6-luna` high; PB-55 is the trial | routing.md, orchestrator | Replay results; owner approved (EV-135) |
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·

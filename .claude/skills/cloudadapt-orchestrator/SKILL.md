@@ -60,7 +60,7 @@ Load the Orca guide once per session: `orca skills get orchestration`. Then:
 orca orchestration run-create --objective "PB-NN: <item>" --json
 # Execute (+ Assist in parallel), each in a child worktree off the PB branch:
 orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-exec \
-  --agent codex --model gpt-6.2-sol --effort <medium|high> --json
+  --agent codex --model <gpt-6-luna normal | gpt-6.2-sol risky> --effort high --json
 orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-assist \
   --agent antigravity --json
 orca orchestration check --wait --types "worker_done,escalation,question" --timeout-ms 900000 --json
@@ -119,6 +119,6 @@ whose output is merged and accepted; restart from the first missing one with a f
 ## Test scenarios
 - "what is HALB?" → direct answer, no Orca calls.
 - "do PB-01" → owner-led path, no worker-start.
-- "do PB-04" (normal) → plan, Execute (Sol medium), QA (Luna high), review (Sonnet, medium).
+- "do PB-04" (normal) → plan, Execute (Luna high), QA (Luna high), review (Sonnet, medium).
 - "do PB-10" (risky) → adds Sol high execute, adversarial (Sol xhigh), review (high).
 - Execute fails twice → fallback (Sol xhigh), then blocked + ask owner.
