@@ -60,11 +60,19 @@ Load the Orca guide once per session: `orca skills get orchestration`. Then:
 orca orchestration run-create --objective "PB-NN: <item>" --json
 # Execute (+ Assist in parallel), each in a child worktree off the PB branch:
 orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-exec \
-  --agent codex --model <gpt-6-luna normal | gpt-6.2-sol risky> --effort high --json
+  --base-branch pb-NN-short-name --agent codex --model <gpt-6-luna normal | gpt-6.2-sol risky> --effort high --json
 orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-assist \
-  --agent antigravity --json
+  --base-branch pb-NN-short-name --agent antigravity --json
+# Run this wait as a background command (see below):
 orca orchestration check --wait --types "worker_done,escalation,question" --timeout-ms 900000 --json
 ```
+Run `check --wait` with the Bash tool's `run_in_background`: 900000 ms is longer than the 600000 ms
+a foreground command may run. You are notified when it ends.
+
+Right after each child `worker-start`, confirm the new worktree holds the PB branch:
+`git -C <worktree> merge-base --is-ancestor pb-NN-short-name HEAD`. Without `--base-branch`, Orca
+based a child worktree on `main` (EV-137). If the check fails, fast-forward the child before the
+worker commits, or stop the worker.
 For every message: answer questions with `reply`, validate each `worker_done` against the expected
 Dispatch, then `worker-release` it before `check --ack`. Check `launch.effective` matches what you
 requested; record any mismatch, and write "model not reported" when the receipt shows none.
@@ -82,6 +90,9 @@ Then, sequentially in the PB worktree (`--worktree current`):
   `medium`. Risky tier: session model (no override), effort `high`.
 
 ## Failure and fallback
+- You plan and record; workers write. Make no code or test change yourself, deleting a test
+  included: send it to the owning worker. If the owner tells you to make one, say so in the EV entry.
+- Any code or test change after QA, by anyone, reruns QA before the review.
 - A worker reports `failed` or QA fails → retry once with the same tier and the failure output.
 - Reviewer returns `FIX` → send the findings to the owning worker (same tier), rerun QA if code
   changed, then re-review.
