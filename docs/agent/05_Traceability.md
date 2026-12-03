@@ -22,9 +22,9 @@ here exists and that none is missing.
 |---|---|---|---|
 | NFR-01 | AC-13, AC-18, AC-28, AC-42, AC-47, AC-52 | PB-13, PB-17, PB-25, PB-26, PB-28, PB-29, PB-47, PB-50, PB-54 | EV-51, EV-88, EV-93, EV-95 (partial) |
 | NFR-02 | AC-16, AC-42, AC-47 | PB-16, PB-47, PB-50 | EV-80, EV-93, EV-95 (partial) |
-| NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42, AC-46 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47, PB-49 | EV-25, EV-88, EV-93, EV-95 (partial), EV-112 |
+| NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42, AC-46 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47, PB-49 | EV-25, EV-88, EV-93, EV-95 (partial), EV-112, EV-144 |
 | NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52, AC-56 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54, PB-55 | EV-88, EV-93, EV-95 (partial), EV-137 (AC-56) |
-| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58, EV-124 (partial) |
+| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58, EV-124, EV-144 (partial) |
 | NFR-06 | AC-01, AC-16, AC-42 | PB-01, PB-16, PB-47 | EV-18, EV-80, EV-93, EV-95 (partial) |
 | NFR-07 | AC-40 | PB-41, PB-43 | |
 | NFR-08 | AC-40 | PB-41, PB-43 | |
@@ -34,7 +34,7 @@ here exists and that none is missing.
 | NFR-12 | AC-05, AC-43 | PB-05, PB-48 | EV-27, EV-108 |
 | NFR-13 | AC-25 | PB-08, PB-22 | EV-35 (two probes, partial), EV-132, EV-133 (new-worker case deferred, OQ-97) |
 | NFR-14 | AC-03, AC-11, AC-45, AC-51 | PB-03, PB-10, PB-48, PB-53 | EV-22, EV-39, EV-99 (partial), EV-108 |
-| NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21, PB-23 | EV-118, EV-129 (partial: the 5% run flag is PB-23) |
+| NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21, PB-23 | EV-118, EV-129, EV-144 |
 | NFR-16 | AC-34 | PB-33, PB-34, PB-35, PB-38 | |
 | NFR-17 | AC-02, AC-34, AC-36 | PB-02, PB-33, PB-34, PB-35, PB-37, PB-38 | EV-21 (partial) |
 | NFR-18 | AC-05, AC-46 | PB-04, PB-05, PB-06, PB-49 | EV-25, EV-27, EV-29 |
