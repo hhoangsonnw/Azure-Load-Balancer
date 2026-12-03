@@ -29,10 +29,10 @@ here exists and that none is missing.
 | NFR-07 | AC-40 | PB-41, PB-43 | |
 | NFR-08 | AC-40 | PB-41, PB-43 | |
 | NFR-09 | AC-08, AC-09, AC-19 | PB-08, PB-11, PB-18 | EV-35, EV-41, EV-45, EV-46, EV-49, EV-112 |
-| NFR-10 | AC-24, AC-30, AC-39 | PB-22, PB-28, PB-42 | |
+| NFR-10 | AC-24, AC-30, AC-39 | PB-22, PB-28, PB-42 | EV-132 (partial: AC-24 and the no-refusal rule; failover is PB-28) |
 | NFR-11 | AC-07, AC-10, AC-43, AC-44, AC-51 | PB-07, PB-09, PB-48, PB-53 | EV-30, EV-37, EV-99 (partial), EV-108 |
 | NFR-12 | AC-05, AC-43 | PB-05, PB-48 | EV-27, EV-108 |
-| NFR-13 | AC-25 | PB-08, PB-22 | EV-35 (two probes, partial) |
+| NFR-13 | AC-25 | PB-08, PB-22 | EV-35 (two probes, partial), EV-132, EV-133 (new-worker case deferred, OQ-97) |
 | NFR-14 | AC-03, AC-11, AC-45, AC-51 | PB-03, PB-10, PB-48, PB-53 | EV-22, EV-39, EV-99 (partial), EV-108 |
 | NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21, PB-23 | EV-118, EV-129 (partial: the 5% run flag is PB-23) |
 | NFR-16 | AC-34 | PB-33, PB-34, PB-35, PB-38 | |
