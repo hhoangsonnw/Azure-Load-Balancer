@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""Plan, run and score the PB-50 passive-health pilot using only the stdlib."""
+import argparse
+import hashlib
+import json
+import os
+import random
+import re
+import shlex
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SETTINGS = ["off"] + [f"f{f}-c{c}" for f in (2, 3, 5) for c in (2000, 5000, 10000)]
+POLICIES = ("rr", "lr", "lrt")
+BURSTS = ("pf3b2", "pf3b3", "pf3b5")
+SCENARIOS = ("pf1", "pf2", "pf3a", *BURSTS, "pf5", "pf6")
+
+
+def setting_config(setting):
+    return "config/proxy.compose.json" if setting == "off" else f"config/pb50/proxy-{setting}.json"
+
+
+def fault_parameters(seed):
+    rng = random.Random(int(seed))
+    return round(rng.uniform(0, 2), 3), round(rng.uniform(0, 10), 3)
+
+
+def scenarios(stage):
+    return SCENARIOS if stage == "selection" else SCENARIOS[:6] + ("pf6",)
+
+
+def plan(stage, advanced=None, prefix="pb50"):
+    if stage not in ("screening", "selection"):
+        raise ValueError("stage must be screening or selection")
+    settings = SETTINGS if stage == "screening" else ["off", *(advanced or [])]
+    if stage == "selection" and (len(settings) != 5 or len(set(settings)) != 5 or any(s not in SETTINGS for s in settings)):
+        raise ValueError("selection requires exactly four distinct advanced settings")
+    seeds = (101,) if stage == "screening" else range(201, 206)
+    result = []
+    for seed in seeds:
+        o, u = fault_parameters(seed)
+        for scenario in scenarios(stage):
+            pairs = [(policy, setting) for policy, count in scenario_policies(scenario) for setting in settings]
+            random.Random(f"{seed}:{scenario}").shuffle(pairs)
+            for policy, setting in pairs:
+                result.append(make_run(stage, scenario, policy, setting, seed, o, u, prefix=prefix))
+            if stage == "selection" and scenario == "pf6":
+                aa = [(p, "off") for p in POLICIES]
+                random.Random(f"{seed}:{scenario}:aa").shuffle(aa)
+                for policy, setting in aa:
+                    result.append(make_run(stage, scenario, policy, setting, seed, o, u, aa=True, prefix=prefix))
+    return result
+
+
+def scenario_policies(scenario):
+    if scenario in ("pf3a", *BURSTS):
+        return [(p, 1) for p in ("rr", "lr")]
+    return [(p, 1) for p in POLICIES]
+
+
+def run_id(stage, scenario, policy, setting, seed, aa=False, retry="r0", exposure="x0", prefix="pb50"):
+    value = f"{prefix}-{stage}-{scenario}-{policy}-{setting}-s{seed}"
+    if aa:
+        value += "-aa"
+    value += f"-{retry}-{exposure}"
+    assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", value)
+    return value
+
+
+def faults_for(scenario, o, u):
+    fmt = lambda x: f"{x:.3f}".rstrip("0").rstrip(".")
+    if scenario == "pf1": return "worker1:start:end"
+    if scenario == "pf2":
+        on = 5 + o
+        return f"worker1:{fmt(on)}:{fmt(on + 30 + u)}"
+    if scenario == "pf3a":
+        return ",".join(f"worker1:{fmt(5 + o + 5*i)}:{fmt(6 + o + 5*i)}" for i in range(10))
+    if scenario in BURSTS:
+        return f"worker1:{fmt(5 + o)}:{fmt(6 + o)},worker1:{fmt(30 + o)}:{fmt(31 + o)}"
+    if scenario == "pf5": return "worker1:start:end,worker2:start:end,worker3:start:end"
+    return ""
+
+
+def make_run(stage, scenario, policy, setting, seed, o, u, aa=False, retry="r0", exposure="x0", prefix="pb50"):
+    burst = scenario in BURSTS
+    return {"id": run_id(stage, scenario, policy, setting, seed, aa, retry, exposure, prefix),
+            "stage": stage, "scenario": scenario, "policy": policy, "setting": setting,
+            "seed": seed, "o": o, "u": u, "aa": aa, "retry": retry, "exposure": exposure,
+            "faults": faults_for(scenario, o, u), "min_success": 0 if scenario in ("pf1", "pf2", "pf5") else 10000,
+            "worker_config": "config/worker.fault-sample.json" if scenario in ("pf1", "pf2", "pf5") else
+                (f"config/pb50/worker-burst{scenario[-1]}.json" if burst else "config/worker.json"),
+            "settings_config": setting_config(setting)}
+
+
+def parse_time(value):
+    match=re.fullmatch(r"(.*T\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)",value)
+    if not match:raise ValueError(f"invalid RFC3339 event time: {value}")
+    base=datetime.fromisoformat(match.group(1)+match.group(3).replace("Z","+00:00"))
+    fraction=Decimal("0."+(match.group(2) or "0"))
+    return Decimal(int(base.timestamp()))+fraction
+
+
+def load_run(directory):
+    directory = Path(directory)
+    with (directory / "env.json").open() as f: env = json.load(f)
+    with (directory / "checks.json").open() as f: checks = json.load(f)
+    with (directory / "summary.json").open() as f: summary = json.load(f)
+    events = [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines() if line.strip()]
+    return {"env": env, "checks": checks, "summary": summary, "events": events}
+
+
+def threshold(setting):
+    return 0 if setting == "off" else int(setting[1:].split("-")[0])
+
+
+def cooldown(setting):
+    return 0 if setting == "off" else int(setting.split("c")[1])
+
+
+def rejected_settings(records, stage):
+    rejected = defaultdict(list)
+    for rec in records:
+        run, events = rec["run"], rec["events"]
+        setting = run["setting"]
+        cause = lambda rule, ev: rejected[setting].append({"rule": rule, "run_id": run["id"], "event": ev})
+        if run["scenario"] == "pf6":
+            for e in events:
+                if e["event"] == "ejected": cause("X-1", e); break
+        if run["scenario"] == "pf3a":
+            for injected, cleared, next_injected in fault_instances(events,"worker1"):
+                start=parse_time(injected["time"]);end=parse_time(next_injected["time"]) if next_injected else Decimal("Infinity")
+                failure_count=cleared.get("failed",0)
+                instance_exposed=failure_count==1 or (failure_count>=threshold(setting) and any(e["event"]=="ejected" and e.get("backend")=="worker1" and start<=parse_time(e["time"])<end for e in events))
+                if instance_exposed:
+                    for e in events:
+                        if e["event"]=="ejected" and e.get("backend")=="worker1" and start<=parse_time(e["time"])<end:cause("X-2",e);break
+        active = set(); probes = set()
+        for e in events:
+            b = e.get("backend")
+            if e["event"] == "ejected":
+                active.add(b)
+                if len(active) > 1: cause("X-3", e); break
+            elif e["event"] == "closed": active.discard(b)
+            if e["event"] == "probe_start":
+                if b in probes: cause("X-3", e); break
+                probes.add(b)
+            elif e["event"] == "probe_result": probes.discard(b)
+        if run["scenario"] in ("pf2", *BURSTS):
+            cleared = [e for e in events if e["event"] == "fault_cleared" and e.get("backend") == "worker1"]
+            for c in cleared:
+                end = parse_time(c["time"]) + 20
+                if any(e.get("backend") == "worker1" and e["event"] == "ejected" and parse_time(e["time"]) <= end and
+                       not any(x.get("backend") == "worker1" and x["event"] == "closed" and parse_time(e["time"]) <= parse_time(x["time"]) <= end for x in events)
+                       for e in events):
+                    cause("X-4", c); break
+    if stage == "selection":
+        # Paired PF6 P95 checks use each seed and policy; apply only when all A/A pairs pass.
+        grouped = defaultdict(dict)
+        for rec in records:
+            run = rec["run"]
+            if run["scenario"] == "pf6": grouped[(run["policy"], run["seed"])][run["setting"] + ("-aa" if run["aa"] else "")] = rec
+        tol_by_pair, aa_ok = {}, True
+        for (policy, seed), pair in grouped.items():
+            off = pair.get("off")
+            if not off: continue
+            base = Decimal(str(off["p95"]))
+            tol = max(abs(base) * Decimal("0.05"), Decimal("0.1"))
+            for key, value in pair.items():
+                if key.endswith("-aa") and abs(Decimal(str(value["p95"])) - base) >= tol: aa_ok = False
+            tol_by_pair[(policy, seed)] = tol
+        if aa_ok:
+            all_settings = {r["run"]["setting"] for r in records if r["run"]["scenario"] == "pf6" and r["run"]["setting"] != "off"}
+            for setting in all_settings:
+                for policy in POLICIES:
+                    deltas = []
+                    for (candidate_policy, seed), pair in grouped.items():
+                        if candidate_policy != policy: continue
+                        off, val = pair.get("off"), pair.get(setting)
+                        if off and val: deltas.append(Decimal(str(val["p95"])) - Decimal(str(off["p95"])) - tol_by_pair[(policy, seed)])
+                    if deltas and statistics.median(deltas) > 0:
+                        rejected[setting].append({"rule":"X-5", "run_id": next(r["run"]["id"] for r in records if r["run"]["scenario"]=="pf6" and r["run"]["policy"]==policy and r["run"]["setting"]==setting)})
+        else:
+            return rejected, "A/A pairs exceed tolerance; owner must decide"
+    return rejected, None
+
+
+def metrics_for(run, data, row):
+    events = data["events"]
+    s = data["summary"].get("metrics", {})
+    def value(key):
+        item = s.get(key)
+        return item.get("count", 0) if item else 0
+    attempts = value('http_reqs{scenario:measure}')
+    successes = value('measured_successful_requests')
+    p95=row.get("p95_ms")
+    if getattr(p95,"value",None)=="unavailable":p95=None
+    return {"attempts": attempts, "successes": successes,
+            "F": 1 - successes / attempts if attempts else None,
+            "p95": p95,
+            "events": events}
+
+
+def exposed(run, events):
+    if run["scenario"] in ("pf1", "pf2", "pf5"):
+        cleared=[e for e in events if e["event"]=="fault_cleared"]
+        expected=3 if run["scenario"]=="pf5" else 1
+        return len(cleared)==expected and all(e.get("received", 0)>=1 for e in cleared)
+    if run["scenario"] not in ("pf3a", *BURSTS): return True
+    n = 1 if run["scenario"] == "pf3a" else int(run["scenario"][-1])
+    instances=fault_instances(events,"worker1")
+    if len(instances)!=(10 if run["scenario"]=="pf3a" else 2):return False
+    for injected, off, next_injected in instances:
+        failed = off.get("failed", 0)
+        start = parse_time(injected["time"])
+        end = parse_time(next_injected["time"]) if next_injected else Decimal("Infinity")
+        has_ejection=any(e["event"]=="ejected" and e.get("backend")=="worker1" and start<=parse_time(e["time"])<end for e in events)
+        if failed == n or (failed >= threshold(run["setting"]) and has_ejection):
+            continue
+        return False
+    return True
+
+
+def fault_instances(events, backend):
+    injected=[e for e in events if e["event"]=="fault_injected" and e.get("backend")==backend]
+    cleared=[e for e in events if e["event"]=="fault_cleared" and e.get("backend")==backend]
+    return [(on,cleared[i],injected[i+1] if i+1<len(injected) else None) for i,on in enumerate(injected) if i<len(cleared)]
+
+
+def score_values(records, stage):
+    settings = sorted({r["run"]["setting"] for r in records}, key=lambda x:(-threshold(x), cooldown(x)))
+    rejected, aa_reason = rejected_settings(records, stage)
+    # F averages six persistent runs; R weights four scenario means equally.
+    per = defaultdict(list)
+    for r in records:
+        run = r["run"]
+        data = r
+        if run["scenario"] in ("pf1", "pf2") and run["policy"] in POLICIES:
+            per[(run["setting"], run["seed"], "F")].append(data["F"])
+        if run["scenario"] in ("pf2", *BURSTS):
+            cleared = [e for e in data["events"] if e["event"] == "fault_cleared" and e.get("backend") == "worker1"]
+            values=[]
+            for c in cleared:
+                values.append(excluded_ready_fraction(data["events"],parse_time(c["time"])))
+            if values: per[(run["setting"],run["seed"],run["scenario"],run["policy"])]=[statistics.mean(values)]
+    rows={}
+    for setting in settings:
+        f_rep=[]; r_rep=[]; j_rep=[]
+        seeds=sorted({r["run"]["seed"] for r in records if r["run"]["setting"]==setting})
+        for seed in seeds:
+            fvals=[x for key,vals in per.items() if len(key)==3 and key[0]==setting and key[1]==seed and key[2]=="F" for x in vals]
+            f=statistics.mean(fvals) if fvals else None
+            rvals=[]
+            for scenario in ("pf2",*BURSTS):
+                vals=[x for key,v in per.items() if len(key)==4 and key[0]==setting and key[1]==seed and key[2]==scenario for x in v]
+                if vals:rvals.append(statistics.mean(vals))
+            r=statistics.mean(rvals) if len(rvals)==4 else None
+            if f is not None:f_rep.append(f)
+            if r is not None:r_rep.append(r)
+            if f is not None and r is not None:j_rep.append(.5*f/.001 + .5*r/.05)
+        rows[setting]={"F":statistics.median(f_rep) if f_rep else None,"R":statistics.median(r_rep) if r_rep else None,
+                       "J":statistics.median(j_rep) if j_rep else None,"J_min":min(j_rep) if j_rep else None,
+                       "J_max":max(j_rep) if j_rep else None,"J_by_repetition":j_rep,"rejections":rejected.get(setting,[])}
+    return rows, rejected, aa_reason
+
+
+def excluded_ready_fraction(events, start):
+    end=start+Decimal(20); excluded=False; ready=False; cursor=start; overlap=Decimal(0)
+    ordered=sorted(events,key=lambda e:parse_time(e["time"]))
+    for event in ordered:
+        backend=event.get("backend")
+        at=parse_time(event["time"])
+        if event["event"]=="readiness_changed" and backend=="worker1" and at <= start:
+            ready=event.get("ready",False)
+        if event["event"]=="ejected" and backend=="worker1" and at <= start:excluded=True
+        if event["event"]=="closed" and backend=="worker1" and at <= start:excluded=False
+    for event in ordered:
+        at=parse_time(event["time"])
+        if at < start:continue
+        if at >= end:break
+        if excluded and ready:overlap+=at-cursor
+        cursor=at
+        if event.get("backend")=="worker1":
+            if event["event"]=="ejected":excluded=True
+            elif event["event"]=="closed":excluded=False
+            elif event["event"]=="readiness_changed":ready=event.get("ready",False)
+    if excluded and ready:overlap+=end-cursor
+    return float(min(Decimal(20),overlap)/Decimal(20))
+
+
+def pareto(rows, rejected):
+    eligible=[s for s,v in rows.items() if s != "off" and not rejected.get(s) and v["F"] is not None and v["R"] is not None]
+    return [b for b in eligible if not any(a != b and rows[a]["F"] <= rows[b]["F"] and rows[a]["R"] <= rows[b]["R"] and
+            (rows[a]["F"] < rows[b]["F"] or rows[a]["R"] < rows[b]["R"]) for a in eligible)]
+
+
+def choose(stage, rows, rejected, aa_reason):
+    viable=pareto(rows,rejected)
+    order=lambda s:(-threshold(s),cooldown(s))
+    if not viable:return {"choice":None,"reason":"no settings pass rejection and Pareto rules","advanced":[]}
+    if stage=="screening":
+        advanced=sorted(viable,key=lambda s:(rows[s]["J"],order(s)))[:4]
+        return {"choice":None,"reason":None,"advanced":advanced}
+    if aa_reason:return {"choice":None,"reason":aa_reason,"advanced":[]}
+    best=min(viable,key=lambda s:(rows[s]["J"],order(s)))
+    ties=[s for s in viable if len(rows[s]["J_by_repetition"]) == len(rows[best]["J_by_repetition"]) and
+          all(a-b < .5 for a,b in zip(rows[s]["J_by_repetition"],rows[best]["J_by_repetition"]))]
+    for s in viable:
+        if s not in ties and sum(a<b for a,b in zip(rows[s]["J_by_repetition"],rows[best]["J_by_repetition"]))>=2:
+            return {"choice":None,"reason":f"inconsistent: {s} beats {best} in at least two repetitions","advanced":[]}
+    return {"choice":min(ties,key=order),"reason":None,"advanced":[]}
+
+
+def host_ready():
+    probe = os.environ.get("HOST_PROBE")
+    if probe:
+        result=subprocess.run(shlex.split(probe),capture_output=True,text=True)
+        if result.returncode: return False,"host probe failed"
+        try: state=json.loads(result.stdout)
+        except ValueError:return False,"HOST_PROBE must print JSON with ac_power and load1"
+        ac,load=state.get("ac_power") is True,float(state.get("load1",99))
+    else:
+        try: batt=subprocess.run(["pmset","-g","batt"],capture_output=True,text=True,check=True).stdout
+        except (OSError,subprocess.CalledProcessError):return False,"pmset -g batt unavailable; waiting for AC Power"
+        ac="AC Power" in batt
+        try:load=os.getloadavg()[0]
+        except OSError:return False,"1-minute load unavailable"
+    return (True,"ready") if ac and load < 6 else (False,"waiting for AC Power" if not ac else f"waiting for 1-minute load below 6 (now {load:g})")
+
+
+def execute(command, env):
+    pilot=os.environ.get("PILOT_COMMAND", "experiments/pilot.sh")
+    args=shlex.split(pilot)+[command["id"]]
+    child=dict(os.environ, RATE="2050", DURATION="70s", WARMUP="30s", VUS="50", MIX="light", TARGET="http://proxy:8080", WEAK="none",
+               SCENARIO="pb50-"+command["scenario"], SEED=str(command["seed"]), POLICY=command["policy"], MIN_SUCCESS=str(command["min_success"]),
+               FAULTS=command["faults"], PROXY_CONFIG=command["settings_config"], WORKER_CONFIG=command["worker_config"], RESULTS=env["results"])
+    log=Path(env["root"])/env["results"]/command["id"]
+    log.parent.mkdir(parents=True,exist_ok=True)
+    with (log.parent/(command["id"]+".driver.log")).open("w") as output:
+        return subprocess.run(args,cwd=env["root"],env=child,stdout=output,stderr=subprocess.STDOUT).returncode
+
+
+def run_stage(stage, root, results, prefix, match):
+    scorepath=Path(root)/results/f"{prefix}-screening-score.json"
+    advanced=None
+    if stage=="selection":
+        if not scorepath.exists():raise ValueError("selection requires screening score JSON")
+        advanced=json.loads(scorepath.read_text()).get("advanced",[])
+    runs=plan(stage,advanced,prefix)
+    if match:runs=[x for x in runs if match in x["id"]]
+    env={"root":root,"results":results}
+    seen=set(); total=len(runs)
+    for index, command in enumerate(runs,1):
+        if command["id"] in seen:continue
+        seen.add(command["id"])
+        folder=Path(root)/results/command["id"]
+        valid=folder.exists() and valid_folder(folder)
+        if not valid and not folder.exists():
+            while True:
+                ok,why=host_ready()
+                if ok:break
+                print(f"{index}/{total} {command['id']}: {why}",flush=True);time.sleep(5)
+            code=execute(command,env)
+            valid=folder.exists() and valid_folder(folder)
+        if not valid:
+            retry=dict(command,id=run_id(stage,command["scenario"],command["policy"],command["setting"],command["seed"],command["aa"],"r1",command["exposure"],prefix))
+            if not valid_folder(Path(root)/results/retry["id"]):
+                ok,why=host_ready()
+                while not ok:print(f"waiting: {why}",flush=True);time.sleep(5);ok,why=host_ready()
+                execute(retry,env)
+            require_retry_success(command["id"],retry["id"],valid_folder(Path(root)/results/retry["id"]))
+            command=retry
+        print(f"{index}/{total} {command['id']}: valid",flush=True)
+    if match:
+        return
+    records=[]
+    for command in runs:
+        actual=dict(command)
+        retry_id=run_id(stage,command["scenario"],command["policy"],command["setting"],command["seed"],command["aa"],"r1",command["exposure"],prefix)
+        if valid_folder(Path(root)/results/retry_id):actual["id"]=retry_id
+        folder=Path(root)/results/actual["id"]
+        if valid_folder(folder):
+            data=load_run(folder)
+            records.append({"run":actual,"events":data["events"]})
+    already_rejected,_=rejected_settings(records,stage)
+    rejected_names={s for s,causes in already_rejected.items() if any(c["rule"] in ("X-1","X-2","X-3","X-4") for c in causes)}
+    for (scenario,policy,seed), block in exposure_repeat_targets(records, rejected_names):
+        replacements=[]
+        for original in block:
+            repeat=dict(original)
+            repeat["exposure"]="x1"
+            repeat["id"]=run_id(stage,scenario,policy,original["setting"],seed,original["aa"],"r0","x1",prefix)
+            folder=Path(root)/results/repeat["id"]
+            if not valid_folder(folder):
+                while True:
+                    ok,why=host_ready()
+                    if ok:break
+                    print(f"waiting: {why}",flush=True);time.sleep(5)
+                code=execute(repeat,env)
+                if not valid_folder(folder):
+                    retry=dict(repeat,id=run_id(stage,scenario,policy,original["setting"],seed,original["aa"],"r1","x1",prefix))
+                    while True:
+                        ok,why=host_ready()
+                        if ok:break
+                        print(f"waiting: {why}",flush=True);time.sleep(5)
+                    execute(retry,env)
+                    folder=Path(root)/results/retry["id"]
+                    require_retry_success(repeat["id"],retry["id"],valid_folder(folder))
+                    repeat=retry
+            data=load_run(folder)
+            replacements.append({"run":repeat,"events":data["events"]})
+        failed=[r["run"]["id"] for r in replacements if not exposed(r["run"],r["events"])]
+        if failed:
+            raise RuntimeError(f"insufficient exposure after -x1 repeat for {scenario}/{policy}/seed{seed}: {', '.join(failed)}")
+
+
+def valid_folder(folder):
+    try:return json.loads((folder/"checks.json").read_text()).get("run_valid") is True
+    except (OSError,ValueError):return False
+
+
+def require_retry_success(first_id, retry_id, valid):
+    if not valid:
+        raise RuntimeError(f"invalid runs {first_id} and {retry_id}")
+
+
+def exposure_repeat_targets(records, rejected_settings):
+    """Return blocks whose paired exposure is incomplete, unless already rejected."""
+    blocks=defaultdict(list)
+    for record in records:
+        run=record["run"]
+        if run.get("scenario") in ("pf1","pf2","pf5", "pf3a", *BURSTS):
+            blocks[(run["scenario"],run["policy"],run["seed"])].append(record)
+    targets=[]
+    for key,block in blocks.items():
+        insufficient=[r for r in block if not exposed(r["run"],r["events"])]
+        if insufficient and not all(r["run"]["setting"] in rejected_settings for r in insufficient):
+            targets.append((key,[r["run"] for r in block]))
+    return targets
+
+
+def score_stage(stage, root, results, prefix):
+    scorepath=Path(root)/results/f"{prefix}-{stage}-score.json"
+    if scorepath.exists() or scorepath.with_suffix(".md").exists():raise FileExistsError(f"refusing to overwrite score files for {prefix}-{stage}")
+    records=[]
+    csvpath=Path(root)/results/"runs.csv"
+    if not csvpath.exists():raise ValueError(f"missing planned run table: {csvpath}")
+    from runs import read_runs
+    table={row["run_id"]:row for row in read_runs(csvpath)}
+    advanced=None
+    if stage=="selection":
+        advanced=json.loads((Path(root)/results/f"{prefix}-screening-score.json").read_text()).get("advanced",[])
+    expected=plan(stage,advanced,prefix)
+    for run in expected:
+        if run["id"] not in table:raise ValueError(f"missing planned scored run {run['id']}")
+        candidates=[run["id"]]
+        candidates.insert(0,run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r1","x1",prefix))
+        candidates.insert(1,run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r0","x1",prefix))
+        candidates.insert(2,run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r1","x0",prefix))
+        scored_id=next((candidate for candidate in candidates if candidate in table and valid_folder(Path(root)/results/candidate)),None)
+        if scored_id is None:raise ValueError(f"missing planned scored run {run['id']} or a valid replacement")
+        run=dict(run,id=scored_id)
+        folder=Path(root)/results/scored_id
+        data=load_run(folder)
+        if data["checks"].get("run_valid") is not True:continue
+        metrics=metrics_for(run,data,table[scored_id])
+        records.append({"run":run,**metrics,"events":data["events"],"data":data})
+    rows,rejected,aa_reason=score_values(records,stage)
+    result=choose(stage,rows,rejected,aa_reason)
+    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[]}
+    for record in records:out["runs"].append(report_run(record))
+    scorepath.parent.mkdir(parents=True,exist_ok=True)
+    # Exclusive create protects pilot evidence and scores from accidental replacement.
+    with scorepath.open("x") as f:json.dump(out,f,indent=2);f.write("\n")
+    md=scorepath.with_suffix(".md")
+    with md.open("x") as f:
+        f.write(f"# PB-50 {stage} score\n\n")
+        f.write("| Setting | F | R | J | J range | Rejections |\n|---|---:|---:|---:|---:|---|\n")
+        for setting,row in rows.items():f.write(f"| {setting} | {fmt(row['F'])} | {fmt(row['R'])} | {fmt(row['J'])} | {fmt(row['J_min'])}–{fmt(row['J_max'])} | {', '.join(x['rule']+' '+x['run_id'] for x in row['rejections']) or '—'} |\n")
+        if stage=="screening":f.write("\nAdvanced: "+(", ".join(result["advanced"]) or "none")+"\n")
+        else:f.write("\nChoice: "+str(result["choice"] or "none")+(" — "+result["reason"] if result["reason"] else "")+"\n")
+    return out
+
+
+def fmt(value):return "unavailable" if value is None else f"{value:.6g}"
+
+
+def report_run(rec):
+    run=rec["run"]; events=rec["events"]
+    faults=[]
+    for e in events:
+        if e["event"] in ("fault_injected","fault_cleared"):
+            faults.append({k:e.get(k) for k in ("event","backend","requested_time","time","difference_ms","received","failed")})
+    streak=[e.get("failures") for e in events if e["event"] in ("streak_reset","ejected")]
+    report={"run_id":run["id"],"seed":run["seed"],"o":run["o"],"u":run["u"],"requested_observed_faults":faults,
+            "received_failed":[{ "backend":e.get("backend"),"received":e.get("received"),"failed":e.get("failed")} for e in events if e["event"]=="fault_cleared"],
+            "failure_run_lengths":streak,"exposed":exposed(run,events),"attempts":rec["attempts"],"successes":rec["successes"],"F":rec["F"],
+            "p95":float(rec["p95"]) if rec["p95"] is not None else "unavailable"}
+    if run["scenario"]=="pf5":
+        metrics=rec["data"]["summary"].get("metrics",{})
+        def count(name): return metrics.get(name,{}).get("count",0)
+        report["pf5"]={"scheduled_attempts_plus_dropped":rec["attempts"]+count("dropped_iterations{scenario:measure}"),
+            "completed_iterations":count("iterations"),"failures":rec["attempts"]-rec["successes"],
+            "dropped":count("dropped_iterations{scenario:measure}"),
+            "ejections":sum(e["event"]=="ejected" for e in events),
+            "ejection_blocked":sum(e["event"]=="ejection_blocked" for e in events),
+            "probe_results":{outcome:sum(e["event"]=="probe_result" and e.get("outcome")==outcome for e in events)
+                             for outcome in sorted({e.get("outcome") for e in events if e["event"]=="probe_result"})},
+            "fail_open_events":[e for e in events if e["event"] in ("fail_open_start","fail_open_end")],
+            "backend_state_seconds":state_seconds(events)}
+    return report
+
+
+def state_seconds(events):
+    starts=[parse_time(e["time"]) for e in events if e["event"]=="run_start"]
+    ends=[parse_time(e["time"]) for e in events if e["event"]=="run_end"]
+    if not starts or not ends:return {}
+    begin,end=starts[0],ends[-1]; result={}
+    for backend in ("worker1","worker2","worker3"):
+        excluded=False; last=begin; excluded_s=0
+        for e in events:
+            if e.get("backend")!=backend or e["event"] not in ("ejected","closed"):continue
+            now=min(end,max(begin,parse_time(e["time"])))
+            if excluded:excluded_s+=max(0,now-last)
+            excluded=e["event"]=="ejected";last=now
+        if excluded:excluded_s+=max(0,end-last)
+        result[backend]={"closed":float(max(0,end-begin-excluded_s)),"excluded":float(excluded_s)}
+    return result
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("command",choices=("plan","run","score"));parser.add_argument("stage",choices=("screening","selection"))
+    parser.add_argument("--prefix",default="pb50");parser.add_argument("--results",default="results/pilot",choices=("results/pilot","results/raw"));parser.add_argument("--match")
+    args=parser.parse_args()
+    try:
+        if args.command=="plan":
+            advanced=None
+            if args.stage=="selection":
+                score=Path(args.results)/f"{args.prefix}-screening-score.json"
+                if score.exists():advanced=json.loads(score.read_text()).get("advanced")
+                elif os.environ.get("PB50_ADVANCED"):advanced=os.environ["PB50_ADVANCED"].split(",")
+                else:advanced=SETTINGS[1:5]
+            runs=plan(args.stage,advanced,args.prefix)
+            for i,r in enumerate(runs,1):print(f"{i}/{len(runs)} {r['id']} {r['faults']}")
+            print(f"total: {len(runs)} runs")
+        elif args.command=="run":run_stage(args.stage,str(ROOT),args.results,args.prefix,args.match)
+        else:score_stage(args.stage,str(ROOT),args.results,args.prefix)
+    except (OSError,ValueError,RuntimeError) as exc:
+        print(f"pb50: {exc}",file=sys.stderr);return 1
+    return 0
+
+if __name__=="__main__":sys.exit(main())

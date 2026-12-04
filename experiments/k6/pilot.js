@@ -7,6 +7,10 @@ import { Counter, Trend } from 'k6/metrics';
 
 const measuredSuccessfulRequests = new Counter('measured_successful_requests');
 const measuredSuccessDuration = new Trend('measured_success_duration', true);
+const minSuccess = __ENV.MIN_SUCCESS || '10000';
+if (minSuccess !== '10000' && minSuccess !== '0') {
+  throw new Error(`MIN_SUCCESS must be 10000 or 0: ${minSuccess}`);
+}
 
 const mix = __ENV.MIX || 'light';
 let seed = 0;
@@ -70,6 +74,10 @@ export const options = {
   },
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(50)', 'p(95)', 'p(99)'],
 };
+
+if (minSuccess === '0') {
+  options.thresholds.measured_successful_requests = ['count>=0'];
+}
 
 export default function () {
   if (scenario.name === 'measure' && scenario.iterationInTest === 0) {

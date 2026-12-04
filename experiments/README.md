@@ -181,3 +181,19 @@ The weak-worker pilot compared three methods for making worker1 weak under contr
 ## Not checked yet
 - `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
 - Make no performance claim.
+
+## PB-50 passive-health selection
+
+The planner owns screening and selection run order; do not start either campaign until the planner asks.
+The default results directory is `results/pilot`.
+
+```sh
+python3 experiments/analysis/pb50.py plan screening
+caffeinate -i python3 experiments/analysis/pb50.py run screening
+python3 experiments/analysis/pb50.py score screening
+python3 experiments/analysis/pb50.py plan selection
+caffeinate -i python3 experiments/analysis/pb50.py run selection
+python3 experiments/analysis/pb50.py score selection
+```
+
+Use `--prefix <name>`, `--results results/raw`, and `--match <substring>` for a bounded smoke run. The host must be on AC power and its 1-minute load below 6 before every run. Scores refuse to overwrite existing files.

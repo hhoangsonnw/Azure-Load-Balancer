@@ -119,6 +119,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "missing-duration", env: "DURATION=", diagnostic: "DURATION", exit: 2},
 		{name: "invalid-duration", env: "DURATION=1m", diagnostic: "DURATION", exit: 2},
 		{name: "zero-duration", env: "DURATION=0s", diagnostic: "DURATION", exit: 2},
+		{name: "invalid-min-success", env: "MIN_SUCCESS=1", diagnostic: "MIN_SUCCESS", exit: 2},
 		{name: "short-warmup", env: "WARMUP=29s", diagnostic: "WARMUP", exit: 2},
 		{name: "long-warmup", env: "WARMUP=61s", diagnostic: "WARMUP", exit: 2},
 		{name: "fractional-warmup", env: "WARMUP=30.5s", diagnostic: "WARMUP", exit: 2},
@@ -139,6 +140,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "light-hex-seed", env: "SEED=0x2"},
 		{name: "weak-a", env: "WEAK=a"},
 		{name: "success"},
+		{name: "min-success-zero", env: "MIN_SUCCESS=0"},
 		{name: "pilot-results", env: "RESULTS=results/pilot"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
@@ -433,6 +435,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 	wantSeed, wantScenario := "1", "pilot"
 	target, mix := "http://proxy:8080", "light"
 	proxyConfig, workerConfig := "config/proxy.compose.json", "config/worker.json"
+	minSuccess := "10000"
 	switch name {
 	case "light-hex-seed":
 		seed, wantSeed = "0x2", `"0x2"`
@@ -441,9 +444,11 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		wantSeed, wantScenario = "0", "Smoke.A-1"
 		target, mix = "http://worker2:8080", "e04"
 		proxyConfig, workerConfig = "config/custom proxy.json", "config/custom worker.json"
+	case "min-success-zero":
+		minSuccess = "0"
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
-		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
+		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " -e MIN_SUCCESS=" + minSuccess + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
 	if !strings.Contains(trace, wantRun) || !strings.Contains(trace, "seed="+seed+"\n") ||
 		!strings.Contains(trace, "http://127.0.0.1:18080/light\n"+wantRun) {
 		t.Fatalf("unexpected pilot invocation:\n%s", trace)
@@ -469,6 +474,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 			Seed                                        json.RawMessage
 			Rate                                        int `json:"rate_per_s"`
 			VUs                                         int
+			MinSuccess                                  int `json:"min_success"`
 			Faults                                      *string
 			ProxyConfig                                 string `json:"proxy_config"`
 			WorkerConfig                                string `json:"worker_config"`
@@ -495,7 +501,11 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		docker.NCPU != 8 || docker.MemTotalBytes != 8589934592 {
 		t.Errorf("unexpected Docker metadata: %+v", docker)
 	}
-	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed ||
+	minSuccessValue := 10000
+	if name == "min-success-zero" {
+		minSuccessValue = 0
+	}
+	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed || load.MinSuccess != minSuccessValue ||
 		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
 		load.Faults == nil || *load.Faults != "" || load.ProxyConfig != proxyConfig || load.WorkerConfig != workerConfig {
 		t.Errorf("unexpected load metadata: %+v", load)
