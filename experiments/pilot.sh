@@ -21,6 +21,16 @@ MIX=${MIX-light}
 PROXY_CONFIG=${PROXY_CONFIG-config/proxy.compose.json}
 WORKER_CONFIG=${WORKER_CONFIG-config/worker.json}
 FAULTS=${FAULTS-}
+RESULTS=${RESULTS-results/raw}
+case $RESULTS in
+    results/raw|results/pilot) ;;
+    *) fail 2 'RESULTS must be results/raw or results/pilot' ;;
+esac
+if [[ $RESULTS == results/pilot ]]; then
+    export CLOUDADAPT_PILOT_RESULTS_DIR=../results/pilot
+else
+    export CLOUDADAPT_PILOT_RESULTS_DIR=../results/raw
+fi
 export CLOUDADAPT_PILOT_PROXY_CONFIG=$PROXY_CONFIG CLOUDADAPT_PILOT_WORKER_CONFIG=$WORKER_CONFIG
 decimal_seed='^(0|[1-9][0-9]*)$'
 case $TARGET in
@@ -47,8 +57,13 @@ scenario=${SCENARIO-pilot}
 name=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 raw=$root/results/raw
-run_dir=$raw/$name
-csv=$root/results/runs.csv
+results_root=$root/$RESULTS
+run_dir=$results_root/$name
+if [[ $RESULTS == results/pilot ]]; then
+    csv=$results_root/runs.csv
+else
+    csv=$root/results/runs.csv
+fi
 env_file=$run_dir/env.json
 summary_file=$run_dir/summary.json
 
@@ -58,6 +73,7 @@ check_folder() {
 
 check_folder
 # The Compose project and its published ports are shared by every run name.
+mkdir -p "$raw" "$results_root"
 lock=$raw/.pilot-lock
 mkdir "$lock" || fail 1 "Cannot acquire the pilot lock: $lock"
 runrecord=$lock/runrecord

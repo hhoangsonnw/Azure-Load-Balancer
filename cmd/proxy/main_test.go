@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -299,6 +300,34 @@ func TestComposeConfigParity(t *testing.T) {
 		if backend.Weight != host.Backends[i].Weight {
 			t.Errorf("Compose backend %d weight = %d, want %d", i, backend.Weight, host.Backends[i].Weight)
 		}
+	}
+}
+
+func TestTwoWorkerConfig(t *testing.T) {
+	read := func(path string) map[string]any {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config map[string]any
+		if err := json.Unmarshal(data, &config); err != nil {
+			t.Fatal(err)
+		}
+		return config
+	}
+	compose := read("../../config/proxy.compose.json")
+	two := read("../../config/proxy.two-workers.json")
+	if _, exists := two["passive_health"]; exists {
+		t.Fatal("two-worker config must not enable passive health")
+	}
+	composeBackends := compose["backends"].([]any)
+	if len(composeBackends) != 3 {
+		t.Fatalf("compose backends = %d, want 3", len(composeBackends))
+	}
+	compose["backends"] = composeBackends[:2]
+	if !reflect.DeepEqual(two, compose) {
+		t.Fatalf("two-worker config differs beyond removing worker3:\n got: %#v\nwant: %#v", two, compose)
 	}
 }
 
