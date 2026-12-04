@@ -78,6 +78,76 @@ class PB50PlanTests(unittest.TestCase):
         self.assertEqual({r["setting"] for r in repeats[0][1]},{"f3-c2000","off"})
         self.assertEqual(pb50.exposure_repeat_targets(block,{"f3-c2000"}),[])
 
+    def test_selection_exposure_rejection_does_not_require_p95(self):
+        rec=record(scenario="pf6",events=[ev("ejected",2)])
+        rec.pop("p95")
+        rejected,_=pb50.rejected_settings([rec],"selection")
+        self.assertIn("X-1",[item["rule"] for item in rejected["f2-c2000"]])
+
+    def test_selection_allows_one_to_four_advanced_settings(self):
+        for count,want in ((1,215),(2,315),(4,515)):
+            with self.subTest(count=count):
+                self.assertEqual(len(pb50.plan("selection",pb50.SETTINGS[1:count+1])),want)
+        with self.assertRaisesRegex(ValueError,"one to four"):
+            pb50.plan("selection",[])
+
+    def test_rejected_insufficient_exposure_is_not_repeated(self):
+        insufficient=[ev("fault_injected",5),ev("fault_cleared",6,received=1,failed=1),
+                      ev("fault_injected",30),ev("fault_cleared",31,received=1,failed=1)]
+        remaining=[record(setting="f3-c2000",scenario="pf3b3",events=insufficient)]
+        self.assertEqual(pb50.unrejected_insufficient(remaining,{"f3-c2000"}),[])
+
+    def test_original_run_rejection_survives_repeat_scoring(self):
+        original=record(setting="f2-c2000",scenario="pf6",events=[ev("ejected",2)])
+        repeated=record(setting="f2-c2000",scenario="pf6",events=[])
+        repeated["run"]["id"]="repeat-x1"
+        rows={"f2-c2000":{"rejections":[]}}
+        pb50.merge_rejections(rows,{},[original,repeated],"selection")
+        self.assertEqual(rows["f2-c2000"]["rejections"][0]["rule"],"X-1")
+
+    def test_execute_refuses_existing_driver_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            run=pb50.make_run("screening","pf1","rr","off",101,1,1,prefix="safe")
+            logs=Path(d,"results/raw")
+            logs.mkdir(parents=True)
+            log=logs/(run["id"]+".driver.log")
+            log.write_text("preserve me")
+            with self.assertRaisesRegex(FileExistsError,"refusing to overwrite"):
+                pb50.execute(run,{"root":d,"results":"results/raw"})
+            self.assertEqual(log.read_text(),"preserve me")
+
+    def test_repeated_block_scores_only_repeats_without_original_row(self):
+        run=pb50.make_run("selection","pf2","rr","f2-c2000",201,1,2)
+        candidates=pb50.score_candidate_ids(run,"pb50",True)
+        self.assertEqual(candidates,[pb50.run_id("selection","pf2","rr","f2-c2000",201,retry="r1",exposure="x1"),
+                                     pb50.run_id("selection","pf2","rr","f2-c2000",201,retry="r0",exposure="x1")])
+        self.assertTrue(all("-x1" in candidate for candidate in candidates))
+
+    def test_raw_results_reads_root_run_table(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d,"results").mkdir()
+            Path(d,"results/runs.csv").write_text("run_id\n")
+            with self.assertRaisesRegex(ValueError,"missing planned scored run"):
+                pb50.score_stage("screening",d,"results/raw","rawtest")
+
+    def test_score_rejects_missing_planned_component(self):
+        with self.assertRaisesRegex(ValueError,"missing pf1/lr F value"):
+            pb50.score_values([record(scenario="pf1")],"screening")
+
+    def test_pf5_report_uses_measured_count_and_unavailable_metrics(self):
+        rec=record(scenario="pf5",events=[],p95=None)
+        rec.update({"attempts":None,"successes":None,"F":None})
+        rec["run"].update({"o":1,"u":2})
+        rec["data"]={"summary":{"metrics":{"iterations":{"count":999},
+            "http_reqs{scenario:measure}":{"count":12}}}}
+        full_report=pb50.report_run(rec)
+        report=full_report["pf5"]
+        self.assertEqual(report["completed_iterations"],12)
+        self.assertEqual(report["dropped"],"unavailable")
+        self.assertEqual(report["scheduled_attempts_plus_dropped"],"unavailable")
+        self.assertEqual((full_report["attempts"],full_report["successes"],full_report["F"]),
+                         ("unavailable","unavailable","unavailable"))
+
 
 class PB50ScoreTests(unittest.TestCase):
     def test_summary_counts(self):
@@ -93,10 +163,14 @@ class PB50ScoreTests(unittest.TestCase):
         records=[]
         for scenario in ("pf1","pf2"):
             for policy in pb50.POLICIES:
-                records.append(record(scenario=scenario,policy=policy,events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",5,received=1,failed=1)]))
-        for scenario in ("pf2",*pb50.BURSTS):
-            for policy in (("rr","lr","lrt") if scenario=="pf2" else ("rr","lr")):
-                records.append(record(scenario=scenario,policy=policy,events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",5,received=1,failed=1),ev("ejected",6),ev("closed",11)]))
+                events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",5,received=1,failed=1)]
+                if scenario=="pf2":events.extend([ev("ejected",6),ev("closed",11)])
+                records.append(record(scenario=scenario,policy=policy,events=events))
+        for scenario in pb50.BURSTS:
+            for policy in ("rr","lr"):
+                records.append(record(scenario=scenario,policy=policy,events=[ev("readiness_changed",0,ready=True),
+                    ev("fault_cleared",5,received=1,failed=1),ev("ejected",6),ev("closed",11),
+                    ev("fault_cleared",31,received=1,failed=1),ev("ejected",32),ev("closed",37)]))
         rows,_,_=pb50.score_values(records,"screening")
         self.assertAlmostEqual(rows["f2-c2000"]["F"],.01)
         self.assertAlmostEqual(rows["f2-c2000"]["R"],.25)
