@@ -91,13 +91,14 @@ def faults_for(scenario, o, u):
 
 
 def make_run(stage, scenario, policy, setting, seed, o, u, aa=False, retry="r0", exposure="x0", prefix="pb50"):
-    burst = scenario in BURSTS
+    burst = scenario in BURSTS or scenario == "pf3a"
+    burst_size = 1 if scenario == "pf3a" else int(scenario[-1]) if scenario in BURSTS else None
     return {"id": run_id(stage, scenario, policy, setting, seed, aa, retry, exposure, prefix),
             "stage": stage, "scenario": scenario, "policy": policy, "setting": setting,
             "seed": seed, "o": o, "u": u, "aa": aa, "retry": retry, "exposure": exposure,
             "faults": faults_for(scenario, o, u), "min_success": 0 if scenario in ("pf1", "pf2", "pf5") else 10000,
             "worker_config": "config/worker.fault-sample.json" if scenario in ("pf1", "pf2", "pf5") else
-                (f"config/pb50/worker-burst{scenario[-1]}.json" if burst else "config/worker.json"),
+                (f"config/pb50/worker-burst{burst_size}.json" if burst else "config/worker.json"),
             "settings_config": setting_config(setting)}
 
 
@@ -130,6 +131,7 @@ def rejected_settings(records, stage):
     rejected = defaultdict(list)
     for rec in records:
         run, events = rec["run"], rec["events"]
+        validate_burst_failures(run, events)
         setting = run["setting"]
         cause = lambda rule, ev: rejected[setting].append({"rule": rule, "run_id": run["id"], "event": ev})
         if run["scenario"] == "pf6":
@@ -211,6 +213,7 @@ def metrics_for(run, data, row):
 
 
 def exposed(run, events):
+    validate_burst_failures(run, events)
     if run["scenario"] in ("pf1", "pf2", "pf5"):
         cleared=[e for e in events if e["event"]=="fault_cleared"]
         expected=3 if run["scenario"]=="pf5" else 1
@@ -228,6 +231,19 @@ def exposed(run, events):
             continue
         return False
     return True
+
+
+def validate_burst_failures(run, events):
+    scenario = run.get("scenario")
+    if scenario != "pf3a" and scenario not in BURSTS:
+        return
+    planned = 1 if scenario == "pf3a" else int(scenario[-1])
+    for cleared in events:
+        if cleared.get("event") != "fault_cleared" or cleared.get("backend") != "worker1":
+            continue
+        failed = cleared.get("failed", 0)
+        if failed > planned:
+            raise ValueError(f"burst fault exceeded planned size for {run.get('id', scenario)}: failed={failed}, planned={planned}")
 
 
 def fault_instances(events, backend):

@@ -34,6 +34,36 @@ class PB50PlanTests(unittest.TestCase):
             self.assertEqual({k:v for k,v in cfg.items() if k!="workload_fault"},{k:v for k,v in base.items() if k!="workload_fault"})
             self.assertEqual(cfg["workload_fault"],{"profile":"error","error_count":n})
 
+    def test_planned_run_configs_match_scenario_for_both_stages(self):
+        proxy_base=json.loads(Path(pb50.ROOT,"config/proxy.compose.json").read_text())
+        stages=(pb50.plan("screening"),pb50.plan("selection",pb50.SETTINGS[1:5]))
+        for runs in stages:
+            for run in runs:
+                with self.subTest(stage=run["stage"],scenario=run["scenario"],setting=run["setting"]):
+                    worker=json.loads(Path(pb50.ROOT,run["worker_config"]).read_text())
+                    fault=worker.get("workload_fault")
+                    if run["scenario"] in ("pf1","pf2","pf5"):
+                        self.assertEqual(fault,{"profile":"error"})
+                        self.assertNotIn("error_count",fault)
+                    elif run["scenario"]=="pf3a":
+                        self.assertEqual(fault,{"profile":"error","error_count":1})
+                    elif run["scenario"] in pb50.BURSTS:
+                        self.assertEqual(fault,{"profile":"error","error_count":int(run["scenario"][-1])})
+                    else:
+                        self.assertEqual(run["scenario"],"pf6")
+                        self.assertNotIn("workload_fault",worker)
+
+                    proxy=json.loads(Path(pb50.ROOT,run["settings_config"]).read_text())
+                    if run["setting"]=="off":
+                        self.assertEqual(proxy,proxy_base)
+                        self.assertNotIn("passive_health",proxy)
+                    else:
+                        passive=proxy.pop("passive_health")
+                        f=int(run["setting"][1:].split("-")[0])
+                        c=int(run["setting"].split("c")[1])
+                        self.assertEqual(proxy,proxy_base)
+                        self.assertEqual(passive,{"consecutive_failures":f,"cooldown_ms":c,"max_ejected":1})
+
     def test_counts(self):
         self.assertEqual(len(pb50.plan("screening")),170)
         self.assertEqual(len(pb50.plan("selection",pb50.SETTINGS[1:5])),515)
@@ -77,6 +107,16 @@ class PB50PlanTests(unittest.TestCase):
         self.assertEqual(len(repeats),1)
         self.assertEqual({r["setting"] for r in repeats[0][1]},{"f3-c2000","off"})
         self.assertEqual(pb50.exposure_repeat_targets(block,{"f3-c2000"}),[])
+
+    def test_burst_overrun_fails_scoring_and_exposure_check_with_run_id(self):
+        run=pb50.make_run("screening","pf3a","rr","off",101,1,1)
+        events=[ev("fault_injected",5),ev("fault_cleared",6,received=2,failed=2)]
+        with self.assertRaisesRegex(ValueError,run["id"]):
+            pb50.exposed(run,events)
+        rec=record(scenario="pf3a",events=events)
+        rec["run"]["id"]=run["id"]
+        with self.assertRaisesRegex(ValueError,run["id"]):
+            pb50.score_values([rec],"screening")
 
     def test_selection_exposure_rejection_does_not_require_p95(self):
         rec=record(scenario="pf6",events=[ev("ejected",2)])
