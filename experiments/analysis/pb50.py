@@ -7,6 +7,7 @@ import os
 import random
 import re
 import shlex
+import signal
 import shutil
 import statistics
 import subprocess
@@ -50,14 +51,13 @@ def plan(stage, advanced=None, prefix="pb50"):
         o, u = fault_parameters(seed)
         for scenario in scenarios(stage):
             pairs = [(policy, setting) for policy, count in scenario_policies(scenario) for setting in settings]
-            random.Random(f"{seed}:{scenario}").shuffle(pairs)
-            for policy, setting in pairs:
-                result.append(make_run(stage, scenario, policy, setting, seed, o, u, prefix=prefix))
             if stage == "selection" and scenario == "pf6":
-                aa = [(p, "off") for p in POLICIES]
-                random.Random(f"{seed}:{scenario}:aa").shuffle(aa)
-                for policy, setting in aa:
-                    result.append(make_run(stage, scenario, policy, setting, seed, o, u, aa=True, prefix=prefix))
+                pairs.extend((policy, "off", True) for policy in POLICIES)
+            random.Random(f"{seed}:{scenario}").shuffle(pairs)
+            for pair in pairs:
+                policy, setting = pair[:2]
+                aa = pair[2] if len(pair) == 3 else False
+                result.append(make_run(stage, scenario, policy, setting, seed, o, u, aa=aa, prefix=prefix))
     return result
 
 
@@ -115,8 +115,19 @@ def load_run(directory):
     with (directory / "env.json").open() as f: env = json.load(f)
     with (directory / "checks.json").open() as f: checks = json.load(f)
     with (directory / "summary.json").open() as f: summary = json.load(f)
-    events = [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines() if line.strip()]
-    return {"env": env, "checks": checks, "summary": summary, "events": events}
+    events = []
+    ejection_blocked = 0
+    with (directory / "events.jsonl").open() as source:
+        for line in source:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if event["event"] == "ejection_blocked":
+                ejection_blocked += 1
+            else:
+                events.append(event)
+    return {"env": env, "checks": checks, "summary": summary, "events": events,
+            "ejection_blocked_count": ejection_blocked}
 
 
 def threshold(setting):
@@ -440,7 +451,43 @@ def execute(command, env):
     if log.exists() or log.with_name(log.name+".driver.log").exists():
         raise FileExistsError(f"refusing to overwrite existing run folder or driver log for {command['id']}")
     with (log.parent/(command["id"]+".driver.log")).open("w") as output:
-        return subprocess.run(args,cwd=env["root"],env=child,stdout=output,stderr=subprocess.STDOUT).returncode
+        process = None
+        received = []
+        forwarded = []
+        previous = {}
+
+        def relay(signum):
+            if process is not None and process.poll() is None and not forwarded:
+                try:
+                    os.killpg(process.pid, signum)
+                except ProcessLookupError:
+                    pass
+                forwarded.append(signum)
+
+        def forward(signum, frame):
+            if not received:
+                received.append(signum)
+            relay(received[0])
+
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous[signum] = signal.signal(signum, forward)
+        try:
+            process = subprocess.Popen(args, cwd=env["root"], env=child, stdout=output,
+                                       stderr=subprocess.STDOUT, start_new_session=True)
+            if received:
+                relay(received[0])
+            while True:
+                try:
+                    result = process.wait()
+                    break
+                except InterruptedError:
+                    continue
+            if received:
+                raise InterruptedError(f"pilot interrupted by signal {received[0]}")
+            return result
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
 
 
 def run_stage(stage, root, results, prefix, match):
@@ -612,12 +659,16 @@ def score_stage(stage, root, results, prefix):
                     rejection_records.append(rec)
         if not valid_candidates:
             raise ValueError(f"missing planned scored run {run['id']} or a valid replacement")
-        records.append(valid_candidates[0])
+        selected = valid_candidates[0]
+        validate_run_env(run, selected["data"]["env"])
+        records.append(selected)
     rows,rejected,aa_reason=score_values(records,stage)
     if rejection_records:merge_rejections(rows,rejected,rejection_records,stage)
     result=choose(stage,rows,rejected,aa_reason)
     lrt_pf2_summary=lrt_pf2_exposure_summary(records)
-    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[],"lrt_pf2_exposure":lrt_pf2_summary}
+    provenance = score_provenance(records)
+    commits = provenance["git_commits"]
+    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[],"lrt_pf2_exposure":lrt_pf2_summary,"provenance":provenance}
     for record in records:out["runs"].append(report_run(record))
     scorepath.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive create protects pilot evidence and scores from accidental replacement.
@@ -629,6 +680,9 @@ def score_stage(stage, root, results, prefix):
         for setting,row in rows.items():f.write(f"| {setting} | {fmt(row['F'])} | {fmt(row['R'])} | {fmt(row['J'])} | {fmt(row['J_min'])}–{fmt(row['J_max'])} | {', '.join(x['rule']+' '+x['run_id'] for x in row['rejections']) or '—'} |\n")
         if stage=="screening":f.write("\nAdvanced: "+(", ".join(result["advanced"]) or "none")+"\n")
         else:f.write("\nChoice: "+str(result["choice"] or "none")+(" — "+result["reason"] if result["reason"] else "")+"\n")
+        warning = provenance_warning(commits)
+        if warning:
+            f.write("\n" + warning + "\n")
         f.write(f"\nPF2/lrt counted seeds: {lrt_pf2_summary['counted_seeds']}\n")
         f.write("\nPF2/lrt groups left out of F and R:\n")
         if lrt_pf2_summary["left_out_groups"]:
@@ -638,6 +692,37 @@ def score_stage(stage, root, results, prefix):
         else:
             f.write("- none\n")
     return out
+
+
+def validate_run_env(planned, env):
+    load = env.get("load", {}) if isinstance(env, dict) else {}
+    if not isinstance(load, dict):
+        load = {}
+    expected = {"policy": planned["policy"], "seed": planned["seed"],
+                "faults": planned["faults"], "proxy_config": planned["settings_config"],
+                "worker_config": planned["worker_config"], "rate_per_s": 2050,
+                "warmup": "30s", "duration": "70s", "vus": 50,
+                "min_success": planned["min_success"], "mix": "light"}
+    mismatches = [f"{key}={load.get(key)!r} (planned {value!r})"
+                  for key, value in expected.items() if load.get(key) != value]
+    if mismatches:
+        raise ValueError(f"run {planned['id']} env.json load mismatch: " + "; ".join(mismatches))
+
+
+def score_provenance(records):
+    commits = sorted({record["data"]["env"].get("git_commit") for record in records})
+    hashes_by_setting = defaultdict(set)
+    for record in records:
+        hashes_by_setting[record["run"]["setting"]].add(record["data"]["env"].get("config_hash"))
+    return {"git_commits": commits,
+            "config_hashes_by_setting": {setting: sorted(hashes)
+                                         for setting, hashes in sorted(hashes_by_setting.items())}}
+
+
+def provenance_warning(commits):
+    if len(commits) <= 1:
+        return ""
+    return "Warning: selected runs contain multiple git_commit values: " + ", ".join(commits)
 
 
 def fmt(value):return "unavailable" if value is None else f"{value:.6g}"
@@ -664,7 +749,7 @@ def report_run(rec):
             "completed_iterations":measured if measured is not None else "unavailable","failures":rec["attempts"]-rec["successes"] if rec["attempts"] is not None and rec["successes"] is not None else "unavailable",
             "dropped":dropped if dropped is not None else "unavailable",
             "ejections":sum(e["event"]=="ejected" for e in events),
-            "ejection_blocked":sum(e["event"]=="ejection_blocked" for e in events),
+            "ejection_blocked":rec["data"].get("ejection_blocked_count", 0),
             "probe_results":{outcome:sum(e["event"]=="probe_result" and e.get("outcome")==outcome for e in events)
                              for outcome in sorted({e.get("outcome") for e in events if e["event"]=="probe_result"})},
             "fail_open_events":[e for e in events if e["event"] in ("fail_open_start","fail_open_end")],
