@@ -18,6 +18,9 @@ WARMUP=${WARMUP-30s}
 TARGET=${TARGET-http://proxy:8080}
 WEAK=${WEAK-none}
 MIX=${MIX-light}
+MIN_SUCCESS=${MIN_SUCCESS-10000}
+[[ $MIN_SUCCESS == 10000 || $MIN_SUCCESS == 0 ]] || fail 2 'MIN_SUCCESS must be 10000 or 0'
+min_success_args=(-e "MIN_SUCCESS=$MIN_SUCCESS")
 PROXY_CONFIG=${PROXY_CONFIG-config/proxy.compose.json}
 WORKER_CONFIG=${WORKER_CONFIG-config/worker.json}
 FAULTS=${FAULTS-}
@@ -220,7 +223,7 @@ k6_exit_code=0
 launching=yes
 "$runrecord" exec "${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
     -e "TARGET=$TARGET" -e "MIX=$MIX" -e "SEED=$SEED" -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
-    -e "DURATION=$DURATION" -e "VUS=$VUS" --log-format=raw \
+    -e "DURATION=$DURATION" -e "VUS=$VUS" "${min_success_args[@]+"${min_success_args[@]}"}" --log-format=raw \
     "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null >&5 5>&- 2>&1 &
 run_pid=${run_pid:-$!} launching=no
 exec 5>&-
@@ -308,10 +311,10 @@ rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"min_success":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
         "$name" "$started_at" "$git_commit" "$config_hash" "$scenario" \
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
-        "$rate" "$WARMUP" "$DURATION" "$vus" "$TARGET" "$WEAK" "$MIX" \
+        "$rate" "$WARMUP" "$DURATION" "$vus" "$MIN_SUCCESS" "$TARGET" "$WEAK" "$MIX" \
         "$(json_string "$FAULTS")" "$(json_string "$PROXY_CONFIG")" "$(json_string "$WORKER_CONFIG")" \
         "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"

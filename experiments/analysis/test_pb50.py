@@ -1,0 +1,147 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pb50
+
+
+def ev(kind, when, backend="worker1", **extra):
+    return {"event": kind, "time": f"2026-01-01T00:00:{when:02d}Z", "backend": backend, **extra}
+
+
+def record(setting="f2-c2000", scenario="pf6", policy="rr", seed=201, events=None, p95=1.0, aa=False):
+    run={"id":f"test-{scenario}-{policy}-{setting}-{seed}","setting":setting,"scenario":scenario,"policy":policy,"seed":seed,"aa":aa,"o":1.0,"u":2.0}
+    return {"run":run,"events":events or [],"F":.01,"attempts":100,"successes":99,"p95":p95}
+
+
+class PB50PlanTests(unittest.TestCase):
+    def test_proxy_configs_only_add_passive_health(self):
+        base=json.loads(Path(pb50.ROOT,"config/proxy.compose.json").read_text())
+        for f in (2,3,5):
+            for c in (2000,5000,10000):
+                cfg=json.loads(Path(pb50.ROOT,f"config/pb50/proxy-f{f}-c{c}.json").read_text())
+                passive=cfg.pop("passive_health")
+                self.assertEqual(cfg,base)
+                self.assertEqual(passive,{"consecutive_failures":f,"cooldown_ms":c,"max_ejected":1})
+
+    def test_burst_worker_configs_set_error_count_only(self):
+        base=json.loads(Path(pb50.ROOT,"config/worker.fault-sample.json").read_text())
+        for n in (1,2,3,5):
+            cfg=json.loads(Path(pb50.ROOT,f"config/pb50/worker-burst{n}.json").read_text())
+            self.assertEqual({k:v for k,v in cfg.items() if k!="workload_fault"},{k:v for k,v in base.items() if k!="workload_fault"})
+            self.assertEqual(cfg["workload_fault"],{"profile":"error","error_count":n})
+
+    def test_counts(self):
+        self.assertEqual(len(pb50.plan("screening")),170)
+        self.assertEqual(len(pb50.plan("selection",pb50.SETTINGS[1:5])),515)
+
+    def test_seed_draws_shared_across_runs(self):
+        runs=pb50.plan("screening")
+        values={(r["o"],r["u"]) for r in runs if r["seed"]==101}
+        self.assertEqual(len(values),1)
+        self.assertEqual(next(iter(values)),pb50.fault_parameters(101))
+
+    def test_fault_strings(self):
+        o,u=.123,4.5
+        self.assertEqual(pb50.faults_for("pf1",o,u),"worker1:start:end")
+        self.assertEqual(pb50.faults_for("pf2",o,u),"worker1:5.123:39.623")
+        self.assertEqual(pb50.faults_for("pf3a",o,u).count("worker1:"),10)
+        self.assertEqual(pb50.faults_for("pf3b3",o,u),"worker1:5.123:6.123,worker1:30.123:31.123")
+        self.assertEqual(pb50.faults_for("pf5",o,u).count("worker"),3)
+        self.assertEqual(pb50.faults_for("pf6",o,u),"")
+
+    def test_retry_stop_and_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d,"run");folder.mkdir();(folder/"checks.json").write_text('{"run_valid":true}')
+            self.assertTrue(pb50.valid_folder(folder))
+            (folder/"checks.json").write_text('{"run_valid":false}')
+            self.assertFalse(pb50.valid_folder(folder))
+        base=pb50.run_id("screening","pf1","rr","off",101)
+        again=pb50.run_id("screening","pf1","rr","off",101,retry="r1")
+        self.assertNotEqual(base,again)
+        with self.assertRaisesRegex(RuntimeError,"invalid runs"):
+            pb50.require_retry_success(base,again,False)
+
+    def test_exposure_and_repeat_selection(self):
+        run={"scenario":"pf3b3","setting":"f3-c2000"}
+        burst=[ev("fault_injected",5),ev("fault_cleared",6,received=4,failed=3),ev("fault_injected",30),ev("fault_cleared",31,received=3,failed=3)]
+        self.assertTrue(pb50.exposed(run,burst))
+        self.assertFalse(pb50.exposed(run,burst[:3]+[ev("fault_cleared",31,received=1,failed=1)]))
+        self.assertEqual(pb50.exposure_repeat_targets([],[]),[])
+
+
+class PB50ScoreTests(unittest.TestCase):
+    def test_F_and_R(self):
+        records=[]
+        for scenario in ("pf1","pf2"):
+            for policy in pb50.POLICIES:
+                records.append(record(scenario=scenario,policy=policy,events=[ev("fault_cleared",5,received=1,failed=1)]))
+        for scenario in ("pf2",*pb50.BURSTS):
+            for policy in (("rr","lr","lrt") if scenario=="pf2" else ("rr","lr")):
+                records.append(record(scenario=scenario,policy=policy,events=[ev("fault_cleared",5,received=1,failed=1),ev("ejected",6),ev("closed",11)]))
+        rows,_,_=pb50.score_values(records,"screening")
+        self.assertAlmostEqual(rows["f2-c2000"]["F"],.01)
+        self.assertIsNotNone(rows["f2-c2000"]["R"])
+
+    def test_X1_X2_X3_X4(self):
+        cases=[record(scenario="pf6",events=[ev("ejected",2)]),
+               record(scenario="pf3a",events=[ev("fault_injected",1),ev("ejected",2),ev("fault_cleared",3,failed=1,received=1)]),
+               record(scenario="pf6",events=[ev("ejected",1),ev("ejected",2,backend="worker2")]),
+               record(scenario="pf2",events=[ev("fault_cleared",1),ev("ejected",2)])]
+        rej,_=pb50.rejected_settings(cases,"screening")
+        self.assertEqual({r["rule"] for r in rej["f2-c2000"]},{"X-1","X-2","X-3","X-4"})
+
+    def test_X5_and_AA_stop(self):
+        records=[]
+        for seed in range(201,206):
+            for policy in pb50.POLICIES:
+                records.extend([record(setting="off",scenario="pf6",policy=policy,seed=seed,p95=10),
+                                record(setting="f2-c2000",scenario="pf6",policy=policy,seed=seed,p95=11),
+                                record(setting="off",scenario="pf6",policy=policy,seed=seed,p95=10.2,aa=True),
+                                record(setting="f2-c2000",scenario="pf6",policy=policy,seed=seed,p95=10.3,aa=True)])
+        rej,reason=pb50.rejected_settings(records,"selection")
+        self.assertIn("X-5",[x["rule"] for x in rej["f2-c2000"]]);self.assertIsNone(reason)
+        records[-1]["p95"]=11
+        _,reason=pb50.rejected_settings(records,"selection")
+        self.assertIn("A/A",reason)
+
+    def test_pareto_and_screening_cut(self):
+        rows={"f2-c2000":{"F":0.,"R":0.,"J":0},"f3-c2000":{"F":1.,"R":1.,"J":1},
+              "f5-c2000":{"F":.1,"R":.1,"J":2},"f2-c5000":{"F":.2,"R":.2,"J":3},"f3-c5000":{"F":.3,"R":.3,"J":4}}
+        self.assertEqual(pb50.pareto(rows,{}),["f2-c2000"])
+        rows={s:{**rows[s],"F":float(i),"R":float(5-i),"J":float(i)} for i,s in enumerate(rows)}
+        self.assertEqual(len(pb50.choose("screening",rows,{},None)["advanced"]),4)
+
+    def test_tie_and_inconsistency(self):
+        tied={"f2-c2000":{"F":0,"R":0,"J":1,"J_by_repetition":[1,1,1]},
+              "f3-c2000":{"F":0,"R":0,"J":1.1,"J_by_repetition":[1.1,1.1,1.1]}}
+        self.assertEqual(pb50.choose("selection",tied,{},None)["choice"],"f3-c2000")
+        bad={"f2-c2000":{"F":0,"R":0,"J":1,"J_by_repetition":[1,1,1,10,10]},
+             "f3-c2000":{"F":0,"R":0,"J":2,"J_by_repetition":[0,0,100,100,100]}}
+        self.assertIsNone(pb50.choose("selection",bad,{},None)["choice"])
+        self.assertIn("inconsistent",pb50.choose("selection",bad,{},None)["reason"])
+
+    def test_host_probe_and_pilot_command_seams(self):
+        with tempfile.TemporaryDirectory() as d:
+            script=Path(d,"probe");script.write_text('#!/bin/sh\nprintf \'{"ac_power":true,"load1":1}\'\n');script.chmod(0o755)
+            with patch.dict(os.environ,{"HOST_PROBE":str(script)}):self.assertTrue(pb50.host_ready()[0])
+            pilot=Path(d,"pilot");pilot.write_text("#!/bin/sh\ntest \"$RATE\" = 2050 && test \"$MIN_SUCCESS\" = 0\n");pilot.chmod(0o755)
+            run=pb50.make_run("screening","pf1","rr","f2-c2000",101,1,1,prefix="smoke")
+            with patch.dict(os.environ,{"PILOT_COMMAND":str(pilot)}):
+                self.assertEqual(pb50.execute(run,{"root":d,"results":"results/raw"}),0)
+
+    def test_events_jsonl_fixture_reader(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            (folder/"env.json").write_text('{}')
+            (folder/"checks.json").write_text('{}')
+            (folder/"summary.json").write_text('{}')
+            event=ev("ejected",1)
+            (folder/"events.jsonl").write_text(json.dumps(event)+"\n")
+            self.assertEqual(pb50.load_run(folder)["events"],[event])
+
+
+if __name__=="__main__":unittest.main()
