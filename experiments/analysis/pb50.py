@@ -255,6 +255,7 @@ def fault_instances(events, backend):
 def score_values(records, stage):
     settings = sorted({r["run"]["setting"] for r in records}, key=lambda x:(-threshold(x), cooldown(x)))
     rejected, aa_reason = rejected_settings(records, stage)
+    lrt_pf2_left_out = lrt_pf2_left_out_seeds(records)
     # Scoring requires every planned component; partial means hide missing runs.
     for setting in settings:
         setting_runs = [r["run"] for r in records if r["run"]["setting"] == setting]
@@ -264,12 +265,16 @@ def score_values(records, stage):
                 for policy, _ in scenario_policies(scenario):
                     matches = [r for r in records if r["run"]["setting"] == setting and r["run"]["seed"] == seed and
                                r["run"]["scenario"] == scenario and r["run"]["policy"] == policy]
+                    if scenario == "pf2" and policy == "lrt" and seed in lrt_pf2_left_out:
+                        continue
                     if len(matches) != 1 or matches[0].get("F") is None:
                         raise ValueError(f"missing {scenario}/{policy} F value for {setting}/seed{seed}")
             for scenario in ("pf2", *BURSTS):
                 for policy, _ in scenario_policies(scenario):
                     matches = [r for r in records if r["run"]["setting"] == setting and r["run"]["seed"] == seed and
                                r["run"]["scenario"] == scenario and r["run"]["policy"] == policy]
+                    if scenario == "pf2" and policy == "lrt" and seed in lrt_pf2_left_out:
+                        continue
                     expected_instances = 2 if scenario in BURSTS else 1
                     values = [e for r in matches for e in r["events"] if e["event"] == "fault_cleared" and e.get("backend") == "worker1"]
                     if len(matches) != 1 or len(values) != expected_instances:
@@ -288,6 +293,8 @@ def score_values(records, stage):
     for r in records:
         run = r["run"]
         data = r
+        if run["scenario"] == "pf2" and run["policy"] == "lrt" and run["seed"] in lrt_pf2_left_out:
+            continue
         if run["scenario"] in ("pf1", "pf2") and run["policy"] in POLICIES:
             per[(run["setting"], run["seed"], "F")].append(data["F"])
         if run["scenario"] in ("pf2", *BURSTS):
@@ -315,6 +322,32 @@ def score_values(records, stage):
                        "J":statistics.median(j_rep) if j_rep else None,"J_min":min(j_rep) if j_rep else None,
                        "J_max":max(j_rep) if j_rep else None,"J_by_repetition":j_rep,"rejections":rejected.get(setting,[])}
     return rows, rejected, aa_reason
+
+
+def lrt_pf2_left_out_seeds(records):
+    """Seeds where any PF2/lrt setting received no requests during the fault."""
+    return {r["run"]["seed"] for r in records if lrt_pf2_received_zero(r)}
+
+
+def lrt_pf2_received_zero(record):
+    run = record["run"]
+    return run["scenario"] == "pf2" and run["policy"] == "lrt" and any(
+        e.get("event") == "fault_cleared" and e.get("received", 0) == 0 for e in record["events"])
+
+
+def lrt_pf2_exposure_summary(records):
+    left_out = lrt_pf2_left_out_seeds(records)
+    groups = []
+    for seed in sorted(left_out):
+        runs = []
+        for rec in sorted((r for r in records if r["run"]["scenario"] == "pf2" and
+                           r["run"]["policy"] == "lrt" and r["run"]["seed"] == seed),
+                          key=lambda r: r["run"]["setting"]):
+            received = [e.get("received") for e in rec["events"] if e.get("event") == "fault_cleared"]
+            runs.append({"setting": rec["run"]["setting"], "run_id": rec["run"]["id"], "fault_cleared_received": received})
+        groups.append({"scenario": "pf2", "policy": "lrt", "seed": seed, "runs": runs})
+    seeds = {r["run"]["seed"] for r in records if r["run"]["scenario"] == "pf2" and r["run"]["policy"] == "lrt"}
+    return {"counted_seeds": len(seeds - left_out), "left_out_groups": groups}
 
 
 def score_candidate_ids(run, prefix, repeated):
@@ -419,75 +452,84 @@ def run_stage(stage, root, results, prefix, match):
     runs=plan(stage,advanced,prefix)
     if match:runs=[x for x in runs if match in x["id"]]
     env={"root":root,"results":results}
-    seen=set(); total=len(runs)
-    for index, command in enumerate(runs,1):
-        if command["id"] in seen:continue
-        seen.add(command["id"])
-        folder=Path(root)/results/command["id"]
-        valid=folder.exists() and valid_folder(folder)
-        driver_log=folder.with_name(folder.name+".driver.log")
-        if not valid and not folder.exists() and not driver_log.exists():
-            while True:
-                ok,why=host_ready()
-                if ok:break
-                print(f"{index}/{total} {command['id']}: {why}",flush=True);time.sleep(5)
-            code=execute(command,env)
-            valid=folder.exists() and valid_folder(folder)
-        if not valid:
-            retry=dict(command,id=run_id(stage,command["scenario"],command["policy"],command["setting"],command["seed"],command["aa"],"r1",command["exposure"],prefix))
-            retry_folder=Path(root)/results/retry["id"]
-            retry_log=retry_folder.with_name(retry_folder.name+".driver.log")
-            if not retry_folder.exists() and not retry_log.exists():
-                ok,why=host_ready()
-                while not ok:print(f"waiting: {why}",flush=True);time.sleep(5);ok,why=host_ready()
-                execute(retry,env)
-            require_retry_success(command["id"],retry["id"],valid_folder(Path(root)/results/retry["id"]))
-            command=retry
-        print(f"{index}/{total} {command['id']}: valid",flush=True)
-    if match:
-        return
-    records=[]
+    blocks=defaultdict(list)
     for command in runs:
-        actual=dict(command)
-        retry_id=run_id(stage,command["scenario"],command["policy"],command["setting"],command["seed"],command["aa"],"r1",command["exposure"],prefix)
-        if valid_folder(Path(root)/results/retry_id):actual["id"]=retry_id
-        folder=Path(root)/results/actual["id"]
-        if valid_folder(folder):
-            data=load_run(folder)
-            records.append({"run":actual,"events":data["events"]})
-    already_rejected,_=rejected_settings(records,stage)
-    rejected_names={s for s,causes in already_rejected.items() if any(c["rule"] in ("X-1","X-2","X-3","X-4") for c in causes)}
-    for (scenario,policy,seed), block in exposure_repeat_targets(records, rejected_names):
-        replacements=[]
-        for original in block:
-            repeat=dict(original)
-            repeat["exposure"]="x1"
-            repeat["id"]=run_id(stage,scenario,policy,original["setting"],seed,original["aa"],"r0","x1",prefix)
-            folder=Path(root)/results/repeat["id"]
+        blocks[(command["scenario"],command["seed"])].append(command)
+    total=len(runs); index=0; completed_records=[]
+    for (scenario,seed), block in blocks.items():
+        for planned in block:
+            index+=1
+            command=dict(planned)
+            folder=Path(root)/results/command["id"]
+            valid=folder.exists() and valid_folder(folder)
             driver_log=folder.with_name(folder.name+".driver.log")
-            if not folder.exists() and not driver_log.exists():
+            if not valid and not folder.exists() and not driver_log.exists():
                 while True:
                     ok,why=host_ready()
                     if ok:break
-                    print(f"waiting: {why}",flush=True);time.sleep(5)
-                code=execute(repeat,env)
+                    print(f"{index}/{total} {command['id']}: {why}",flush=True);time.sleep(5)
+                execute(command,env)
+                valid=folder.exists() and valid_folder(folder)
+            if not valid:
+                retry=dict(command,id=run_id(stage,scenario,command["policy"],command["setting"],seed,command["aa"],"r1",command["exposure"],prefix))
+                retry_folder=Path(root)/results/retry["id"]
+                retry_log=retry_folder.with_name(retry_folder.name+".driver.log")
+                if not retry_folder.exists() and not retry_log.exists():
+                    ok,why=host_ready()
+                    while not ok:print(f"waiting: {why}",flush=True);time.sleep(5);ok,why=host_ready()
+                    execute(retry,env)
+                require_retry_success(command["id"],retry["id"],valid_folder(retry_folder))
+                command=retry
+            print(f"{index}/{total} {command['id']}: valid",flush=True)
+        if match:
+            continue
+        records=[]
+        for planned in block:
+            actual=dict(planned)
+            retry_id=run_id(stage,scenario,actual["policy"],actual["setting"],seed,actual["aa"],"r1",actual["exposure"],prefix)
+            if valid_folder(Path(root)/results/retry_id):actual["id"]=retry_id
+            folder=Path(root)/results/actual["id"]
+            if valid_folder(folder):
+                data=load_run(folder)
+                records.append({"run":actual,"events":data["events"]})
+        completed_records.extend(records)
+        already_rejected,_=rejected_settings(completed_records,stage)
+        rejected_names={s for s,causes in already_rejected.items() if any(c["rule"] in ("X-1","X-2","X-3","X-4") for c in causes)}
+        block_targets=exposure_repeat_targets(records,rejected_names)
+        for (target_scenario,policy,target_seed), target_runs in block_targets:
+            replacements=[]
+            for original in target_runs:
+                repeat=dict(original)
+                repeat["exposure"]="x1"
+                repeat["id"]=run_id(stage,target_scenario,policy,original["setting"],target_seed,original["aa"],"r0","x1",prefix)
+                folder=Path(root)/results/repeat["id"]
+                driver_log=folder.with_name(folder.name+".driver.log")
+                if not folder.exists() and not driver_log.exists():
+                    while True:
+                        ok,why=host_ready()
+                        if ok:break
+                        print(f"waiting: {why}",flush=True);time.sleep(5)
+                    execute(repeat,env)
                 if not valid_folder(folder):
-                    retry=dict(repeat,id=run_id(stage,scenario,policy,original["setting"],seed,original["aa"],"r1","x1",prefix))
+                    retry=dict(repeat,id=run_id(stage,target_scenario,policy,original["setting"],target_seed,original["aa"],"r1","x1",prefix))
                     retry_folder=Path(root)/results/retry["id"]
-                    if not retry_folder.exists() and not retry_folder.with_name(retry_folder.name+".driver.log").exists():
+                    if not retry_folder.exists() and not retry_folder.with_name(retry["id"]+".driver.log").exists():
                         while True:
                             ok,why=host_ready()
                             if ok:break
                             print(f"waiting: {why}",flush=True);time.sleep(5)
                         execute(retry,env)
-                    folder=Path(root)/results/retry["id"]
-                    require_retry_success(repeat["id"],retry["id"],valid_folder(folder))
+                    require_retry_success(repeat["id"],retry["id"],valid_folder(retry_folder))
+                    folder=retry_folder
                     repeat=retry
-            data=load_run(folder)
-            replacements.append({"run":repeat,"events":data["events"]})
-        failed=unrejected_insufficient(replacements,rejected_names)
-        if failed:
-            raise RuntimeError(f"insufficient exposure after -x1 repeat for {scenario}/{policy}/seed{seed}: {', '.join(failed)}")
+                data=load_run(folder)
+                replacements.append({"run":repeat,"events":data["events"]})
+            completed_records.extend(replacements)
+            current_rejections,_=rejected_settings(completed_records,stage)
+            current_rejected={s for s,causes in current_rejections.items() if any(c["rule"] in ("X-1","X-2","X-3","X-4") for c in causes)}
+            failed=unrejected_insufficient(replacements,current_rejected)
+            if failed:
+                raise RuntimeError(f"insufficient exposure after -x1 repeat for {scenario}/{policy}/seed{seed}: {', '.join(failed)}")
 
 
 def valid_folder(folder):
@@ -509,15 +551,16 @@ def exposure_repeat_targets(records, rejected_settings):
             blocks[(run["scenario"],run["policy"],run["seed"])].append(record)
     targets=[]
     for key,block in blocks.items():
-        insufficient=[r for r in block if not exposed(r["run"],r["events"])]
+        insufficient=[r for r in block if not lrt_pf2_received_zero(r) and not exposed(r["run"],r["events"])]
         if insufficient and not all(r["run"]["setting"] in rejected_settings for r in insufficient):
-            targets.append((key,[r["run"] for r in block]))
+            targets.append((key,[r["run"] for r in block if not lrt_pf2_received_zero(r)]))
     return targets
 
 
 def unrejected_insufficient(records, rejected_settings):
     return [r["run"]["id"] for r in records
-            if not exposed(r["run"], r["events"]) and r["run"]["setting"] not in rejected_settings]
+            if not lrt_pf2_received_zero(r) and not exposed(r["run"], r["events"])
+            and r["run"]["setting"] not in rejected_settings]
 
 
 def score_stage(stage, root, results, prefix):
@@ -573,7 +616,8 @@ def score_stage(stage, root, results, prefix):
     rows,rejected,aa_reason=score_values(records,stage)
     if rejection_records:merge_rejections(rows,rejected,rejection_records,stage)
     result=choose(stage,rows,rejected,aa_reason)
-    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[]}
+    lrt_pf2_summary=lrt_pf2_exposure_summary(records)
+    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[],"lrt_pf2_exposure":lrt_pf2_summary}
     for record in records:out["runs"].append(report_run(record))
     scorepath.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive create protects pilot evidence and scores from accidental replacement.
@@ -585,6 +629,14 @@ def score_stage(stage, root, results, prefix):
         for setting,row in rows.items():f.write(f"| {setting} | {fmt(row['F'])} | {fmt(row['R'])} | {fmt(row['J'])} | {fmt(row['J_min'])}–{fmt(row['J_max'])} | {', '.join(x['rule']+' '+x['run_id'] for x in row['rejections']) or '—'} |\n")
         if stage=="screening":f.write("\nAdvanced: "+(", ".join(result["advanced"]) or "none")+"\n")
         else:f.write("\nChoice: "+str(result["choice"] or "none")+(" — "+result["reason"] if result["reason"] else "")+"\n")
+        f.write(f"\nPF2/lrt counted seeds: {lrt_pf2_summary['counted_seeds']}\n")
+        f.write("\nPF2/lrt groups left out of F and R:\n")
+        if lrt_pf2_summary["left_out_groups"]:
+            for group in lrt_pf2_summary["left_out_groups"]:
+                runs=", ".join(f"{run['setting']}={run['fault_cleared_received']}" for run in group["runs"])
+                f.write(f"- ({group['scenario']}, {group['policy']}, seed {group['seed']}): {runs}\n")
+        else:
+            f.write("- none\n")
     return out
 
 

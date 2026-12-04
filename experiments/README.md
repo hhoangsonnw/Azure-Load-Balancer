@@ -197,3 +197,5 @@ python3 experiments/analysis/pb50.py score selection
 ```
 
 Use `--prefix <name>`, `--results results/raw`, and `--match <substring>` for a bounded smoke run. The host must be on AC power and its 1-minute load below 6 before every run. Scores refuse to overwrite existing files.
+
+For PF2 under `lrt`, a run with `fault_cleared.received` equal to zero does not trigger an `-x1` repeat or stop the driver. If any setting has that result, the seed's PF2/lrt runs are omitted from F and R, while their X-1..X-4 evidence remains in force. The score JSON and Markdown list the omitted groups and each run's received count, plus the number of seeds counted for PF2/lrt. Other scenarios, including PF2 under `rr` and `lr`, keep the repeat-once-then-stop rule; exposure checks and repeats run at the end of each scenario/seed block.
