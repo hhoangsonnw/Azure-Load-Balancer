@@ -183,6 +183,11 @@ class PB50ScoreTests(unittest.TestCase):
         rej,_=pb50.rejected_settings(cases,"screening")
         self.assertEqual({r["rule"] for r in rej["f2-c2000"]},{"X-1","X-2","X-3","X-4"})
 
+    def test_X3_rejects_overlapping_designated_probes(self):
+        events=[ev("probe_start",1),ev("probe_start",2),ev("probe_result",3)]
+        rejected,_=pb50.rejected_settings([record(events=events)],"screening")
+        self.assertIn("X-3",[item["rule"] for item in rejected["f2-c2000"]])
+
     def test_X5_and_AA_stop(self):
         records=[]
         for seed in range(201,206):
@@ -196,6 +201,28 @@ class PB50ScoreTests(unittest.TestCase):
         records[-1]["p95"]=11
         _,reason=pb50.rejected_settings(records,"selection")
         self.assertIn("A/A",reason)
+
+    def test_X5_uses_per_seed_tolerance_and_policy_median(self):
+        cases=[
+            ("rr median positive after per-seed tolerance",[.11,.12,.12,.13,.13],"rr",True),
+            ("rr median at zero after per-seed tolerance",[.09,.115,.09,.125,.12],"rr",False),
+            ("lr median is checked separately",[.11,.12,.12,.13,.13],"lr",True),
+        ]
+        for name,differences,trigger_policy,reject in cases:
+            with self.subTest(name=name):
+                records=[]
+                for index,seed in enumerate(range(201,206)):
+                    for policy in pb50.POLICIES:
+                        base=2.0 + index * .1
+                        delta=differences[index] if policy==trigger_policy else .09
+                        records.extend([
+                            record(setting="off",policy=policy,seed=seed,p95=base),
+                            record(setting="f2-c2000",policy=policy,seed=seed,p95=base+delta),
+                            record(setting="off",policy=policy,seed=seed,p95=base+.01,aa=True),
+                            record(setting="f2-c2000",policy=policy,seed=seed,p95=base+.01,aa=True),
+                        ])
+                rejected,_=pb50.rejected_settings(records,"selection")
+                self.assertEqual("X-5" in [item["rule"] for item in rejected["f2-c2000"]],reject)
 
     def test_pareto_and_screening_cut(self):
         rows={"f2-c2000":{"F":0.,"R":0.,"J":0},"f3-c2000":{"F":1.,"R":1.,"J":1},
