@@ -1,6 +1,10 @@
 import json
 import os
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -67,6 +71,15 @@ class PB50PlanTests(unittest.TestCase):
     def test_counts(self):
         self.assertEqual(len(pb50.plan("screening")),170)
         self.assertEqual(len(pb50.plan("selection",pb50.SETTINGS[1:5])),515)
+
+    def test_pf6_aa_positions_are_shuffled_with_runs(self):
+        positions = []
+        for seed in range(201, 206):
+            pf6 = [run for run in pb50.plan("selection", pb50.SETTINGS[1:5])
+                   if run["scenario"] == "pf6" and run["seed"] == seed]
+            self.assertEqual(sum(run["aa"] for run in pf6), len(pb50.POLICIES))
+            positions.append(tuple(i for i, run in enumerate(pf6) if run["aa"]))
+        self.assertGreater(len(set(positions)), 1)
 
     def test_seed_draws_shared_across_runs(self):
         runs=pb50.plan("screening")
@@ -168,6 +181,62 @@ class PB50PlanTests(unittest.TestCase):
             with self.assertRaisesRegex(FileExistsError,"refusing to overwrite"):
                 pb50.execute(run,{"root":d,"results":"results/raw"})
             self.assertEqual(log.read_text(),"preserve me")
+
+    def test_real_driver_forwards_signals_waits_for_cleanup_and_resume_skips_run(self):
+        for delivery in ("driver", "process-group"):
+            with self.subTest(delivery=delivery), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run = pb50.make_run("screening", "pf6", "rr", "off", 101, 1, 1, prefix="signal")
+                result = json.dumps(run)
+                driver = "\n".join((
+                    "import json, sys",
+                    f"sys.path.insert(0, {str(Path(pb50.__file__).parent)!r})",
+                    "import pb50",
+                    f"run = json.loads({result!r})",
+                    "pb50.plan = lambda *args: [run]",
+                    "pb50.host_ready = lambda: (True, 'ready')",
+                    f"pb50.run_stage('screening', {str(root)!r}, 'results/raw', 'signal', run['id'])",
+                ))
+                pilot = root / "pilot"
+                pilot.write_text("\n".join((
+                    "import os, pathlib, signal, sys, time",
+                    "results = pathlib.Path(os.environ['RESULTS'])",
+                    "run_id = sys.argv[1]",
+                    "with (results / 'pilot-count').open('a') as count: count.write('run\\n')",
+                    "def cleanup(signum, frame):",
+                    "    (results / 'cleanup-started').write_text('started')",
+                    "    time.sleep(2)",
+                    "    folder = results / run_id",
+                    "    folder.mkdir(parents=True, exist_ok=True)",
+                    "    (folder / 'checks.json').write_text('{\"run_valid\":true}')",
+                    "    (results / 'cleanup-done').write_text('done')",
+                    "    raise SystemExit(0)",
+                    "for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(sig, cleanup)",
+                    "(results / 'pilot-ready').write_text('ready')",
+                    "time.sleep(30)",
+                )))
+                env = dict(os.environ, PILOT_COMMAND=f"{sys.executable} {pilot}")
+                child = subprocess.Popen([sys.executable, "-c", driver], cwd=root, env=env,
+                                         start_new_session=True, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True)
+                results = root / "results/raw"
+                deadline = time.monotonic() + 5
+                while not (results / "pilot-ready").exists() and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertTrue((results / "pilot-ready").exists())
+                if delivery == "driver":
+                    child.send_signal(signal.SIGTERM)
+                else:
+                    os.killpg(child.pid, signal.SIGTERM)
+                _, driver_stderr = child.communicate(timeout=8)
+                self.assertNotEqual(child.returncode, 0, driver_stderr)
+                self.assertTrue((results / "cleanup-started").exists())
+                self.assertTrue((results / "cleanup-done").exists())
+                self.assertTrue((results / run["id"] / "checks.json").exists())
+                resumed = subprocess.run([sys.executable, "-c", driver], cwd=root, env=env,
+                                          capture_output=True, text=True, timeout=5)
+                self.assertEqual(resumed.returncode, 0, resumed.stderr)
+                self.assertEqual((results / "pilot-count").read_text().splitlines(), ["run"])
 
     def test_repeated_block_scores_only_repeats_without_original_row(self):
         run=pb50.make_run("selection","pf2","rr","f2-c2000",201,1,2)
@@ -462,9 +531,34 @@ class PB50ScoreTests(unittest.TestCase):
             (folder/"env.json").write_text('{}')
             (folder/"checks.json").write_text('{}')
             (folder/"summary.json").write_text('{}')
-            event=ev("ejected",1)
-            (folder/"events.jsonl").write_text(json.dumps(event)+"\n")
-            self.assertEqual(pb50.load_run(folder)["events"],[event])
+            event=ev("ejected",1); blocked=ev("ejection_blocked",2)
+            (folder/"events.jsonl").write_text(json.dumps(event)+"\n"+json.dumps(blocked)+"\n")
+            loaded=pb50.load_run(folder)
+            self.assertEqual(loaded["events"],[event])
+            self.assertEqual(loaded["ejection_blocked_count"],1)
+
+    def test_score_env_mismatch_names_run_and_setting(self):
+        planned = pb50.make_run("screening", "pf1", "rr", "off", 101, 1, 2)
+        load = {"policy":"rr", "seed":101, "faults":planned["faults"],
+                "proxy_config":planned["settings_config"], "worker_config":planned["worker_config"],
+                "rate_per_s":2050, "warmup":"30s", "duration":"70s", "vus":50,
+                "min_success":planned["min_success"], "mix":"light"}
+        pb50.validate_run_env(planned, {"load":load})
+        load["rate_per_s"] = 2049
+        with self.assertRaisesRegex(ValueError, planned["id"]):
+            pb50.validate_run_env(planned, {"load":load})
+
+    def test_score_provenance_lists_commits_and_hashes_by_setting(self):
+        records = [
+            {"run":{"setting":"off"},"data":{"env":{"git_commit":"abc","config_hash":"h1"}}},
+            {"run":{"setting":"off"},"data":{"env":{"git_commit":"def","config_hash":"h2"}}},
+            {"run":{"setting":"f2-c2000"},"data":{"env":{"git_commit":"abc","config_hash":"h1"}}},
+        ]
+        provenance = pb50.score_provenance(records)
+        self.assertEqual(provenance, {"git_commits":["abc","def"],
+            "config_hashes_by_setting":{"f2-c2000":["h1"],"off":["h1","h2"]}})
+        self.assertEqual(pb50.provenance_warning(provenance["git_commits"]),
+                         "Warning: selected runs contain multiple git_commit values: abc, def")
 
 
 if __name__=="__main__":unittest.main()

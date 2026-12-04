@@ -73,6 +73,13 @@ The runner fixes `MIX=e04`, `TARGET=http://proxy:8080`, `WEAK=none`, and `WARMUP
 
 `PILOT_COMMAND` optionally overrides the pilot executable for runner tests.
 
+### If the campaign stops
+- Resume with the same `pb50.py run <stage> --prefix <prefix>` command; valid runs are skipped.
+- An interrupted or crashed attempt counts as the invalid attempt. If the same run fails a second time, the driver stops and the owner decides what to do.
+- Check for a leftover `results/raw/.pilot-lock` and lab containers before resuming.
+- Do not commit changes or switch branches in the worktree during a campaign.
+- Keep the laptop lid open and the machine connected to AC power.
+
 ### Outputs
 Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17):
 
