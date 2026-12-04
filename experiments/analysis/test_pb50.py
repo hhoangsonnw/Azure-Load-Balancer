@@ -108,6 +108,19 @@ class PB50PlanTests(unittest.TestCase):
         self.assertEqual({r["setting"] for r in repeats[0][1]},{"f3-c2000","off"})
         self.assertEqual(pb50.exposure_repeat_targets(block,{"f3-c2000"}),[])
 
+    def test_lrt_pf2_insufficient_gives_no_repeat_or_stop(self):
+        run={"id":"lrt-zero","scenario":"pf2","policy":"lrt","setting":"f2-c2000","seed":201}
+        insufficient={"run":run,"events":[ev("fault_cleared",6,received=0,failed=0)]}
+        self.assertEqual(pb50.exposure_repeat_targets([insufficient],set()),[])
+        self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),[])
+
+    def test_rr_pf2_insufficient_still_repeats(self):
+        run={"id":"rr-zero","scenario":"pf2","policy":"rr","setting":"f2-c2000","seed":201}
+        insufficient={"run":run,"events":[ev("fault_cleared",6,received=0,failed=0)]}
+        targets=pb50.exposure_repeat_targets([insufficient],set())
+        self.assertEqual(targets[0][1],[run])
+        self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),["rr-zero"])
+
     def test_burst_overrun_fails_scoring_and_exposure_check_with_run_id(self):
         run=pb50.make_run("screening","pf3a","rr","off",101,1,1)
         events=[ev("fault_injected",5),ev("fault_cleared",6,received=2,failed=2)]
@@ -173,6 +186,70 @@ class PB50PlanTests(unittest.TestCase):
     def test_score_rejects_missing_planned_component(self):
         with self.assertRaisesRegex(ValueError,"missing pf1/lr F value"):
             pb50.score_values([record(scenario="pf1")],"screening")
+
+    def test_lrt_pf2_group_left_out_of_F_and_R_for_every_setting_while_rejections_stay(self):
+        records=[]
+        f_values={"off":{"pf1":{"rr":.1,"lr":.2,"lrt":.3},"pf2":{"rr":.4,"lr":.5,"lrt":.9}},
+                  "f2-c2000":{"pf1":{"rr":.2,"lr":.2,"lrt":.2},"pf2":{"rr":.2,"lr":.2,"lrt":.8}}}
+        for setting in ("off","f2-c2000"):
+            for scenario in ("pf1","pf2"):
+                for policy in pb50.POLICIES:
+                    events=[]
+                    if scenario=="pf2":
+                        received=0 if setting=="off" and policy=="lrt" else 1
+                        events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",1,received=received,failed=1)]
+                        if policy in ("rr","lr") or (policy=="lrt" and received):
+                            events.extend([ev("ejected",2),ev("closed",7)])
+                        if setting=="off" and policy=="lrt":events.append(ev("ejected",2))
+                    rec=record(setting=setting,scenario=scenario,policy=policy,seed=201,events=events)
+                    rec["F"]=f_values[setting][scenario][policy]
+                    records.append(rec)
+            for scenario in pb50.BURSTS:
+                for policy in ("rr","lr"):
+                    events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",1,received=1,failed=1),
+                            ev("fault_cleared",31,received=1,failed=1)]
+                    records.append(record(setting=setting,scenario=scenario,policy=policy,seed=201,events=events))
+        rows,rejected,_=pb50.score_values(records,"screening")
+        self.assertAlmostEqual(rows["off"]["F"],.3)
+        self.assertAlmostEqual(rows["f2-c2000"]["F"],.2)
+        self.assertAlmostEqual(rows["off"]["R"],rows["f2-c2000"]["R"])
+        self.assertIn("X-4",[item["rule"] for item in rejected["off"]])
+        self.assertIn("X-4",[item["rule"] for item in rows["off"]["rejections"]])
+
+    def test_lrt_pf2_group_counted_when_all_settings_are_exposed(self):
+        records=[]
+        for setting in ("off","f2-c2000"):
+            rec=record(setting=setting,scenario="pf2",policy="lrt",seed=201,
+                       events=[ev("fault_cleared",6,received=1,failed=1)])
+            records.append(rec)
+        summary=pb50.lrt_pf2_exposure_summary(records)
+        self.assertEqual(summary,{"counted_seeds":1,"left_out_groups":[]})
+
+    def test_exposure_repeats_run_before_next_scenario_seed_and_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first=pb50.make_run("screening","pf1","rr","off",101,1,1,prefix="ordering")
+            second=pb50.make_run("screening","pf1","rr","f2-c2000",101,1,1,prefix="ordering")
+            next_block=pb50.make_run("screening","pf2","lrt","off",101,1,1,prefix="ordering")
+            commands=[first,second,next_block]
+            executed=[]; events_by_id={}
+            def fake_execute(command, env):
+                executed.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"]
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text('{"run_valid":true}')
+                received=0 if command["id"]==first["id"] else 1
+                events_by_id[command["id"]]=[ev("fault_cleared",6,received=received,failed=1)]
+                return 0
+            with patch.object(pb50,"plan",return_value=commands), patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=fake_execute), patch.object(pb50,"load_run",side_effect=lambda folder:{"events":events_by_id[Path(folder).name]}):
+                pb50.run_stage("screening",directory,"results/raw","ordering",None)
+                repeated=[i for i,run_id in enumerate(executed) if "-x1" in run_id]
+                next_original=executed.index(next_block["id"])
+                self.assertTrue(repeated)
+                self.assertLess(max(repeated),next_original)
+                before_resume=list(executed)
+                pb50.run_stage("screening",directory,"results/raw","ordering",None)
+                self.assertEqual(executed,before_resume)
 
     def test_pf5_report_uses_measured_count_and_unavailable_metrics(self):
         rec=record(scenario="pf5",events=[],p95=None)
