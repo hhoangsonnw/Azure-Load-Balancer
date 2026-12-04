@@ -198,7 +198,7 @@ def metrics_for(run, data, row):
     s = data["summary"].get("metrics", {})
     def value(key):
         item = s.get(key)
-        return item.get("values", {}).get("count", 0) if item else 0
+        return item.get("count", 0) if item else 0
     attempts = value('http_reqs{scenario:measure}')
     successes = value('measured_successful_requests')
     p95=row.get("p95_ms")
@@ -506,7 +506,7 @@ def report_run(rec):
             "p95":float(rec["p95"]) if rec["p95"] is not None else "unavailable"}
     if run["scenario"]=="pf5":
         metrics=rec["data"]["summary"].get("metrics",{})
-        def count(name): return metrics.get(name,{}).get("values",{}).get("count",0)
+        def count(name): return metrics.get(name,{}).get("count",0)
         report["pf5"]={"scheduled_attempts_plus_dropped":rec["attempts"]+count("dropped_iterations{scenario:measure}"),
             "completed_iterations":count("iterations"),"failures":rec["attempts"]-rec["successes"],
             "dropped":count("dropped_iterations{scenario:measure}"),

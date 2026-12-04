@@ -70,21 +70,36 @@ class PB50PlanTests(unittest.TestCase):
         burst=[ev("fault_injected",5),ev("fault_cleared",6,received=4,failed=3),ev("fault_injected",30),ev("fault_cleared",31,received=3,failed=3)]
         self.assertTrue(pb50.exposed(run,burst))
         self.assertFalse(pb50.exposed(run,burst[:3]+[ev("fault_cleared",31,received=1,failed=1)]))
-        self.assertEqual(pb50.exposure_repeat_targets([],[]),[])
+        insufficient=burst[:3]+[ev("fault_cleared",31,received=1,failed=1)]
+        block=[record(setting="f3-c2000",scenario="pf3b3",events=insufficient),
+               record(setting="off",scenario="pf3b3",events=burst)]
+        repeats=pb50.exposure_repeat_targets(block,set())
+        self.assertEqual(len(repeats),1)
+        self.assertEqual({r["setting"] for r in repeats[0][1]},{"f3-c2000","off"})
+        self.assertEqual(pb50.exposure_repeat_targets(block,{"f3-c2000"}),[])
 
 
 class PB50ScoreTests(unittest.TestCase):
+    def test_summary_counts(self):
+        run={"setting":"f2-c2000"}
+        data={"events":[],"summary":{"metrics":{"http_reqs{scenario:measure}":{"count":12},
+            "measured_successful_requests":{"count":10},"measured_success_duration":{"values":{"p(95)":.5}}}}}
+        row={"p95_ms":.5}
+        got=pb50.metrics_for(run,data,row)
+        self.assertEqual((got["attempts"],got["successes"]),(12,10))
+        self.assertAlmostEqual(got["F"],1/6)
+
     def test_F_and_R(self):
         records=[]
         for scenario in ("pf1","pf2"):
             for policy in pb50.POLICIES:
-                records.append(record(scenario=scenario,policy=policy,events=[ev("fault_cleared",5,received=1,failed=1)]))
+                records.append(record(scenario=scenario,policy=policy,events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",5,received=1,failed=1)]))
         for scenario in ("pf2",*pb50.BURSTS):
             for policy in (("rr","lr","lrt") if scenario=="pf2" else ("rr","lr")):
-                records.append(record(scenario=scenario,policy=policy,events=[ev("fault_cleared",5,received=1,failed=1),ev("ejected",6),ev("closed",11)]))
+                records.append(record(scenario=scenario,policy=policy,events=[ev("readiness_changed",0,ready=True),ev("fault_cleared",5,received=1,failed=1),ev("ejected",6),ev("closed",11)]))
         rows,_,_=pb50.score_values(records,"screening")
         self.assertAlmostEqual(rows["f2-c2000"]["F"],.01)
-        self.assertIsNotNone(rows["f2-c2000"]["R"])
+        self.assertAlmostEqual(rows["f2-c2000"]["R"],.25)
 
     def test_X1_X2_X3_X4(self):
         cases=[record(scenario="pf6",events=[ev("ejected",2)]),
