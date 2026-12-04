@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-04 (PB-54 done and merged, EV-149 to EV-152; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-04 (PB-50 values approved, EV-154; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** none is ready without an owner answer: PB-50 waits for the OQ-47 §4 to §8 values (its dependencies are done; OQ-107 too). PB-54 is done and merged (EV-150, EV-152). PB-51 is risky tier (EV-138). Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-50 (dependencies done; pilot plan §4 to §8 approved, EV-154). It starts only when the owner says so. PB-51 is risky tier (EV-138). Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -57,7 +57,8 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-03 and 2026-12-04: PB-49 started (EV-146, the owner decided OQ-14, OQ-51, OQ-77); execute, QA, adversarial, fix, QA FAIL (clock offset), fallback, QA, review FIX, fix, QA, re-review PASS; done (AC-46, EV-147); awaiting the owner's review and merge. The child worktree `pb-49-exec` still exists.
 - 2026-12-04: owner ordered the merge of PB-49 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-148).
 - 2026-12-04: PB-54 started (EV-149, the owner approved the §3 load values); execute, QA, review FIX, fix, QA, re-review PASS; two climbs run unattended; done (AC-52, EV-150), pilot rate kept at 2050 (EV-151); awaiting the owner's review and merge. The child worktree `pb-54-exec` still exists.
-- 2026-12-04: owner ordered the merge of PB-54 into `main` and the push of `main` (EV-152). The worktree `pb-54-exec` and the merged branches were kept: cleanup was not ordered.
+- 2026-12-04: owner ordered the merge of PB-54 into `main` and the push of `main` (EV-152). The worktree `pb-54-exec` and the merged branches were kept then; a later "cleanup" order removed them (EV-153).
+- 2026-12-04: owner approved the pilot-plan §4 to §8 values and OQ-107 (EV-154); PB-50 not started.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
@@ -111,7 +112,7 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-44 | Stalled backend without a deadline (U-2) | PB-48 | — | answered: forwarding deadline for all requests, 15 s provisional (EV-67); attribution rules approved (EV-77) |
 | OQ-45 | ADR-11 proposed points (U-3) | PB-48 | — | answered in principle (EV-64); exact rules of ADR-11 §4 to §6 approved (EV-77) |
 | OQ-46 | HALB error-term rules (ADR-11 §9) | PB-20 | None; ask | answered: approved as written in ADR-11 §9 (EV-120) |
-| OQ-47 | Approve the pilot-plan §3 load values (before PB-54) and the §4 to §8 values and rules (before PB-50): duration formula and ranges of `o` and `u` (PF2 variation and the 70 s minimum already approved), faulted worker, exposure rule, `lrt` in PF5, F and R, tests X-1 to X-5, the tie and inconsistency rules, repetitions, and the PB-52 pass rule including plain `lrt` out of PF3 there | PB-54 | None; ask | §3 answered: as proposed, two-backend config, 50 VUs, one climb per case (EV-149); §4 to §8 open (concrete proposals made, EV-67) |
+| OQ-47 | Approve the pilot-plan §3 load values (before PB-54) and the §4 to §8 values and rules (before PB-50): duration formula and ranges of `o` and `u` (PF2 variation and the 70 s minimum already approved), faulted worker, exposure rule, `lrt` in PF5, F and R, tests X-1 to X-5, the tie and inconsistency rules, repetitions, and the PB-52 pass rule including plain `lrt` out of PF3 there | PB-54 | None; ask | §3 answered: as proposed, two-backend config, 50 VUs, one climb per case (EV-149); §4 to §8 answered: as recommended, X-5 changed to the larger of 5% and 0.1 ms (EV-154) |
 | OQ-48 | Enhanced latency baseline: exploration interval, n, W, share threshold s, P95 tolerance T, evaluation budget, PF4 delay and timing, and the decay parameters if that design is compared | PB-51 | None; ask | open; deferred until PB-51 |
 | OQ-49 | Approval of the ADR-11 design | PB-53 | — | answered: approved at d7561e1 (EV-77) |
 | OQ-50 | Run length and validity for fault runs | PB-50 | — | answered: fixed duration and rate for PF5 (EV-64), extended to PF1 and PF2 by OQ-55 (EV-67) |
@@ -171,5 +172,5 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-104 | Offered load and worker setup of the fixed-seed benchmark | PB-23 | None; ask | answered: 1050 requests/s, E04 mix, equal workers (EV-142) |
 | OQ-105 | How a run with fallback above 5% of decisions is flagged in the run record | PB-23 | None; ask | answered: flag in checks.json, run stays valid (EV-142) |
 | OQ-106 | At 1050 requests/s with 50 VUs every benchmark run dropped requests and two of the first six exceeded 1% (EV-143). Do evaluation runs keep 50 VUs, and what host conditions are required before a run? | PB-24 | None; ask | open |
-| OQ-107 | A worker that logs a fault signal long after the host sent it still gives a valid run; only `difference_ms` shows it (EV-147). Add a bound, and what value? | PB-50 | Keep: no bound, check `difference_ms` | open |
+| OQ-107 | A worker that logs a fault signal long after the host sent it still gives a valid run; only `difference_ms` shows it (EV-147). Add a bound, and what value? | PB-50 | Keep: no bound, check `difference_ms` | answered: no bound (EV-154) |
 | OQ-108 | One burst of dropped requests ends a capacity climb (`pb54-two-4200`, EV-150). Should PB-24's capacity climbs confirm a failing step before ending, and by what written rule? | PB-24 | None; ask | open |

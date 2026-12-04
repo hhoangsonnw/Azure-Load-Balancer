@@ -1,7 +1,8 @@
 # Pilot plan: passive health (PB-54, PB-50 to PB-52)
 
-**Status:** proposed. Owner decisions of EV-59, EV-64, EV-67 and EV-70 applied; approval of this plan is open
-under OQ-47 (the design was approved with OQ-49, EV-77). Design: `docs/adr/ADR-11-passive-health.md`. Marks: **[O]** owner decision, **[P]**
+**Status:** §3 approved (EV-149); the §4 to §8 values and rules approved (EV-154), with the additions in §4 and the
+changed X-5 in §7.2; PB-51 values stay deferred (OQ-48). Owner decisions of EV-59, EV-64, EV-67 and EV-70 applied.
+Approval was asked under OQ-47 (the design was approved with OQ-49, EV-77). Design: `docs/adr/ADR-11-passive-health.md`. Marks: **[O]** owner decision, **[P]**
 engineering proposal, **[D]** deferred. **Every [P] value or rule must be approved (OQ-47) before
 PB-50, and those of §3 before PB-54.** Nothing here is chosen from data, and nothing changes after
 data are seen. [O]
@@ -101,6 +102,9 @@ recorded as blocked, and no fail-open occurs. Fail-open is covered by determinis
 PF4 delay [O]: below the response-header timeout and the forwarding deadline, with room for normal
 workload time; margin proposed in ADR-11 §14.
 
+Added at approval (EV-154): request mix `GET /light` only; 50 virtual users; a start needs AC power and a 1-minute
+host load below 6. No limit on a late fault signal: `difference_ms` is reported and invalidates nothing (OQ-107).
+
 ## 5. Run rules that replace NFR-02's request target [O]
 
 - **PF1 and PF2, every setting including mechanism off, and every policy including plain `lrt`:**
@@ -151,7 +155,7 @@ Reject a setting if:
 | X-2 | Any ejection in an exposed PF3a instance | 2 |
 | X-3 | In any run: more than 1 ejected backend, or more than one designated probe in flight for a backend | 6 |
 | X-4 | A repaired backend in PF2 or PF3b not CLOSED when its recovery window ends | 6 |
-| X-5 | Selection only: median paired PF6 P95 more than 5% above mechanism off, for any policy. Applied only if every A/A pair differs by less than 5%; otherwise stop and ask | 5 |
+| X-5 | Selection only (per-seed reading: EV-155): median paired PF6 P95 above mechanism off by more than the larger of 5% and 0.1 ms, for any policy. Applied only if every A/A pair differs by less than that same amount; otherwise stop and ask (changed at approval, EV-154) | 5 |
 
 Priority 3 (a ready backend always remains available) holds by construction and is verified by the
 deterministic tests (AC-43), not by a pilot test.
@@ -240,9 +244,9 @@ set in PB-29.
 
 | Needed by | Item | State |
 |---|---|---|
-| PB-54 | §3 table: mix, steps, sustainable rule, two-worker margin | [P] |
+| PB-54 | §3 table: mix, steps, sustainable rule, two-worker margin | approved EV-149 |
 | PB-49 | burst count mechanism and signal pair; delay and count bounds | [P] OQ-51; [D] OQ-14 |
-| PB-50 | offered load, warm-up 30 s, duration formula, fault timings and the ranges of `o` and `u`, faulted worker, exposure rule, `lrt` in PF5 (§4), repetitions and seeds, invalid-run rule (§6). Already approved: PF2 length variation and the 70 s minimum | [P] |
-| PB-50 | F and R averaging and 20 s window, X-1 to X-5, J, δF, δR, w, screening cut, spread and tie rules (§7) | [P] |
+| PB-50 | offered load, warm-up 30 s, duration formula, fault timings and the ranges of `o` and `u`, faulted worker, exposure rule, `lrt` in PF5 (§4), repetitions and seeds, invalid-run rule (§6). Approved earlier: PF2 length variation and the 70 s minimum | approved EV-154 |
+| PB-50 | F and R averaging and 20 s window, X-1 to X-5, J, δF, δR, w, screening cut, spread and tie rules (§7) | approved EV-154 |
 | PB-51 | interval, n, W, s, T, evaluation budget, PF4 delay and timing | [D] OQ-48 |
-| PB-52 | pass rule and action on failure (§8) | [P] |
+| PB-52 | pass rule and action on failure (§8) | approved EV-154 |
