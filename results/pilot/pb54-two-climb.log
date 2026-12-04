@@ -1,0 +1,45 @@
+Pass criterion: run_valid=true, successes >= 10000, and successes*100 >= attempts*99.
+prefix=pb54-two mode=two proxy_config=config/proxy.two-workers.json
+run_id=pb54-two-100 rate=100 duration=110s run_valid=true successes=11001 attempts=11001 PASS
+run_id=pb54-two-200 rate=200 duration=60s run_valid=true successes=12001 attempts=12001 PASS
+run_id=pb54-two-300 rate=300 duration=60s run_valid=true successes=18000 attempts=18000 PASS
+run_id=pb54-two-400 rate=400 duration=60s run_valid=true successes=24001 attempts=24001 PASS
+run_id=pb54-two-500 rate=500 duration=60s run_valid=true successes=30001 attempts=30001 PASS
+run_id=pb54-two-600 rate=600 duration=60s run_valid=true successes=36001 attempts=36001 PASS
+run_id=pb54-two-700 rate=700 duration=60s run_valid=true successes=42001 attempts=42001 PASS
+run_id=pb54-two-800 rate=800 duration=60s run_valid=true successes=48001 attempts=48001 PASS
+run_id=pb54-two-900 rate=900 duration=60s run_valid=true successes=54000 attempts=54000 PASS
+run_id=pb54-two-1000 rate=1000 duration=60s run_valid=true successes=60002 attempts=60002 PASS
+run_id=pb54-two-1100 rate=1100 duration=60s run_valid=true successes=66001 attempts=66001 PASS
+run_id=pb54-two-1200 rate=1200 duration=60s run_valid=true successes=72001 attempts=72001 PASS
+run_id=pb54-two-1300 rate=1300 duration=60s run_valid=true successes=77983 attempts=77983 PASS
+run_id=pb54-two-1400 rate=1400 duration=60s run_valid=true successes=84001 attempts=84001 PASS
+run_id=pb54-two-1500 rate=1500 duration=60s run_valid=true successes=90001 attempts=90001 PASS
+run_id=pb54-two-1600 rate=1600 duration=60s run_valid=true successes=96000 attempts=96000 PASS
+run_id=pb54-two-1700 rate=1700 duration=60s run_valid=true successes=102000 attempts=102000 PASS
+run_id=pb54-two-1800 rate=1800 duration=60s run_valid=true successes=108000 attempts=108000 PASS
+run_id=pb54-two-1900 rate=1900 duration=60s run_valid=true successes=113998 attempts=113998 PASS
+run_id=pb54-two-2000 rate=2000 duration=60s run_valid=true successes=119998 attempts=119998 PASS
+run_id=pb54-two-2100 rate=2100 duration=60s run_valid=true successes=125998 attempts=125998 PASS
+run_id=pb54-two-2200 rate=2200 duration=60s run_valid=true successes=131999 attempts=131999 PASS
+run_id=pb54-two-2300 rate=2300 duration=60s run_valid=true successes=138001 attempts=138001 PASS
+run_id=pb54-two-2400 rate=2400 duration=60s run_valid=true successes=144000 attempts=144000 PASS
+run_id=pb54-two-2500 rate=2500 duration=60s run_valid=true successes=150000 attempts=150000 PASS
+run_id=pb54-two-2600 rate=2600 duration=60s run_valid=true successes=155999 attempts=155999 PASS
+run_id=pb54-two-2700 rate=2700 duration=60s run_valid=true successes=162004 attempts=162004 PASS
+run_id=pb54-two-2800 rate=2800 duration=60s run_valid=true successes=168001 attempts=168001 PASS
+run_id=pb54-two-2900 rate=2900 duration=60s run_valid=true successes=173963 attempts=173963 PASS
+run_id=pb54-two-3000 rate=3000 duration=60s run_valid=true successes=180001 attempts=180001 PASS
+run_id=pb54-two-3100 rate=3100 duration=60s run_valid=true successes=185993 attempts=185993 PASS
+run_id=pb54-two-3200 rate=3200 duration=60s run_valid=true successes=192001 attempts=192001 PASS
+run_id=pb54-two-3300 rate=3300 duration=60s run_valid=true successes=197982 attempts=197982 PASS
+run_id=pb54-two-3400 rate=3400 duration=60s run_valid=true successes=203987 attempts=203987 PASS
+run_id=pb54-two-3500 rate=3500 duration=60s run_valid=true successes=209960 attempts=209960 PASS
+run_id=pb54-two-3600 rate=3600 duration=60s run_valid=true successes=216001 attempts=216001 PASS
+run_id=pb54-two-3700 rate=3700 duration=60s run_valid=true successes=221984 attempts=221984 PASS
+run_id=pb54-two-3800 rate=3800 duration=60s run_valid=true successes=228002 attempts=228002 PASS
+run_id=pb54-two-3900 rate=3900 duration=60s run_valid=true successes=233977 attempts=233977 PASS
+run_id=pb54-two-4000 rate=4000 duration=60s run_valid=true successes=239991 attempts=239991 PASS
+run_id=pb54-two-4100 rate=4100 duration=60s run_valid=true successes=246001 attempts=246001 PASS
+run_id=pb54-two-4200 rate=4200 duration=60s run_valid=false successes=249135 attempts=249135 FAIL: invalid_reason=dropped share exceeds 1% (2860 dropped, 249135 attempts)
+sustainable_rate=4100
