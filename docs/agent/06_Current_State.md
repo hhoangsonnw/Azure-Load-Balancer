@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-12-04 (PB-50 values approved, EV-154; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-50 (dependencies done; pilot plan §4 to §8 approved, EV-154). It starts only when the owner says so. PB-51 is risky tier (EV-138). Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** PB-50 is blocked on OQ-109 (branch `pb-50-pilot-screening`: tooling built and QA run; no screening yet; EV-156). PB-51 is risky tier (EV-138). Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -174,3 +174,4 @@ Answered rows keep a short topic; the full question is in git history and the ci
 | OQ-106 | At 1050 requests/s with 50 VUs every benchmark run dropped requests and two of the first six exceeded 1% (EV-143). Do evaluation runs keep 50 VUs, and what host conditions are required before a run? | PB-24 | None; ask | open |
 | OQ-107 | A worker that logs a fault signal long after the host sent it still gives a valid run; only `difference_ms` shows it (EV-147). Add a bound, and what value? | PB-50 | Keep: no bound, check `difference_ms` | answered: no bound (EV-154) |
 | OQ-108 | One burst of dropped requests ends a capacity climb (`pb54-two-4200`, EV-150). Should PB-24's capacity climbs confirm a failing step before ending, and by what written rule? | PB-24 | None; ask | open |
+| OQ-109 | In PF2 the faulted worker can get no `lrt` traffic, so the exposure rule of pilot plan section 4 repeats once and stops (EV-156). Leave an unexposed (PF2, `lrt`, seed) group out of F and R for all settings, remove `lrt` from PF2 (changes AC-47), or keep the rule? | PB-50 | None; ask (EV-156) | open |
