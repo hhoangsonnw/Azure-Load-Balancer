@@ -544,9 +544,39 @@ class PB50ScoreTests(unittest.TestCase):
                 "rate_per_s":2050, "warmup":"30s", "duration":"70s", "vus":50,
                 "min_success":planned["min_success"], "mix":"light"}
         pb50.validate_run_env(planned, {"load":load})
-        load["rate_per_s"] = 2049
-        with self.assertRaisesRegex(ValueError, planned["id"]):
-            pb50.validate_run_env(planned, {"load":load})
+        for key, value in (("rate_per_s", 2049), ("faults", "worker2:start:end"),
+                           ("worker_config", "config/worker.json")):
+            with self.subTest(key=key):
+                load[key] = value
+                with self.assertRaisesRegex(ValueError, planned["id"]):
+                    pb50.validate_run_env(planned, {"load":load})
+                load[key] = {"rate_per_s":2050, "faults":planned["faults"],
+                             "worker_config":planned["worker_config"]}[key]
+
+    def test_score_stage_rejects_fault_and_worker_config_mismatches(self):
+        planned = pb50.make_run("screening", "pf1", "rr", "off", 101, 1, 2, prefix="stub")
+        expected_load = {"policy":"rr", "seed":101, "faults":planned["faults"],
+                         "proxy_config":planned["settings_config"], "worker_config":planned["worker_config"],
+                         "rate_per_s":2050, "warmup":"30s", "duration":"70s", "vus":50,
+                         "min_success":planned["min_success"], "mix":"light"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            results = root / "results/raw"
+            results.mkdir(parents=True)
+            (root / "results/runs.csv").write_text(f"run_id,p95_ms\n{planned['id']},1.0\n")
+            folder = results / planned["id"]
+            folder.mkdir()
+            (folder / "checks.json").write_text('{"run_valid":true}')
+            for key, value in (("faults", "worker2:start:end"),
+                               ("worker_config", "config/worker.json")):
+                with self.subTest(key=key):
+                    load = dict(expected_load, **{key:value})
+                    stub = {"env":{"load":load}, "checks":{"run_valid":True},
+                            "summary":{}, "events":[], "ejection_blocked_count":0}
+                    with patch.object(pb50, "plan", return_value=[planned]), \
+                         patch.object(pb50, "load_run", return_value=stub):
+                        with self.assertRaisesRegex(ValueError, f"{planned['id']} env.json load mismatch:.*{key}"):
+                            pb50.score_stage("screening", directory, "results/raw", "stub")
 
     def test_score_provenance_lists_commits_and_hashes_by_setting(self):
         records = [
