@@ -124,9 +124,11 @@ func TestPilotScript(t *testing.T) {
 		{name: "fractional-warmup", env: "WARMUP=30.5s", diagnostic: "WARMUP", exit: 2},
 		{name: "invalid-scenario", env: "SCENARIO=bad/name", diagnostic: "SCENARIO", exit: 2},
 		{name: "reserved-scenario", env: "SCENARIO=not_applicable", diagnostic: "SCENARIO", exit: 2},
+		{name: "invalid-results", env: "RESULTS=results/other", diagnostic: "RESULTS", exit: 2},
 		{name: "existing-folder", existing: "folder", diagnostic: "Output already exists", exit: 2},
 		{name: "existing-run-id", existing: "csv", diagnostic: "run_id already exists", exit: 2},
 		{name: "locked-project", diagnostic: "Cannot acquire the pilot lock", exit: 1},
+		{name: "pilot-results-locked", env: "RESULTS=results/pilot", diagnostic: "Cannot acquire the pilot lock", exit: 1},
 		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
 		{name: "invalid-weak", env: "WEAK=b", diagnostic: "WEAK", exit: 2},
 		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
@@ -137,6 +139,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "light-hex-seed", env: "SEED=0x2"},
 		{name: "weak-a", env: "WEAK=a"},
 		{name: "success"},
+		{name: "pilot-results", env: "RESULTS=results/pilot"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
 		{name: "interrupted-hup", env: "SIGNAL=HUP", k6Exit: 129, exit: 129},
@@ -221,13 +224,19 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				write(filepath.Join(root, "config", "custom worker.json"), []byte("{}"))
 				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1",
 					"PROXY_CONFIG=config/custom proxy.json", "WORKER_CONFIG=config/custom worker.json")
-			case "locked-project":
+			case "locked-project", "pilot-results-locked":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			runDir := filepath.Join(raw, tc.name)
-			csvPath := filepath.Join(root, "results", "runs.csv")
+			resultsBase := raw
+			csvBase := filepath.Join(root, "results")
+			if strings.Contains(tc.env, "RESULTS=results/pilot") {
+				resultsBase = filepath.Join(root, "results", "pilot")
+				csvBase = resultsBase
+			}
+			runDir := filepath.Join(resultsBase, tc.name)
+			csvPath := filepath.Join(csvBase, "runs.csv")
 			var existingPath, original string
 			switch tc.existing {
 			case "folder":
@@ -294,7 +303,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				t.Fatalf("exit = %d, want %d with %q on stderr; stdout:\n%s\nstderr:\n%s", exit, tc.exit, tc.diagnostic, output, &stderr)
 			}
 			calls, err := os.ReadFile(log)
-			if tc.exit == 2 || tc.name == "locked-project" {
+			if tc.exit == 2 || tc.name == "locked-project" || tc.name == "pilot-results-locked" {
 				if !os.IsNotExist(err) {
 					t.Fatalf("validation reached Docker or curl: %s (%v)", calls, err)
 				}
@@ -303,7 +312,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 						t.Fatalf("existing output changed: %q (%v)", got, err)
 					}
 				}
-				if tc.name == "locked-project" {
+				if tc.name == "locked-project" || tc.name == "pilot-results-locked" {
 					if info, err := os.Stat(lock); err != nil || !info.IsDir() || !strings.Contains(stderr.String(), tc.diagnostic+": "+lock) {
 						t.Fatalf("expected existing lock directory %q on stderr and on disk: %v\n%s", lock, err, &stderr)
 					}
@@ -651,7 +660,10 @@ case "$1" in
     compose)
         [[ $2 == -f && $3 == */deploy/compose.yaml ]]
         root=${3%/deploy/compose.yaml}
-        raw=$root/results/raw
+		case ${CLOUDADAPT_PILOT_RESULTS_DIR:-../results/raw} in
+		    ../results/pilot) raw=$root/results/pilot ;;
+		    *) raw=$root/results/raw ;;
+		esac
         shift 3
         override=none
         if [[ $1 == -f ]]; then

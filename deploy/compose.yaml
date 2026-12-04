@@ -79,4 +79,4 @@ services:
     profiles: [pilot]
     volumes:
       - ../experiments/k6:/scripts:ro
-      - ../results/raw:/results
+      - ${CLOUDADAPT_PILOT_RESULTS_DIR:-../results/raw}:/results

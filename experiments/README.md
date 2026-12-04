@@ -29,6 +29,17 @@ Run the pilot script:
 RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 ```
 
+`RESULTS` defaults to `results/raw`; set `RESULTS=results/pilot` to keep a pilot run,
+its k6 summary, and `runs.csv` in the pilot-only results area. The shared lab lock
+remains at `results/raw/.pilot-lock` for either location.
+
+For the preliminary load climb, run `experiments/climb.sh <prefix> <three|two>`.
+It increases the offered rate by 100 requests/s, stops on the first step that fails
+the printed validity, 10,000-success, or 99%-success criterion, and writes each
+step plus the sustainable rate to `results/pilot/<prefix>-climb.log`. `three` uses
+the three-worker config; `two` sends traffic only to worker1 and worker2. These
+preliminary results stay under `results/pilot/` and are not evaluation data.
+
 - `<name>` is the `run_id` and matches `[a-z0-9][a-z0-9-]*`.
 - `RATE`, `DURATION`, and `VUS` are required.
 - `WARMUP` defaults to `30s` and must be a whole number of seconds written `<n>s` from 30s to 60s (NFR-02).
