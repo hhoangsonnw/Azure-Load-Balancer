@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-04 (PB-54 done, not merged, EV-149 to EV-151; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-04 (PB-54 done and merged, EV-149 to EV-152; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** none is ready without an owner answer: PB-50 waits for the OQ-47 §4 to §8 values (its dependencies are done; OQ-107 too). PB-54 is done on `pb-54-load-characterization` and awaits the owner's review and merge (EV-150). PB-51 is risky tier (EV-138). Branch each from `main`. Push or merge only on the owner's word.
+**Next ready item:** none is ready without an owner answer: PB-50 waits for the OQ-47 §4 to §8 values (its dependencies are done; OQ-107 too). PB-54 is done and merged (EV-150, EV-152). PB-51 is risky tier (EV-138). Branch each from `main`. Push or merge only on the owner's word.
 
 ## What exists
 - Blueprint v3 (`docs/blueprint/`), this agent pack, `CLAUDE.md`, `.claude/settings.json`, `scripts/check_trace.py`.
@@ -57,6 +57,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - 2026-12-03 and 2026-12-04: PB-49 started (EV-146, the owner decided OQ-14, OQ-51, OQ-77); execute, QA, adversarial, fix, QA FAIL (clock offset), fallback, QA, review FIX, fix, QA, re-review PASS; done (AC-46, EV-147); awaiting the owner's review and merge. The child worktree `pb-49-exec` still exists.
 - 2026-12-04: owner ordered the merge of PB-49 into `main`, the cleanup of its worktrees and branches, and the push of `main` (EV-148).
 - 2026-12-04: PB-54 started (EV-149, the owner approved the §3 load values); execute, QA, review FIX, fix, QA, re-review PASS; two climbs run unattended; done (AC-52, EV-150), pilot rate kept at 2050 (EV-151); awaiting the owner's review and merge. The child worktree `pb-54-exec` still exists.
+- 2026-12-04: owner ordered the merge of PB-54 into `main` and the push of `main` (EV-152). The worktree `pb-54-exec` and the merged branches were kept: cleanup was not ordered.
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.
