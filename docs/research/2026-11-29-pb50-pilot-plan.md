@@ -88,6 +88,11 @@ them paired; if it happens again, stop and ask. A setting already rejected needs
 exposure. Every faulted run ends with the fault switched off, after the observation ends where the
 scenario has no earlier switch-off, so that every activation has its counts.
 
+**Exception, PF2 under `lrt` (EV-157).** `lrt` can send the faulted worker no request (EV-156). If any setting's
+`lrt` run of a seed is insufficient, that whole (PF2, `lrt`, seed) group is left out of F and R for every setting,
+with no repeat and no stop. F and R then average the remaining PF2 runs. The rejection tests still apply to these
+runs. `rr` and `lr` keep the rule above.
+
 **Consecutive under concurrency [P].** Consecutive means the order in which the proxy applies
 outcomes (ADR-11 §6). Requests already in flight can interleave successes, so every run with the
 mechanism on records each failure-run length (`streak_reset`, `ejected`). Every exposed burst of a
