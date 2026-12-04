@@ -23,11 +23,14 @@ printf '\n' >> "$CLIMB_CAPTURE"
 if [[ -n ${CLIMB_SIGNAL:-} ]]; then exit "$CLIMB_SIGNAL"; fi
 if [[ -n ${CLIMB_NO_ROW:-} ]]; then exit 1; fi
 case $CLIMB_CASE:$RATE in
-    continue:100|continue:200) valid=true; successes=10000; attempts=10000; reason=not_applicable ;;
+    continue:100|continue:200|continue:300|continue:400|continue:500|continue:600|continue:700|continue:800|continue:900|continue:1000) valid=true; successes=10000; attempts=10000; reason=not_applicable ;;
     continue:*) valid=false; successes=9000; attempts=10000; reason='generator failed, with comma' ;;
     invalid:*) valid=false; successes=10000; attempts=10000; reason='k6 exit code not 0, from record' ;;
-    low:*) valid=false; successes=9999; attempts=9999; reason='k6 exit code not 0' ;;
-    share:*) valid=false; successes=10000; attempts=10102; reason='k6 exit code not 0' ;;
+    low:*) valid=true; successes=9999; attempts=9999; reason=not_applicable ;;
+    exact:100) valid=true; successes=10098; attempts=10200; reason=not_applicable ;;
+    exact:*) valid=false; successes=9000; attempts=10000; reason='generator failed' ;;
+    share:100) valid=true; successes=10000; attempts=10102; reason=not_applicable ;;
+    share:*) valid=false; successes=9000; attempts=10000; reason='generator failed' ;;
     nonnumeric:*) valid=true; successes=unavailable; attempts=unavailable; reason=not_applicable ;;
     none:*) valid=false; successes=9000; attempts=10000; reason='generator failed' ;;
     *) exit 8 ;;
@@ -135,15 +138,25 @@ func contextWithTimeout(t *testing.T) (context.Context, context.CancelFunc) {
 
 func TestClimbDurationsAndContinue(t *testing.T) {
 	stdout, capture, exit, log := runClimb(t, "three", "continue")
-	if exit != 0 || !strings.Contains(stdout, "sustainable_rate=200") || !strings.Contains(log, "sustainable_rate=200") {
+	if exit != 0 || !strings.Contains(stdout, "sustainable_rate=1000") || !strings.Contains(log, "sustainable_rate=1000") {
 		t.Fatalf("exit=%d stdout=%s log=%s", exit, stdout, log)
 	}
 	if !strings.Contains(stdout, "rate=100 duration=110s") || !strings.Contains(stdout, "rate=200 duration=60s") ||
-		!strings.Contains(stdout, "rate=300 duration=60s") || strings.Count(capture, "\n") != 3 {
+		!strings.Contains(stdout, "rate=300 duration=60s") || !strings.Contains(stdout, "rate=1000 duration=60s") ||
+		strings.Count(capture, "\n") != 11 {
 		t.Fatalf("durations or continuation incorrect:\n%s\n%s", stdout, capture)
 	}
 	if !strings.Contains(stdout, "generator failed, with comma") || !strings.Contains(stdout, "successes below 10000") {
 		t.Fatalf("failure labels missing from CSV row: %s", stdout)
+	}
+}
+
+func TestClimbPassesExactly99Percent(t *testing.T) {
+	stdout, capture, exit, _ := runClimb(t, "three", "exact")
+	if exit != 0 || strings.Count(capture, "\n") != 2 ||
+		!strings.Contains(stdout, "rate=100 duration=110s run_valid=true successes=10098 attempts=10200 PASS") ||
+		!strings.Contains(stdout, "sustainable_rate=100") {
+		t.Fatalf("exit=%d capture=%q stdout=%s", exit, capture, stdout)
 	}
 }
 
