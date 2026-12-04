@@ -28,6 +28,7 @@ emit() {
 }
 
 emit 'Pass criterion: run_valid=true, successes >= 10000, and successes*100 >= attempts*99.'
+emit "prefix=$prefix mode=$mode proxy_config=$proxy_config"
 rate=100
 sustainable=none
 while :; do
@@ -105,11 +106,11 @@ PY
         [[ $run_valid == true ]] || labels+=("successes/attempts not numeric")
     fi
     if [[ $passes == yes ]]; then
-        line="rate=$rate duration=$duration run_valid=$run_valid successes=$successes attempts=$attempts PASS"
+        line="run_id=$name rate=$rate duration=$duration run_valid=$run_valid successes=$successes attempts=$attempts PASS"
         sustainable=$rate
     else
         label_text=$(IFS='; '; printf '%s' "${labels[*]}")
-        line="rate=$rate duration=$duration run_valid=$run_valid successes=$successes attempts=$attempts FAIL: $label_text"
+        line="run_id=$name rate=$rate duration=$duration run_valid=$run_valid successes=$successes attempts=$attempts FAIL: $label_text"
     fi
     emit "$line"
     if [[ $passes == no ]]; then break; fi

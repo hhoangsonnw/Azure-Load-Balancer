@@ -141,6 +141,12 @@ func TestClimbDurationsAndContinue(t *testing.T) {
 	if exit != 0 || !strings.Contains(stdout, "sustainable_rate=1000") || !strings.Contains(log, "sustainable_rate=1000") {
 		t.Fatalf("exit=%d stdout=%s log=%s", exit, stdout, log)
 	}
+	for _, output := range []string{stdout, log} {
+		if !strings.Contains(output, "prefix=climb mode=three proxy_config=config/proxy.compose.json") ||
+			!strings.Contains(output, "run_id=climb-100 rate=100 duration=110s") {
+			t.Fatalf("missing climb metadata or run ID: %s", output)
+		}
+	}
 	if !strings.Contains(stdout, "rate=100 duration=110s") || !strings.Contains(stdout, "rate=200 duration=60s") ||
 		!strings.Contains(stdout, "rate=300 duration=60s") || !strings.Contains(stdout, "rate=1000 duration=60s") ||
 		strings.Count(capture, "\n") != 11 {
@@ -240,9 +246,15 @@ func TestClimbOverridesInheritedPilotVariables(t *testing.T) {
 }
 
 func TestClimbTwoWorkerConfig(t *testing.T) {
-	_, capture, exit, _ := runClimb(t, "two", "invalid")
+	stdout, capture, exit, log := runClimb(t, "two", "invalid")
 	if exit != 0 || !strings.Contains(capture, "|config/proxy.two-workers.json|") {
 		t.Fatalf("exit=%d captured=%q", exit, capture)
+	}
+	for _, output := range []string{stdout, log} {
+		if !strings.Contains(output, "prefix=climb mode=two proxy_config=config/proxy.two-workers.json") ||
+			!strings.Contains(output, "run_id=climb-100 rate=100 duration=110s") {
+			t.Fatalf("missing climb metadata or run ID: %s", output)
+		}
 	}
 }
 
