@@ -215,6 +215,11 @@ class PB50PlanTests(unittest.TestCase):
         self.assertAlmostEqual(rows["off"]["R"],rows["f2-c2000"]["R"])
         self.assertIn("X-4",[item["rule"] for item in rejected["off"]])
         self.assertIn("X-4",[item["rule"] for item in rows["off"]["rejections"]])
+        summary=pb50.lrt_pf2_exposure_summary(records)
+        self.assertEqual(summary["counted_seeds"],0)
+        self.assertEqual(summary["left_out_groups"],[{"scenario":"pf2","policy":"lrt","seed":201,
+            "runs":[{"setting":"f2-c2000","run_id":"test-pf2-lrt-f2-c2000-201","fault_cleared_received":[1]},
+                    {"setting":"off","run_id":"test-pf2-lrt-off-201","fault_cleared_received":[0]}]}])
 
     def test_lrt_pf2_group_counted_when_all_settings_are_exposed(self):
         records=[]
@@ -250,6 +255,91 @@ class PB50PlanTests(unittest.TestCase):
                 before_resume=list(executed)
                 pb50.run_stage("screening",directory,"results/raw","ordering",None)
                 self.assertEqual(executed,before_resume)
+
+    def test_invalid_run_gets_one_valid_retry_and_invalid_pair_stops(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run=pb50.make_run("screening","pf6","rr","off",101,1,1,prefix="retry")
+            calls=[]
+            def execute(command, env):
+                calls.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"]
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text(json.dumps({"run_valid":"-r1-" in command["id"]}))
+                return 0
+            with patch.object(pb50,"plan",return_value=[run]), patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute), patch.object(pb50,"load_run",return_value={"events":[]}):
+                pb50.run_stage("screening",directory,"results/raw","retry",None)
+            self.assertEqual(calls,[run["id"],run["id"].replace("-r0-x0","-r1-x0")])
+
+        with tempfile.TemporaryDirectory() as directory:
+            run=pb50.make_run("screening","pf6","rr","off",101,1,1,prefix="stop")
+            calls=[]
+            def execute(command, env):
+                calls.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"]
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text('{"run_valid":false}')
+                return 0
+            with patch.object(pb50,"plan",return_value=[run]), patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute):
+                with self.assertRaisesRegex(RuntimeError,"invalid runs"):
+                    pb50.run_stage("screening",directory,"results/raw","stop",None)
+            self.assertEqual(len(calls),2)
+
+    def test_partial_crash_folder_is_retried_without_overwriting_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run=pb50.make_run("screening","pf6","rr","off",101,1,1,prefix="partial")
+            root=Path(directory);results=root/"results/raw";partial=results/run["id"]
+            partial.mkdir(parents=True)
+            (partial/"env.json").write_text('{"keep":"original"}')
+            calls=[]
+            def execute(command, env):
+                calls.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"]
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text('{"run_valid":true}')
+                return 0
+            with patch.object(pb50,"plan",return_value=[run]), patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute), patch.object(pb50,"load_run",return_value={"events":[]}):
+                pb50.run_stage("screening",directory,"results/raw","partial",None)
+            self.assertEqual(calls,[run["id"].replace("-r0-x0","-r1-x0")])
+            self.assertEqual(json.loads((partial/"env.json").read_text()),{"keep":"original"})
+            self.assertTrue(pb50.valid_folder(results/run["id"].replace("-r0-x0","-r1-x0")))
+
+    def test_sigint_during_repeat_resumes_without_rerunning_valid_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first=pb50.make_run("screening","pf1","rr","off",101,1,1,prefix="signal")
+            second=pb50.make_run("screening","pf1","rr","f2-c2000",101,1,1,prefix="signal")
+            following=pb50.make_run("screening","pf2","lrt","off",101,1,1,prefix="signal")
+            commands=[first,second,following]
+            executed=[];events_by_id={}
+            def make_valid(command,env,received):
+                folder=Path(env["root"])/env["results"]/command["id"]
+                folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text('{"run_valid":true}')
+                events_by_id[command["id"]]=[ev("fault_cleared",6,received=received,failed=1)]
+            interrupted=[False]
+            def execute(command,env):
+                executed.append(command["id"])
+                if "-x1" in command["id"] and not interrupted[0]:
+                    interrupted[0]=True
+                    folder=Path(env["root"])/env["results"]/command["id"]
+                    folder.mkdir(parents=True,exist_ok=True)
+                    (folder/"env.json").write_text('{"partial":true}')
+                    raise KeyboardInterrupt
+                make_valid(command,env,0 if command["id"]==first["id"] else 1)
+                return 0
+            loader=lambda folder:{"events":events_by_id[Path(folder).name]}
+            with patch.object(pb50,"plan",return_value=commands), patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute), patch.object(pb50,"load_run",side_effect=loader):
+                with self.assertRaises(KeyboardInterrupt):pb50.run_stage("screening",directory,"results/raw","signal",None)
+                after_interrupt=list(executed)
+                self.assertTrue(any("-x1" in run_id for run_id in after_interrupt))
+                pb50.run_stage("screening",directory,"results/raw","signal",None)
+            self.assertEqual(len(executed),len(set(executed)))
+            self.assertEqual(executed[-1],commands[-1]["id"])
+            self.assertLess(max(i for i,run_id in enumerate(executed) if "-x1" in run_id),
+                            executed.index(commands[-1]["id"]))
 
     def test_pf5_report_uses_measured_count_and_unavailable_metrics(self):
         rec=record(scenario="pf5",events=[],p95=None)
