@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs" / "agent"
 HOME = {
     "EP": "01_Epics.md", "NFR": "02_NFR.md", "AC": "03_Acceptance_Criteria.md",
-    "PB": "04_Product_Backlog.md", "OQ": "06_Current_State.md", "EV": "07_Evidence_Log.md",
+    "PB": "04_Product_Backlog.md", "OQ": "06_Current_State.md 10_Answered_Questions.md", "EV": "07_Evidence_Log.md",
     "OR": "09_Owner_Rules.md",
 }
 ID_RE = re.compile(r"\b(EP|NFR|AC|PB|EV|OQ|OR)-(\d{2,3})\b")
@@ -109,7 +109,7 @@ for fname, file_tables in document_tables.items():
 # 1. definitions: first cell of a table row in the home file
 defined = {}
 evidence_related = {}
-for prefix, fname in HOME.items():
+for prefix, fname in [(p, f) for p, home in HOME.items() for f in home.split()]:
     if fname not in texts:
         problems.append(f"missing file {fname}")
         continue

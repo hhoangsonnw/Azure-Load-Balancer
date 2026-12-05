@@ -15,6 +15,9 @@ PB ID · its AC and NFR IDs · the must-be-proven list · the diff range (`main.
 
 ## Method
 1. Read the ACs and NFRs by ID: `grep -n 'AC-NN\|NFR-NN' docs/agent/03_Acceptance_Criteria.md docs/agent/02_NFR.md`.
+   Then `grep -n` `docs/agent/11_System_Notes.md` and `10_Answered_Questions.md` for the PB ID, its
+   dependencies and each touched package or file: known limitations and owner decisions the change
+   must respect.
 2. For each claim, find its evidence: a named test that exists and asserts the claim, or command
    output. A test that only runs the code without asserting the claim is **not** evidence.
 3. Cross-boundary check: read the producer and the consumer of each changed contract together,

@@ -10,6 +10,9 @@ workers locally in Docker, later three Azure VMs. Solo student project, ~7–8 h
 3. Its acceptance criteria (`03_Acceptance_Criteria.md`) and the NFRs they cite (`02_NFR.md`).
 4. Only the blueprint sections those items cite: `docs/blueprint/CloudAdapt_Technical_Blueprint_v3.md`.
 Other files (`01_Epics`, `05_Traceability`, `07_Evidence_Log`, `08_Target_and_Non_Goals`) on demand.
+Decided questions and how things work are not auto-loaded: `grep` `docs/agent/10_Answered_Questions.md`
+and `11_System_Notes.md` (by ID, package or file) before planning, reviewing, choosing a value or
+asking a new OQ.
 
 @docs/agent/09_Owner_Rules.md
 @docs/agent/06_Current_State.md
@@ -48,12 +51,22 @@ its `depends on` items must be `done`) → set it to `doing` → state a short p
 1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
 2. Every AC of the item is verified by the method it names.
 3. Append an EV entry: date, PB, ACs verified, command(s) run, short result.
-4. Backlog: status `done`, actual hours. Traceability: add the EV to the PB's rows. Current State: what
-   now exists, next ready item, new OQs.
+4. Backlog: status `done`, actual hours. Traceability: add the EV to the PB's rows. Current State: next
+   ready item, new OQs. What now exists and its limits go to `11_System_Notes.md`; answered OQs to `10`.
 5. Run `python3 scripts/check_trace.py`; it must print `OK`.
 6. Ask the owner to review and merge. Never merge into `main` or push without the owner's instruction.
 
 **Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
+
+## Sessions and compaction
+- One session per backlog item or unrelated task: when it ends, `/handoff:save`, `/clear`, `/handoff:pickup`.
+- A wait under 1 hour (worker, script): stay in the session. A longer wait (campaign, overnight):
+  `/handoff:save` first and return in a fresh session. Exception: mid-debugging with unwritten reasoning.
+
+## Compact instructions
+Keep: PB, AC and NFR IDs; branch; accepted decisions; must-be-proven list; known defects; verification
+commands with their results; open OQs; running processes and anything that forbids commits. Drop raw
+logs, file dumps and diffs that can be re-read.
 
 ## Harness (multi-agent)
 **Goal:** run each PB through role stages (plan → execute → QA → risk review, fallback), routed by
@@ -79,6 +92,7 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-12-03 | Normal-tier writer `gpt-6.2-sol` medium → `gpt-6-luna` high; PB-55 is the trial | routing.md, orchestrator | Replay results; owner approved (EV-135) |
 | 2026-12-03 | PB-49 and PB-51 run in the risky tier | routing.md | A subtle bug there would affect results; owner picked (EV-138) |
 | 2026-12-03 | The planner writes no code or tests and QA reruns after any such change; the long wait runs in the background; child worktrees name their base branch | orchestrator SKILL.md | Harness review and PB-55; owner approved (EV-139) |
+| 2026-12-05 | Current State split into `06`, `10`, `11`; auto-compact window 300000; session and compaction rules; planner and reviewer grep `10` and `11` | docs/agent, check_trace.py, CLAUDE.md, orchestrator, pb-reviewer, settings | Owner requested context audit (EV-159) |
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·

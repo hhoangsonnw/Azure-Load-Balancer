@@ -44,7 +44,10 @@ trace check, have `pb-reviewer` review it, then the Done steps (OR-06).
 2. Backlog status `doing`; one-line plan naming PB, AC and NFR IDs.
 
 ## Phase 2: plan (Claude)
-Read only: the PB row, its ACs, the NFRs those cite, and the blueprint sections they cite.
+Read only: the PB row, its ACs, the NFRs those cite, and the blueprint sections they cite. Then `grep`
+`11_System_Notes.md` and `10_Answered_Questions.md` for the PB ID, its dependencies and the packages it
+touches; a limitation or decision that bears on the item goes into the spec CONSTRAINTS and the
+must-be-proven list.
 Write, in the session (not to disk):
 - **Sub-tasks**: one Execute sub-task (Go) and, if the PB has boilerplate (Dockerfile, Compose,
   k6, README), one Assist sub-task. Disjoint file ownership, so they can run in parallel.
@@ -109,11 +112,13 @@ Then, sequentially in the PB worktree (`--worktree current`):
 2. Every AC verified by its named method; the reviewer verdict is `PASS` (learning items: no reviewer).
 3. Append EV entry: date, PB, ACs, commands, short result, plus agents/models used.
 4. Backlog `done` + actual hours; add the PB's EV to its rows in `05_Traceability.md`; Current State
-   updated (what exists, next ready item, new OQs).
+   updated (next ready item, new OQs). What now exists and its limits go to `11_System_Notes.md`
+   (one index line in Current State at most); answered OQ rows move to `10_Answered_Questions.md`.
 5. `python3 scripts/check_trace.py` prints `OK`; `trail build`.
 6. Commit on the PB branch (Conventional Commit with the PB ID). Ask the owner to review and merge.
    Check `git branch --show-current` first. Push, or merge into `main`, only when the owner says so
    (merging an accepted child branch into the PB branch is Phases 3–5 and needs no instruction).
+7. Tell the owner to run `/handoff:save`, then `/clear`, before the next item (CLAUDE.md, Sessions).
 
 ## Resume
 Read the PB branch log and `orca orchestration worker-list --json` for the bound Run. Skip stages
