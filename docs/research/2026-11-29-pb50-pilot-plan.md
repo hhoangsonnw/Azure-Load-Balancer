@@ -92,6 +92,11 @@ scenario has no earlier switch-off, so that every activation has its counts.
 `lrt` run of a seed is insufficient, that whole (PF2, `lrt`, seed) group is left out of F and R for every setting,
 with no repeat and no stop. F and R then average the remaining PF2 runs. The rejection tests still apply to these
 runs. `rr` and `lr` keep the rule above.
+**Exception, PF5 under `lrt` (EV-162).** With every worker failing, `lrt` can send one worker no request. A
+(PF5, `lrt`, seed) group with an insufficient run is recorded and left out of the exposure rule, with no repeat and
+no stop. PF5 is in neither F nor R. The rejection tests still apply to all of its runs. The first run of each
+setting is the run of record; repeats already made are kept and are still tested for rejections. `rr` and `lr` keep
+the rule above.
 
 **Consecutive under concurrency [P].** Consecutive means the order in which the proxy applies
 outcomes (ADR-11 §6). Requests already in flight can interleave successes, so every run with the
