@@ -346,6 +346,12 @@ def lrt_pf2_received_zero(record):
         e.get("event") == "fault_cleared" and e.get("received", 0) == 0 for e in record["events"])
 
 
+def lrt_pf5_received_zero(record):
+    run = record["run"]
+    return run["scenario"] == "pf5" and run["policy"] == "lrt" and any(
+        e.get("event") == "fault_cleared" and e.get("received", 0) == 0 for e in record["events"])
+
+
 def lrt_pf2_exposure_summary(records):
     left_out = lrt_pf2_left_out_seeds(records)
     groups = []
@@ -358,6 +364,26 @@ def lrt_pf2_exposure_summary(records):
             runs.append({"setting": rec["run"]["setting"], "run_id": rec["run"]["id"], "fault_cleared_received": received})
         groups.append({"scenario": "pf2", "policy": "lrt", "seed": seed, "runs": runs})
     seeds = {r["run"]["seed"] for r in records if r["run"]["scenario"] == "pf2" and r["run"]["policy"] == "lrt"}
+    return {"counted_seeds": len(seeds - left_out), "left_out_groups": groups}
+
+
+def lrt_pf5_exposure_summary(records, x1_runs):
+    left_out = {r["run"]["seed"] for r in records
+                if lrt_pf5_received_zero(r) and not exposed(r["run"], r["events"])}
+    groups = []
+    for seed in sorted(left_out):
+        runs = []
+        for rec in sorted((r for r in records if r["run"]["scenario"] == "pf5" and
+                           r["run"]["policy"] == "lrt" and r["run"]["seed"] == seed),
+                          key=lambda r: r["run"]["setting"]):
+            received = [e.get("received") for e in rec["events"] if e.get("event") == "fault_cleared"]
+            runs.append({"setting": rec["run"]["setting"], "run_id": rec["run"]["id"],
+                         "fault_cleared_received": received})
+        unused = [item for item in x1_runs if item["seed"] == seed]
+        groups.append({"scenario": "pf5", "policy": "lrt", "seed": seed,
+                       "runs": runs, "x1_runs_not_used": unused})
+    seeds = {r["run"]["seed"] for r in records if r["run"]["scenario"] == "pf5" and
+             r["run"]["policy"] == "lrt"}
     return {"counted_seeds": len(seeds - left_out), "left_out_groups": groups}
 
 
@@ -598,15 +624,18 @@ def exposure_repeat_targets(records, rejected_settings):
             blocks[(run["scenario"],run["policy"],run["seed"])].append(record)
     targets=[]
     for key,block in blocks.items():
-        insufficient=[r for r in block if not lrt_pf2_received_zero(r) and not exposed(r["run"],r["events"])]
+        insufficient=[r for r in block if not lrt_pf2_received_zero(r) and
+                      not lrt_pf5_received_zero(r) and not exposed(r["run"],r["events"])]
         if insufficient and not all(r["run"]["setting"] in rejected_settings for r in insufficient):
-            targets.append((key,[r["run"] for r in block if not lrt_pf2_received_zero(r)]))
+            targets.append((key,[r["run"] for r in block if not lrt_pf2_received_zero(r) and
+                                 not lrt_pf5_received_zero(r)]))
     return targets
 
 
 def unrejected_insufficient(records, rejected_settings):
     return [r["run"]["id"] for r in records
-            if not lrt_pf2_received_zero(r) and not exposed(r["run"], r["events"])
+            if not lrt_pf2_received_zero(r) and not lrt_pf5_received_zero(r) and
+            not exposed(r["run"], r["events"])
             and r["run"]["setting"] not in rejected_settings]
 
 
@@ -628,6 +657,7 @@ def score_stage(stage, root, results, prefix):
         ids=[run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],retry,"x1",prefix) for retry in ("r0","r1")]
         if any(candidate in table or (Path(root)/results/candidate).exists() for candidate in ids):blocks_with_repeats.add(key)
     rejection_records=[]
+    pf5_lrt_x1_runs=[]
     for run in expected:
         retry0=run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r0","x0",prefix)
         retry1=run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r1","x0",prefix)
@@ -635,7 +665,25 @@ def score_stage(stage, root, results, prefix):
         repeat1=run_id(stage,run["scenario"],run["policy"],run["setting"],run["seed"],run["aa"],"r1","x1",prefix)
         original_candidates=[retry1,retry0,run["id"]]
         key=(run["scenario"],run["policy"],run["seed"])
-        if key in blocks_with_repeats:
+        pf5_lrt = run["scenario"] == "pf5" and run["policy"] == "lrt"
+        if pf5_lrt:
+            for candidate in (retry0, retry1, repeat0, repeat1):
+                folder=Path(root)/results/candidate
+                exists=candidate in table or folder.exists()
+                valid=candidate in table and valid_folder(folder)
+                if candidate in (repeat0, repeat1) and exists:
+                    pf5_lrt_x1_runs.append({"seed":run["seed"],"setting":run["setting"],
+                                            "run_id":candidate,"valid":valid})
+                if valid:
+                    data=load_run(folder)
+                    if data["checks"].get("run_valid") is True:
+                        actual=dict(run,id=candidate,
+                                    exposure="x1" if candidate in (repeat0, repeat1) else "x0",
+                                    retry="r1" if "-r1-" in candidate else "r0")
+                        rejection_records.append({"run":actual,**metrics_for(actual,data,table[candidate]),
+                                                  "events":data["events"],"data":data})
+            candidates=[retry0,retry1]
+        elif key in blocks_with_repeats:
             for candidate in original_candidates:
                 folder=Path(root)/results/candidate
                 if candidate in table and valid_folder(folder):
@@ -666,9 +714,10 @@ def score_stage(stage, root, results, prefix):
     if rejection_records:merge_rejections(rows,rejected,rejection_records,stage)
     result=choose(stage,rows,rejected,aa_reason)
     lrt_pf2_summary=lrt_pf2_exposure_summary(records)
+    lrt_pf5_summary=lrt_pf5_exposure_summary(records,pf5_lrt_x1_runs)
     provenance = score_provenance(records)
     commits = provenance["git_commits"]
-    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[],"lrt_pf2_exposure":lrt_pf2_summary,"provenance":provenance}
+    out={"stage":stage,"prefix":prefix,"settings":rows,"advanced":result["advanced"],"choice":result["choice"],"reason":result["reason"],"runs":[],"lrt_pf2_exposure":lrt_pf2_summary,"lrt_pf5_exposure":lrt_pf5_summary,"provenance":provenance}
     for record in records:out["runs"].append(report_run(record))
     scorepath.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive create protects pilot evidence and scores from accidental replacement.
@@ -689,6 +738,15 @@ def score_stage(stage, root, results, prefix):
             for group in lrt_pf2_summary["left_out_groups"]:
                 runs=", ".join(f"{run['setting']}={run['fault_cleared_received']}" for run in group["runs"])
                 f.write(f"- ({group['scenario']}, {group['policy']}, seed {group['seed']}): {runs}\n")
+        else:
+            f.write("- none\n")
+        f.write(f"\nPF5/lrt counted seeds: {lrt_pf5_summary['counted_seeds']}\n")
+        f.write("\nPF5/lrt groups with insufficient exposure, scored from x0:\n")
+        if lrt_pf5_summary["left_out_groups"]:
+            for group in lrt_pf5_summary["left_out_groups"]:
+                runs=", ".join(f"{run['setting']}={run['fault_cleared_received']}" for run in group["runs"])
+                x1=", ".join(f"{run['run_id']} ({'valid' if run['valid'] else 'invalid'})" for run in group["x1_runs_not_used"])
+                f.write(f"- ({group['scenario']}, {group['policy']}, seed {group['seed']}): {runs}; x1 not used: {x1 or 'none'}\n")
         else:
             f.write("- none\n")
     return out

@@ -127,6 +127,87 @@ class PB50PlanTests(unittest.TestCase):
         self.assertEqual(pb50.exposure_repeat_targets([insufficient],set()),[])
         self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),[])
 
+    def test_lrt_pf5_received_zero_skips_repeat_and_stop_but_rr_lr_do_not(self):
+        for policy in ("rr", "lr", "lrt"):
+            run={"id":f"pf5-{policy}-zero","scenario":"pf5","policy":policy,
+                 "setting":"f5-c2000","seed":201}
+            insufficient={"run":run,"events":[ev("fault_cleared",6,received=0,failed=0),
+                                                   ev("fault_cleared",16,received=1,failed=1)]}
+            if policy == "lrt":
+                self.assertEqual(pb50.exposure_repeat_targets([insufficient],set()),[])
+                self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),[])
+            else:
+                self.assertEqual(pb50.exposure_repeat_targets([insufficient],set()),[(("pf5",policy,201),[run])])
+                self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),[run["id"]])
+
+    def test_lrt_pf5_only_ignores_underexposure_caused_by_received_zero(self):
+        run={"id":"pf5-lrt-missing","scenario":"pf5","policy":"lrt","setting":"f5-c2000","seed":201}
+        zero_caused={"run":run,"events":[ev("fault_cleared",6,received=0,failed=0),
+                                            ev("fault_cleared",16,received=1,failed=1)]}
+        other_cause={"run":dict(run,id="pf5-lrt-other"),"events":[ev("fault_cleared",6,received=1,failed=1),
+                                                                       ev("fault_cleared",16,received=1,failed=1)]}
+        self.assertEqual(pb50.exposure_repeat_targets([zero_caused],set()),[])
+        self.assertEqual(pb50.unrejected_insufficient([zero_caused],set()),[])
+        self.assertEqual(pb50.exposure_repeat_targets([other_cause],set()),[(('pf5','lrt',201),[other_cause['run']])])
+        self.assertEqual(pb50.unrejected_insufficient([other_cause],set()),["pf5-lrt-other"])
+
+    def test_pf5_lrt_partial_x1_resume_skips_repeats_and_continues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);results=root/"results/raw";results.mkdir(parents=True)
+            (results/"pb50b-screening-score.json").write_text('{"advanced":["f2-c2000","f3-c5000","f5-c2000","f5-c5000"]}')
+            settings=("off","f2-c2000","f3-c5000","f5-c2000","f5-c5000")
+            runs=[pb50.make_run("selection","pf5","lrt",setting,201,1,2,prefix="pb50b") for setting in settings]
+            previous=pb50.make_run("selection","pf1","rr","off",201,1,2,prefix="pb50b")
+            following=pb50.make_run("selection","pf5","rr","f2-c2000",201,1,2,prefix="pb50b")
+            planned=[previous,*runs,following]
+            previous_folder=results/previous["id"];previous_folder.mkdir()
+            (previous_folder/"checks.json").write_text('{"run_valid":true}')
+            previous_repeat=pb50.run_id("selection","pf1","rr","off",201,exposure="x1",prefix="pb50b")
+            previous_retry=pb50.run_id("selection","pf1","rr","off",201,retry="r1",exposure="x1",prefix="pb50b")
+            for run_id,valid in ((previous_repeat,False),(previous_retry,True)):
+                folder=results/run_id;folder.mkdir()
+                (folder/"checks.json").write_text('{"run_valid":true}' if valid else '{"run_valid":false}')
+            for run in runs:
+                folder=results/run["id"];folder.mkdir()
+                (folder/"checks.json").write_text('{"run_valid":true}')
+            # The last setting had an invalid r0-x0 and a valid r1-x0.
+            last=results/runs[-1]["id"]
+            (last/"checks.json").write_text('{"run_valid":false}')
+            retry_id=pb50.run_id("selection","pf5","lrt",settings[-1],201,retry="r1",prefix="pb50b")
+            retry_folder=results/retry_id;retry_folder.mkdir()
+            (retry_folder/"checks.json").write_text('{"run_valid":true}')
+            # Mirror the partial x1 state: invalid/valid pairs for three settings,
+            # one valid x1, and no x1 for the final setting.
+            x1_ids=[]
+            for setting in settings[:3]:
+                for retry in ("r0","r1"):
+                    run_id=pb50.run_id("selection","pf5","lrt",setting,201,retry=retry,exposure="x1",prefix="pb50b")
+                    folder=results/run_id;folder.mkdir()
+                    (folder/"checks.json").write_text('{"run_valid":false}' if retry=="r0" else '{"run_valid":true}')
+                    x1_ids.append(run_id)
+            run_id=pb50.run_id("selection","pf5","lrt",settings[3],201,exposure="x1",prefix="pb50b")
+            folder=results/run_id;folder.mkdir()
+            (folder/"checks.json").write_text('{"run_valid":true}')
+            x1_ids.append(run_id)
+            executed=[];events_by_id={previous["id"]:[ev("fault_cleared",6,received=0)],
+                                      previous_retry:[ev("fault_cleared",6,received=1)]}
+            for run in runs:
+                events_by_id[run["id"]]=[ev("fault_cleared",6,received=0 if run["setting"]=="f5-c5000" else 1),
+                                          ev("fault_cleared",16,received=1),ev("fault_cleared",26,received=1)]
+            events_by_id[retry_id]=events_by_id[runs[-1]["id"]]
+            def execute(command,env):
+                executed.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"];folder.mkdir(parents=True,exist_ok=True)
+                (folder/"checks.json").write_text('{"run_valid":true}')
+                events_by_id[command["id"]]=[ev("fault_cleared",6,received=1),ev("fault_cleared",16,received=1),ev("fault_cleared",26,received=1)]
+                return 0
+            loader=lambda folder:{"events":events_by_id[Path(folder).name]}
+            with patch.object(pb50,"plan",return_value=planned),patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute),patch.object(pb50,"load_run",side_effect=loader):
+                pb50.run_stage("selection",directory,"results/raw","pb50b",None)
+            self.assertEqual(executed,[following["id"]])
+            self.assertTrue(all((results/run_id).exists() for run_id in x1_ids))
+
     def test_rr_pf2_insufficient_still_repeats(self):
         run={"id":"rr-zero","scenario":"pf2","policy":"rr","setting":"f2-c2000","seed":201}
         insufficient={"run":run,"events":[ev("fault_cleared",6,received=0,failed=0)]}
@@ -426,6 +507,73 @@ class PB50PlanTests(unittest.TestCase):
 
 
 class PB50ScoreTests(unittest.TestCase):
+    def test_pf5_lrt_partial_x1_scores_first_x0_and_reports_x1_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);results=root/"results/raw";results.mkdir(parents=True)
+            (results/"pb50b-screening-score.json").write_text('{"advanced":["f2-c2000","f3-c5000","f5-c2000","f5-c5000"]}')
+            settings=("off","f2-c2000","f3-c5000","f5-c2000","f5-c5000")
+            planned=[pb50.make_run("selection","pf5","lrt",setting,201,1,2,prefix="pb50b") for setting in settings]
+            paths={};rows=[];events_by_id={}
+            for run in planned:
+                first=run["id"]
+                ids=[first]
+                if run["setting"]=="f5-c5000":
+                    invalid=results/first;invalid.mkdir();(invalid/"checks.json").write_text('{"run_valid":false}')
+                    retry=pb50.run_id("selection","pf5","lrt",run["setting"],201,retry="r1",prefix="pb50b")
+                    ids=[first,retry]
+                else:
+                    retry=first
+                    folder=results/first;folder.mkdir();(folder/"checks.json").write_text('{"run_valid":true}')
+                folder=results/retry
+                if retry!=first:
+                    folder.mkdir();(folder/"checks.json").write_text('{"run_valid":true}')
+                events_by_id[retry]=[ev("fault_cleared",6,received=0 if run["setting"]=="f5-c5000" else 1),
+                                     ev("fault_cleared",16,received=1),ev("fault_cleared",26,received=1)]
+                paths[retry]=folder
+                for run_id in ids:
+                    rows.append(f"{run_id},1.0")
+            x1_ids=[]
+            for setting in settings[:3]:
+                for retry in ("r0","r1"):
+                    run_id=pb50.run_id("selection","pf5","lrt",setting,201,retry=retry,exposure="x1",prefix="pb50b")
+                    folder=results/run_id;folder.mkdir()
+                    is_valid=retry=="r1"
+                    (folder/"checks.json").write_text('{"run_valid":true}' if is_valid else '{"run_valid":false}')
+                    if is_valid:
+                        rows.append(f"{run_id},1.0")
+                        events=[ev("probe_start",2),ev("probe_start",3)] if setting=="off" else []
+                        events_by_id[run_id]=events;paths[run_id]=folder
+                    x1_ids.append((run_id,is_valid))
+            run_id=pb50.run_id("selection","pf5","lrt",settings[3],201,exposure="x1",prefix="pb50b")
+            folder=results/run_id;folder.mkdir();(folder/"checks.json").write_text('{"run_valid":true}')
+            rows.append(f"{run_id},1.0");events_by_id[run_id]=[];paths[run_id]=folder;x1_ids.append((run_id,True))
+            (root/"results/runs.csv").write_text("run_id,p95_ms\n"+"\n".join(rows)+"\n")
+            def load_run(folder):
+                run_id=Path(folder).name
+                return {"checks":{"run_valid":True},"env":{"git_commit":"commit-a"},"events":events_by_id[run_id],"summary":{}}
+            fake_rows={setting:{"F":.1,"R":.2,"J":.3,"J_min":.3,"J_max":.3,
+                                "J_by_repetition":[.3],"rejections":[]} for setting in settings}
+            with patch.object(pb50,"plan",return_value=planned),patch.object(pb50,"load_run",side_effect=load_run), \
+                 patch.object(pb50,"validate_run_env"),patch.object(pb50,"metrics_for",side_effect=lambda run,data,row:{"F":.1,"p95":1.0}), \
+                 patch.object(pb50,"score_values",return_value=(fake_rows,{},None)), \
+                 patch.object(pb50,"choose",return_value={"choice":None,"reason":None,"advanced":[]}), \
+                 patch.object(pb50,"report_run",side_effect=lambda rec:{"id":rec["run"]["id"]}):
+                score=pb50.score_stage("selection",directory,"results/raw","pb50b")
+            self.assertEqual([run["id"] for run in score["runs"]],[run["id"] for run in planned[:-1]]+
+                             [pb50.run_id("selection","pf5","lrt","f5-c5000",201,retry="r1",prefix="pb50b")])
+            group=score["lrt_pf5_exposure"]["left_out_groups"][0]
+            counts={run["setting"]:run["fault_cleared_received"] for run in group["runs"]}
+            expected_counts={run["setting"]:[event.get("received") for event in events_by_id[
+                pb50.run_id("selection","pf5","lrt",run["setting"],201,retry="r1",prefix="pb50b")
+                if run["setting"]=="f5-c5000" else run["id"]]] for run in planned}
+            self.assertEqual(counts,expected_counts)
+            self.assertEqual([(run["run_id"],run["valid"]) for run in group["x1_runs_not_used"]],x1_ids)
+            self.assertIn("X-3",[item["rule"] for item in score["settings"]["off"]["rejections"]])
+            md=(results/"pb50b-selection-score.md").read_text()
+            self.assertIn("PF5/lrt groups with insufficient exposure, scored from x0",md)
+            self.assertIn("off=[1, 1, 1]",md)
+            self.assertIn(x1_ids[0][0]+" (invalid)",md)
+
     def test_summary_counts(self):
         run={"setting":"f2-c2000"}
         data={"events":[],"summary":{"metrics":{"http_reqs{scenario:measure}":{"count":12},
