@@ -1,10 +1,8 @@
 # 10 Answered Questions
-
 Decided questions, moved out of `06_Current_State.md` (EV-159). The decisions still bind.
 Answered rows keep a short topic; the full question is in git history and the cited evidence entry.
 Not auto-loaded: `grep` by OQ or PB ID or keyword before asking a new question or choosing a value.
 When an open question is answered, move its row here. IDs are stable (check_trace counts both files).
-
 | ID | Question | Needed by | Default if unanswered | Status |
 |---|---|---|---|---|
 | OQ-01 | Go module path / repo name | PB-02 | — | answered: `github.com/hhoangsonnw/Azure-Load-Balancer` (EV-19) |
@@ -101,3 +99,5 @@ When an open question is answered, move its row here. IDs are stable (check_trac
 | OQ-112 | In PF1 `lrt` can send the faulted worker no request, so the exposure rule of pilot plan section 4 repeats once and stops. What then? | PB-50 | None; ask (EV-164) | answered: as PF2 (EV-157): leave the (PF1, `lrt`, seed) group out of F for all settings, no repeat or stop (EV-164) |
 | OQ-113 | AC-47 says no value or rule changes after data are seen, but exposure exceptions were decided after data were seen (EV-157, EV-162, EV-164). Record an exception, or amend AC-47? | PB-50 done | None; ask (EV-165) | answered: record an owner exception; AC-47 text unchanged (EV-166) |
 | OQ-114 | PB-51 choice rule between bounded remeasurement and idle decay, and the decay form | PB-51 | None; ask | answered: as proposed (EV-169): probes bounded by time, at most one per backend per 2 s from its last sample or probe; decay means the average counts as unmeasured once its last sample is older than 10 s; choose the design that sends fewer deliberate requests to the slower backend in the same deterministic test and needs no PB-24 value, tie goes to remeasurement |
+| OQ-115 | PF6 criterion of AC-48: aggregation over the 5 paired seeds | PB-51 | Keep the median reading and also report every-seed (EV-170) | answered: median of (delta - T) <= 0 as X-5, with the every-seed result also printed and not used (EV-171) |
+| OQ-116 | `lrt-decay` herd on expiry (all concurrent picks go to the expired backend until a reply returns) | PB-51 | Accept and measure | answered: accept as a documented limit and measure it in the pilot (worker1 assignments in the fault window, dropped share per run) (EV-171) |
