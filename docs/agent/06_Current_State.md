@@ -2,20 +2,21 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-06 (PB-51 started, OQ-48 approved, EV-168; PB-50 done, EV-166; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-07 (PB-51 done, `lrt-decay` included, EV-175 and EV-176; PB-50 done and cleaned up, EV-166, EV-172; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-51 is `doing` on `pb-51-latency-baseline` (risky tier, EV-138); the owner approved the OQ-48 values (EV-168). PB-50 is done and merged into `main` (EV-166, EV-167). Push or merge only on the owner's word.
+**Next ready item:** PB-51 is done on `pb-51-latency-baseline` (EV-176; `lrt-decay` included beside `lrt`, EV-175) and awaits the owner's review and merge. Next ready: PB-52 (stage 4, AC-49 and AC-55; depends on PB-23, PB-50 and PB-51, all done); it has no tier yet, so ask the owner for one first (see `routing.md`). Run `lrt-decay` with passive health on there (note in `11_System_Notes.md`). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
 - `internal/health` (readiness checker, worker CPU sampling), `internal/metrics`, `internal/runrecord` + `cmd/runrecord`, `internal/jsonkeys`.
 - Worker `cmd/worker`: /light, /cpu, /io, health, metrics, readiness and workload fault signals.
 - Local lab `deploy/compose.yaml`; `make lab` adds Prometheus and Grafana; k6 scripts in `experiments/k6/`.
-- Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`, `analysis/` (incl. `pb50.py`); procedure in `experiments/README.md`.
+- Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`, `analysis/` (incl. `pb50.py`, `pb51.py`); procedure in `experiments/README.md`.
 - ADR-11 (passive health) and the PB-50 pilot plan in `docs/research/`.
+- Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
 
 ## Warnings
-- Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52).
+- Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
 - Lab HALB values are provisional until PB-24 calibrates them (EV-142). Pilot load rate: 2050 requests/s (EV-151).
 - Existing runs are learning, verification or pilot data, never evaluation results.
 - A run name is used once; uncommitted changes under code, config, deploy or experiments make a run invalid.
