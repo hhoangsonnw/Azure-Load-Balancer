@@ -97,6 +97,10 @@ runs. `rr` and `lr` keep the rule above.
 no stop. PF5 is in neither F nor R. The rejection tests still apply to all of its runs. The first run of each
 setting is the run of record; repeats already made are kept and are still tested for rejections. `rr` and `lr` keep
 the rule above.
+**Exception, PF1 under `lrt` (EV-164).** PF1 follows the PF2 rule above: if any setting's `lrt` run of a seed is
+insufficient, that whole (PF1, `lrt`, seed) group is left out of F for every setting, with no repeat and no stop. F
+then averages the remaining PF1 and PF2 runs. The rejection tests still apply to all of its runs, including repeats
+already made.
 
 **Consecutive under concurrency [P].** Consecutive means the order in which the proxy applies
 outcomes (ADR-11 §6). Requests already in flight can interleave successes, so every run with the
