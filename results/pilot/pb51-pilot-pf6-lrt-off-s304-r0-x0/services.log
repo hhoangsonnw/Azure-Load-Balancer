@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-06T16:37:04.414014590Z 2026/12/06 16:37:04 policy=lrt seed=304 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-06T16:37:04.418523715Z 2026/12/06 16:37:04 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-06T16:37:04.418540132Z 2026/12/06 16:37:04 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-06T16:37:04.422786299Z 2026/12/06 16:37:04 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-06T16:37:06.419243341Z 2026/12/06 16:37:06 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-06T16:37:06.419381466Z 2026/12/06 16:37:06 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-06T16:37:06.419420550Z 2026/12/06 16:37:06 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-06T16:37:08.426985217Z {"event":"readiness_changed","time":"2026-12-06T16:37:08.425445092Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4012,"backend":"worker2"}
+proxy-1  | 2026-12-06T16:37:08.427035176Z 2026/12/06 16:37:08 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-06T16:37:08.427065592Z {"event":"readiness_changed","time":"2026-12-06T16:37:08.426796759Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4013,"backend":"worker1"}
+proxy-1  | 2026-12-06T16:37:08.427086509Z 2026/12/06 16:37:08 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-06T16:37:08.427090592Z {"event":"readiness_changed","time":"2026-12-06T16:37:08.426910217Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4013,"backend":"worker3"}
+proxy-1  | 2026-12-06T16:37:08.427094717Z 2026/12/06 16:37:08 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-06T16:37:40.423262093Z 2026/12/06 16:37:40 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-06T16:37:40.423328968Z 2026/12/06 16:37:40 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-06T16:37:40.424577302Z 2026/12/06 16:37:40 backend "worker3" readiness recovering -> healthy
