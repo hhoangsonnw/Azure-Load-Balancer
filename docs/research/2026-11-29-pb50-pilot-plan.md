@@ -262,5 +262,5 @@ set in PB-29.
 | PB-49 | burst count mechanism and signal pair; delay and count bounds | [P] OQ-51; [D] OQ-14 |
 | PB-50 | offered load, warm-up 30 s, duration formula, fault timings and the ranges of `o` and `u`, faulted worker, exposure rule, `lrt` in PF5 (§4), repetitions and seeds, invalid-run rule (§6). Approved earlier: PF2 length variation and the 70 s minimum | approved EV-154 |
 | PB-50 | F and R averaging and 20 s window, X-1 to X-5, J, δF, δR, w, screening cut, spread and tie rules (§7) | approved EV-154 |
-| PB-51 | interval, n, W, s, T, evaluation budget, PF4 delay and timing | [D] OQ-48 |
+| PB-51 | interval, n, W, s, T, evaluation budget, PF4 delay and timing | approved EV-168 (OQ-48) |
 | PB-52 | pass rule and action on failure (§8) | approved EV-154 |
