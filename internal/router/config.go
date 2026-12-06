@@ -49,6 +49,7 @@ type Config struct {
 	LRTEWMAAlpha  float64
 	PassiveHealth *PassiveHealthConfig
 	HALB          *HALBConfig
+	LRTDecay      *LRTDecayConfig
 }
 
 type HALBConfig struct {
@@ -57,6 +58,18 @@ type HALBConfig struct {
 	CostUnits          ClassValues[int]     `json:"cost_units"`
 	ErrorAwareness     bool                 `json:"error_awareness"`
 	SlowStartMS        int                  `json:"slow_start_ms"`
+}
+
+type LRTDecayConfig struct {
+	IdleMS int64 `json:"idle_ms"`
+}
+
+func (c LRTDecayConfig) IdleDuration() time.Duration {
+	// Keep large valid intervals from overflowing into immediate expiry.
+	if c.IdleMS > math.MaxInt64/int64(time.Millisecond) {
+		return math.MaxInt64
+	}
+	return time.Duration(c.IdleMS) * time.Millisecond
 }
 
 // ClassValues holds one value per request class.
@@ -123,6 +136,7 @@ func LoadConfig(r io.Reader) (Config, error) {
 		LRTEWMAAlpha  *float64        `json:"lrt_ewma_alpha"`
 		PassiveHealth json.RawMessage `json:"passive_health"`
 		HALB          json.RawMessage `json:"halb"`
+		LRTDecay      json.RawMessage `json:"lrt_decay"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -265,7 +279,21 @@ func LoadConfig(r io.Reader) (Config, error) {
 			return Config{}, fmt.Errorf("halb: %w", err)
 		}
 	}
-	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha, PassiveHealth: passive, HALB: halb}, nil
+	var decay *LRTDecayConfig
+	if fields.LRTDecay != nil {
+		decoder := json.NewDecoder(bytes.NewReader(fields.LRTDecay))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&decay); err != nil {
+			return Config{}, fmt.Errorf("lrt_decay: %w", err)
+		}
+		switch {
+		case decay == nil:
+			return Config{}, errors.New("lrt_decay must be an object")
+		case decay.IdleMS <= 0:
+			return Config{}, errors.New("lrt_decay.idle_ms must be a positive integer")
+		}
+	}
+	return Config{Listen: listen, Backends: backends, Routes: fields.Routes, Server: server, Transport: transport, LRTEWMAAlpha: alpha, PassiveHealth: passive, HALB: halb, LRTDecay: decay}, nil
 }
 
 func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {

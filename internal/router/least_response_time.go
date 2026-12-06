@@ -49,12 +49,16 @@ func (p *LeastResponseTime) Observe(class Class, backend *Backend, latency time.
 }
 
 func (p *LeastResponseTime) Pick(class Class, eligible []*Backend) (*Backend, error) {
-	if len(eligible) == 0 {
-		return nil, ErrNoEligible
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	return p.pickLocked(class, eligible)
+}
+
+func (p *LeastResponseTime) pickLocked(class Class, eligible []*Backend) (*Backend, error) {
+	if len(eligible) == 0 {
+		return nil, ErrNoEligible
+	}
 	var best *Backend
 	var bestAverage float64
 	var fewest, bestDistance int

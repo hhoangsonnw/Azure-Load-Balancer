@@ -82,7 +82,7 @@ func TestPolicyFlag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg, err := parseConfig(append([]string{"-config", "../../config/proxy.json"}, tt.args...))
 			if tt.want == nil {
-				if err == nil || !strings.Contains(err.Error(), "rr, wrr, lr, lrt, p2c, or halb") {
+				if err == nil || !strings.Contains(err.Error(), "rr, wrr, lr, lrt, lrt-decay, p2c, or halb") {
 					t.Fatalf("invalid policy error = %v, want all supported values", err)
 				}
 				return
