@@ -127,6 +127,49 @@ class PB50PlanTests(unittest.TestCase):
         self.assertEqual(pb50.exposure_repeat_targets([insufficient],set()),[])
         self.assertEqual(pb50.unrejected_insufficient([insufficient],set()),[])
 
+    def test_lrt_pf1_zero_x0_excludes_whole_group_but_rr_lr_still_repeat(self):
+        group=[]
+        for setting in ("off", "f5-c2000"):
+            for policy in ("rr", "lr", "lrt"):
+                run={"id":f"{setting}-{policy}","scenario":"pf1","policy":policy,
+                     "setting":setting,"seed":203}
+                received=0 if setting=="off" and policy=="lrt" else 1
+                group.append({"run":run,"events":[ev("fault_cleared",6,received=received,failed=1)]})
+        self.assertEqual(pb50.exposure_repeat_targets(group,set()),[])
+        self.assertEqual(pb50.unrejected_insufficient(group,set()),[])
+        for policy in ("rr", "lr"):
+            only_run=next(r for r in group if r["run"]["policy"]==policy and r["run"]["setting"]=="off")
+            only_run["events"]=[ev("fault_cleared",6,received=0,failed=0)]
+            self.assertEqual(len(pb50.exposure_repeat_targets([only_run],set())),1)
+            self.assertEqual(pb50.unrejected_insufficient([only_run],set()),[only_run["run"]["id"]])
+
+    def test_lrt_pf1_partial_x1_resume_skips_group_and_runs_next_plan_item(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);results=root/"results/raw";results.mkdir(parents=True)
+            (results/"pb50b-screening-score.json").write_text('{"advanced":["f2-c2000","f3-c5000","f5-c2000","f5-c5000"]}')
+            settings=("off","f2-c2000","f3-c5000","f5-c2000","f5-c5000")
+            runs=[pb50.make_run("selection","pf1","lrt",s,203,1,2,prefix="pb50b") for s in settings]
+            following=pb50.make_run("selection","pf1","rr","off",204,1,2,prefix="pb50b")
+            planned=[*runs,following]
+            events_by_id={};x1_ids=[]
+            for run in runs:
+                folder=results/run["id"];folder.mkdir();(folder/"checks.json").write_text('{"run_valid":true}')
+                events_by_id[run["id"]]=[ev("fault_cleared",6,received=0 if run["setting"]=="f5-c2000" else 1)]
+                x1=pb50.run_id("selection","pf1","lrt",run["setting"],203,exposure="x1",prefix="pb50b")
+                x1_folder=results/x1;x1_folder.mkdir();(x1_folder/"checks.json").write_text('{"run_valid":true}')
+                x1_ids.append(x1)
+            executed=[]
+            def execute(command,env):
+                executed.append(command["id"])
+                folder=Path(env["root"])/env["results"]/command["id"];folder.mkdir(parents=True)
+                (folder/"checks.json").write_text('{"run_valid":true}')
+                events_by_id[command["id"]]=[ev("fault_cleared",6,received=1)]
+            with patch.object(pb50,"plan",return_value=planned),patch.object(pb50,"host_ready",return_value=(True,"ready")), \
+                 patch.object(pb50,"execute",side_effect=execute),patch.object(pb50,"load_run",side_effect=lambda folder:{"events":events_by_id[Path(folder).name]}):
+                pb50.run_stage("selection",directory,"results/raw","pb50b",None)
+            self.assertEqual(executed,[following["id"]])
+            self.assertTrue(all((results/run_id).exists() for run_id in x1_ids))
+
     def test_lrt_pf5_received_zero_skips_repeat_and_stop_but_rr_lr_do_not(self):
         for policy in ("rr", "lr", "lrt"):
             run={"id":f"pf5-{policy}-zero","scenario":"pf5","policy":policy,
@@ -379,6 +422,68 @@ class PB50PlanTests(unittest.TestCase):
             records.append(rec)
         summary=pb50.lrt_pf2_exposure_summary(records)
         self.assertEqual(summary,{"counted_seeds":1,"left_out_groups":[]})
+
+    def test_lrt_pf1_left_out_group_does_not_contribute_to_F_and_reports_x1(self):
+        records=[]
+        for setting in ("off","f2-c2000"):
+            for scenario in ("pf1","pf2"):
+                for policy in pb50.POLICIES:
+                    received=0 if setting=="off" and scenario=="pf1" and policy=="lrt" else 1
+                    rec=record(setting=setting,scenario=scenario,policy=policy,seed=203,
+                               events=[ev("fault_cleared",1,received=received,failed=1)])
+                    rec["F"]={"rr":.1,"lr":.2,"lrt":.3}[policy]
+                    records.append(rec)
+        for setting in ("off","f2-c2000"):
+            for scenario in pb50.BURSTS:
+                for policy in ("rr","lr"):
+                    records.append(record(setting=setting,scenario=scenario,policy=policy,seed=203,
+                                          events=[ev("fault_cleared",1,received=1,failed=1),
+                                                  ev("fault_cleared",31,received=1,failed=1)]))
+        rows,_,_=pb50.score_values(records,"screening")
+        self.assertAlmostEqual(rows["off"]["F"],.18)
+        self.assertAlmostEqual(rows["f2-c2000"]["F"],.18)
+        x1=[{"seed":203,"setting":"off","run_id":"pf1-lrt-off-x1","valid":True}]
+        summary=pb50.lrt_pf1_exposure_summary(records,x1)
+        self.assertEqual(summary["counted_seeds"],0)
+        self.assertEqual(summary["left_out_groups"],[{"scenario":"pf1","policy":"lrt","seed":203,
+            "runs":[{"setting":"f2-c2000","run_id":"test-pf1-lrt-f2-c2000-203","fault_cleared_received":[1]},
+                    {"setting":"off","run_id":"test-pf1-lrt-off-203","fault_cleared_received":[0]}],
+            "x1_runs_not_used":x1}])
+        exposed_records=[record(setting=setting,scenario="pf1",policy="lrt",seed=204,
+                                events=[ev("fault_cleared",1,received=1,failed=1)])
+                         for setting in ("off","f2-c2000")]
+        self.assertEqual(pb50.lrt_pf1_exposure_summary(exposed_records,[]),
+                         {"counted_seeds":1,"left_out_groups":[]})
+
+    def test_lrt_pf1_score_lists_left_out_group_and_unused_x1_in_json_and_markdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);results=root/"results/raw";results.mkdir(parents=True)
+            planned=pb50.make_run("screening","pf1","lrt","off",203,1,2,prefix="pb50b")
+            x1_id=pb50.run_id("screening","pf1","lrt","off",203,exposure="x1",prefix="pb50b")
+            rows=[f"{planned['id']},1.0",f"{x1_id},1.0"]
+            (root/"results/runs.csv").write_text("run_id,p95_ms\n"+"\n".join(rows)+"\n")
+            x0_folder=results/planned["id"];x0_folder.mkdir();(x0_folder/"checks.json").write_text('{"run_valid":true}')
+            x1_folder=results/x1_id;x1_folder.mkdir();(x1_folder/"checks.json").write_text('{"run_valid":true}')
+            x0_events=[ev("fault_cleared",6,received=0,failed=0)]
+            x1_events=[ev("probe_start",2),ev("probe_start",3)]
+            def load_run(folder):
+                return {"checks":{"run_valid":True},"env":{"git_commit":"commit-a"},
+                        "events":x0_events if Path(folder).name==planned["id"] else x1_events,"summary":{}}
+            fake_rows={"off":{"F":.1,"R":.2,"J":.3,"J_min":.3,"J_max":.3,
+                              "J_by_repetition":[.3],"rejections":[]}}
+            with patch.object(pb50,"plan",return_value=[planned]),patch.object(pb50,"load_run",side_effect=load_run), \
+                 patch.object(pb50,"validate_run_env"),patch.object(pb50,"metrics_for",return_value={"F":.1,"p95":1.0}), \
+                 patch.object(pb50,"score_values",return_value=(fake_rows,{},None)), \
+                 patch.object(pb50,"choose",return_value={"choice":None,"reason":None,"advanced":[]}), \
+                 patch.object(pb50,"report_run",side_effect=lambda rec:{"id":rec["run"]["id"]}):
+                score=pb50.score_stage("screening",directory,"results/raw","pb50b")
+            group=score["lrt_pf1_exposure"]["left_out_groups"][0]
+            self.assertEqual(group["x1_runs_not_used"],[{"seed":203,"setting":"off","run_id":x1_id,"valid":True}])
+            self.assertIn("X-3",[item["rule"] for item in score["settings"]["off"]["rejections"]])
+            md=(results/"pb50b-screening-score.md").read_text()
+            self.assertIn("PF1/lrt groups left out of F",md)
+            self.assertIn("off=[0]",md)
+            self.assertIn(x1_id+" (valid)",md)
 
     def test_exposure_repeats_run_before_next_scenario_seed_and_resume(self):
         with tempfile.TemporaryDirectory() as directory:
