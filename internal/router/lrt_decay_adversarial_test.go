@@ -394,8 +394,13 @@ func TestLRTVariantAdversarialConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfig(strings.NewReader("{" + passive + "," + halb + "," + tc.fields + "," + routerConfig[1:]))
 			if tc.wantMS == 0 {
-				if err == nil || !strings.Contains(err.Error(), "lrt_decay") {
-					t.Fatalf("LoadConfig error = %v, want an error naming lrt_decay", err)
+				wantKey := "lrt_decay"
+				if tc.name == "duplicate idle key" {
+					// jsonkeys.Check runs before block parsing and reports only the duplicate leaf key.
+					wantKey = "idle_ms"
+				}
+				if err == nil || !strings.Contains(err.Error(), wantKey) {
+					t.Fatalf("LoadConfig error = %v, want an error naming %s", err, wantKey)
 				}
 				return
 			}

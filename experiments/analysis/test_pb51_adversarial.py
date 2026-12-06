@@ -149,18 +149,19 @@ class PB51AdversarialScoreTests(unittest.TestCase):
         self.assertIn(f"{r1.name} worker1 share=10%\n", output)
         self.assert_decision(output, "INCLUDE (2 and 3 hold)")
 
-    def test_adversarial_retry_replaces_unscorable_r0(self):
+    def test_adversarial_valid_unscorable_r0_fails_closed(self):
         self.write_runs(self.results, "evaluation")
         r0 = self.folder("pf4", "lrt-decay")
         r1 = r0.with_name(r0.name.replace("-r0-x0", "-r1-x0"))
         shutil.copytree(r0, r1)
-        # A previously recorded run can pass checks but have an unscorable PF4 artifact.
+        # An unscorable valid run is never silently replaced. The owner reruns it under
+        # a new run name because each run name is used once.
         (r0 / "events.jsonl").write_text("")
         output = self.score()
         run_lines = [line for line in output.splitlines()
                      if line.startswith((f"{r0.name} ", f"{r1.name} "))]
-        self.assertEqual(run_lines, [f"{r1.name} worker1 share=10%"])
-        self.assert_decision(output, "INCLUDE (2 and 3 hold)")
+        self.assertEqual(run_lines, [f"{r0.name} unavailable (expected one worker1 fault_cleared event)"])
+        self.assert_decision(output, "DO NOT INCLUDE")
 
     def test_adversarial_pf6_median_boundary_and_tolerance(self):
         pairs = dict(zip(range(401, 406), [(1, 1.09), (10, 10.49), (4, 4.2), (20, 21.001), (0, 0.101)]))
