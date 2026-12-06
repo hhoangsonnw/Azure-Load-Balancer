@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-04 (PB-50 values approved, EV-154; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-06 (PB-50 done, EV-166; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-50 is in progress on `pb-50-pilot-screening`: screening done and scored (EV-160; `f5-c2000`, `f2-c2000`, `f5-c5000`, `f3-c5000` advance); selection restarted under the prefix `pb50b` (EV-161), the `pb50` selection runs are not scored. While a campaign runs, make no commit or branch switch in the repo. PB-51 is risky tier (EV-138). Push or merge only on the owner's word.
+**Next ready item:** PB-50 is done on `pb-50-pilot-screening` (EV-166; passive-health setting `f5-c2000` chosen from pilot data) and awaits the owner's review and merge. Next ready: PB-51 (risky tier, EV-138); its values are open (OQ-48), so lay out options and ask the owner first. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -51,4 +51,3 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 | OQ-106 | At 1050 requests/s with 50 VUs every benchmark run dropped requests and two of the first six exceeded 1% (EV-143). Do evaluation runs keep 50 VUs, and what host conditions are required before a run? | PB-24 | None; ask | open |
 | OQ-108 | One burst of dropped requests ends a capacity climb (`pb54-two-4200`, EV-150). Should PB-24's capacity climbs confirm a failing step before ending, and by what written rule? | PB-24 | None; ask | open |
 | OQ-110 | A run that overlaps a Mac sleep can be recorded valid (EV-161). Should the run record detect host sleep and invalidate the run, and by what written rule? | PB-24 | None; ask. Until then keep the lid open and check `pmset -g log` | open |
-| OQ-113 | AC-47 says no value or rule changes after data are seen, but exposure exceptions were decided after data were seen (EV-157, EV-162, EV-164). Record an owner exception to that clause, or amend AC-47? | PB-50 done | None; ask (EV-165) | open |
