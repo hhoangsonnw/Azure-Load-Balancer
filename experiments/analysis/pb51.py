@@ -7,8 +7,11 @@ an lrt-decay share of at least 10% and an lrt share below 10%.
 
 PF6 uses the measured successful requests' k6 P95 in milliseconds. For each
 seed, delta = P95(lrt-decay) - P95(lrt) and T = max(0.05 * P95(lrt), 0.1 ms).
-Following PB-50 X-5, the check passes when median(delta - T) <= 0 across all
-five paired seeds. A faster variant passes this one-sided latency check.
+The owner-approved reading (EV-171) requires median(delta - T) <= 0 across
+all five paired seeds. The every-seed result is reported only.
+
+Each stage requires one git_commit across all selected valid runs and one
+config_hash per policy and scenario. PF4 and PF6 use different worker configs.
 """
 import argparse
 import json
@@ -73,14 +76,22 @@ def run_stage(stage, root, results, prefix="pb51"):
         pb50.run_stage(stage, root, results, prefix, match=f"{prefix}-{stage}-")
 
 
-def recovery_share(folder, events):
-    clears = [event for event in events
-              if event["event"] == "fault_cleared" and event.get("backend") == "worker1"]
+def pf4_assignments(folder, events):
+    worker1_events = [event for event in events if event.get("backend") == "worker1"]
+    clears = [event for event in worker1_events if event["event"] == "fault_cleared"]
     if len(clears) != 1:
         raise ValueError("expected one worker1 fault_cleared event")
     start = parse_time(clears[0]["time"])
     end = start + RECOVERY_WINDOW
+    injections = [event for event in worker1_events if event["event"] == "fault_injected"]
+    fault_start = None
+    if len(injections) == 1:
+        try:
+            fault_start = parse_time(injections[0]["time"])
+        except (KeyError, TypeError, ValueError):
+            pass  # The fault window is report-only.
     recovered = total = 0
+    fault_worker1 = fault_total = 0
     # Assignment records have a slog msg, so runrecord leaves them in services.log.
     with (folder / "services.log").open() as source:
         for line in source:
@@ -94,50 +105,97 @@ def recovery_share(folder, events):
                 if start <= assigned_at <= end:
                     total += 1
                     recovered += record["backend"] == "worker1"
-    if not total:
-        raise ValueError("no proxy assignments in the PF4 recovery window")
-    return Decimal(recovered) / total
+                elif fault_start is not None and fault_start <= assigned_at < start:
+                    fault_total += 1
+                    fault_worker1 += record.get("backend") == "worker1"
+    fault = (f"{fault_worker1}/{fault_total}" if fault_start is not None and fault_start <= start
+             else "unavailable")
+    return recovered, total, fault
 
 
-def measured_p95(summary):
-    raw = summary["metrics"]["measured_success_duration"]["p(95)"]
+def measured_duration(summary, stat, label):
+    raw = summary["metrics"]["measured_success_duration"][stat]
     if type(raw) not in (float, int):
-        raise ValueError("measured P95 must be a number in milliseconds")
-    p95 = Decimal(str(raw))
-    if not p95.is_finite() or p95 < 0:
-        raise ValueError("measured P95 must be finite and nonnegative")
-    return p95
+        raise ValueError(f"measured {label} must be a number in milliseconds")
+    value = Decimal(str(raw))
+    if not value.is_finite() or value < 0:
+        raise ValueError(f"measured {label} must be finite and nonnegative")
+    return value
 
 
-def scored_run(root, run, prefix):
+def reported_duration(summary, stat, label):
+    try:
+        return f"{measured_duration(summary, stat, label)} ms"
+    except (KeyError, TypeError, ValueError):
+        return "unavailable"
+
+
+def load_valid_run(root, run, prefix):
     retry = pb50.run_id(run["stage"], run["scenario"], run["policy"], run["setting"],
                         run["seed"], retry="r1", prefix=prefix)
     for run_id in (run["id"], retry):
         folder = root / run_id
         if valid_folder(folder):
-            data = load_run(folder)
-            pb50.validate_run_env({**run, "id": run_id}, data["env"])
-            if run["scenario"] == "pf4":
-                return run_id, recovery_share(folder, data["events"])
-            return run_id, measured_p95(data["summary"])
+            return run_id, folder, load_run(folder)
     raise ValueError(f"no valid run in {run['id']} or {retry}")
 
 
 def score_stage(stage, root, results, prefix="pb51"):
     print(stage.upper())
     metrics = {}
+    summaries = {}
+    commits = {policy: set() for policy in POLICIES}
+    hashes = {(policy, scenario): set() for policy in POLICIES for scenario in SCENARIOS}
+    identity_failures = []
     for run in plan(stage, prefix):
+        run_id = run["id"]
+        scenario, seed, policy = run["scenario"], run["seed"], run["policy"]
         try:
-            run_id, value = scored_run(Path(root) / results, run, prefix)
+            run_id, folder, data = load_valid_run(Path(root) / results, run, prefix)
+            env = data["env"]
+            pb50.validate_run_env({**run, "id": run_id}, env)
+            for field, values in (("git_commit", commits[policy]), ("config_hash", hashes[policy, scenario])):
+                value = env.get(field)
+                if isinstance(value, str) and value:
+                    values.add(value)
+                else:
+                    identity_failures.append(f"{run_id} missing {field}")
+            if scenario == "pf4":
+                recovered, total, fault = pf4_assignments(folder, data["events"])
+                dropped = data["checks"].get("dropped_share")
+                dropped_share = (f"dropped share={Decimal(str(dropped)).normalize():%}"
+                                 if type(dropped) in (float, int) and 0 <= dropped <= 1
+                                 else "dropped share unavailable")
+                print(f"PF4 {run_id} recovery worker1 assignments={recovered}/{total} "
+                      f"fault worker1 assignments={fault} {dropped_share}")
+                if not total:
+                    raise ValueError("no proxy assignments in the PF4 recovery window")
+                value = Decimal(recovered) / total
+                print(f"{run_id} worker1 share={value.normalize():%}")
+            else:
+                summary = data["summary"]
+                summaries[seed, policy] = summary
+                value = measured_duration(summary, "p(95)", "P95")
+                print(f"{run_id} P95={value} ms")
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            print(f"{run['id']} unavailable ({exc})")
+            print(f"{run_id} unavailable ({exc})")
             continue
-        metrics[run["scenario"], run["seed"], run["policy"]] = value
-        metric = f"worker1 share={value.normalize():%}" if run["scenario"] == "pf4" else f"P95={value} ms"
-        print(f"{run_id} {metric}")
+        metrics[scenario, seed, policy] = value
+
+    stage_commits = set().union(*commits.values())
+    if len(stage_commits) > 1:
+        identity_failures.append("git_commit differs across the stage")
+    for policy, values in commits.items():
+        print(f"{policy} git_commit={', '.join(sorted(values)) or 'unavailable'}")
+        for scenario in SCENARIOS:
+            values = hashes[policy, scenario]
+            print(f"{policy} {scenario.upper()} config_hash={', '.join(sorted(values)) or 'unavailable'}")
+            if len(values) > 1:
+                identity_failures.append(f"config_hash differs for {policy} {scenario.upper()}")
 
     pf4_failures = []
     deltas, margins = [], []
+    outside_t = set(SEEDS[stage])
     for seed in SEEDS[stage]:
         decay, baseline = (metrics.get(("pf4", seed, policy)) for policy in POLICIES)
         if decay is None or baseline is None:
@@ -151,6 +209,10 @@ def score_stage(stage, root, results, prefix="pb51"):
         status = f"FAIL ({reason})" if reason else "PASS"
         print(f"PF4 seed {seed} {status}")
 
+        for stat, label in (("p(99)", "P99"), ("avg", "mean")):
+            values = " ".join(f"{policy}={reported_duration(summaries.get((seed, policy), {}), stat, label)}"
+                              for policy in POLICIES)
+            print(f"PF6 seed {seed} {label} {values}")
         decay, baseline = (metrics.get(("pf6", seed, policy)) for policy in POLICIES)
         if decay is None or baseline is None:
             print(f"PF6 seed {seed} P95 pair unavailable")
@@ -159,6 +221,8 @@ def score_stage(stage, root, results, prefix="pb51"):
         tolerance = max(Decimal("0.05") * baseline, Decimal("0.1"))
         deltas.append(delta)
         margins.append(delta - tolerance)
+        if delta <= tolerance:
+            outside_t.remove(seed)
         print(f"PF6 seed {seed} lrt-decay={decay} ms lrt={baseline} ms "
               f"delta={delta} ms T={tolerance} ms")
 
@@ -175,10 +239,21 @@ def score_stage(stage, root, results, prefix="pb51"):
         failures.append("criterion 3 lacks all five PF6 P95 pairs")
 
     if stage == "evaluation":
-        print("Criterion 1 is covered by the Go tests.")
-        print("DO NOT INCLUDE" if failures else "INCLUDE (2 and 3 hold)")
-        for reason in failures:
-            print(reason)
+        failures.extend(identity_failures)
+        if failures:
+            print("DO NOT INCLUDE")
+            for reason in failures:
+                print(reason)
+        else:
+            commit, = stage_commits
+            print("CRITERIA 2 AND 3 HOLD: include only if go test ./internal/router/... "
+                  f"-run 'TestLRTLimitation|TestLRTVariant' passes at commit {commit[:7]}")
+    else:
+        for reason in identity_failures:
+            print(f"WARNING: {reason}")
+
+    seeds = ", ".join(map(str, sorted(outside_t or SEEDS[stage])))
+    print(f"PF6 every seed within T: {'no' if outside_t else 'yes'} (seeds {seeds})")
 
 
 def main():

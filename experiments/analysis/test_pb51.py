@@ -13,6 +13,11 @@ import pb50
 import pb51
 
 
+GIT_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+INCLUSION = ("CRITERIA 2 AND 3 HOLD: include only if go test ./internal/router/... "
+             "-run 'TestLRTLimitation|TestLRTVariant' passes at commit 0123456")
+
+
 class PB51PlanTests(unittest.TestCase):
     def test_plan_counts_seeds_and_budget(self):
         pilot = pb51.plan("pilot")
@@ -64,6 +69,17 @@ class PB51PlanTests(unittest.TestCase):
         for run in pb51.plan("pilot") + pb51.plan("evaluation"):
             self.assertEqual(run["settings_config"], proxy_path if run["policy"] == "lrt-decay" else proxy_base)
             self.assertEqual(run["worker_config"], worker_path if run["scenario"] == "pf4" else "config/worker.json")
+
+    def test_pf4_slowdown_fits_forwarding_timeouts(self):
+        directory = pb50.ROOT / "config/pb51"
+        worker = json.loads((directory / "worker-slowdown200.json").read_text())
+        transport = json.loads((directory / "proxy-decay.json").read_text())["transport"]
+        delay = worker["workload_fault"]["delay_ms"]
+        header = transport["response_header_timeout_ms"]
+        deadline = transport["forward_deadline_ms"]
+        self.assertTrue(delay < header < deadline,
+                        f"expected delay_ms ({delay}) < response_header_timeout_ms ({header}) "
+                        f"< forward_deadline_ms ({deadline})")
 
 
 class PB51RunnerTests(unittest.TestCase):
@@ -130,11 +146,15 @@ class PB51ScoreTests(unittest.TestCase):
                     "proxy_config": run["settings_config"], "worker_config": run["worker_config"],
                     "rate_per_s": 2050, "warmup": "30s", "duration": "70s", "vus": 50,
                     "min_success": 10000, "mix": "light"}
-            write_json("env.json", {"load": load})
-            write_json("checks.json", {"run_valid": True})
+            config_hash = f"{run['policy']}-{run['scenario']}-hash"
+            write_json("env.json", {"load": load, "git_commit": GIT_COMMIT, "config_hash": config_hash})
+            write_json("checks.json", {"run_valid": True, "dropped_share": 0.003})
             p95_pair = p95[run["seed"]] if isinstance(p95, dict) else p95
+            measured = {"p(95)": p95_pair[decay]}
+            if decay:
+                measured.update({"p(99)": 3.4, "avg": 1.8})
             write_json("summary.json", {"metrics": {"http_req_duration": {"p(95)": 999},
-                                                     "measured_success_duration": {"p(95)": p95_pair[decay]}}})
+                                                     "measured_success_duration": measured}})
             events = folder / "events.jsonl"
             if run["scenario"] == "pf6":
                 events.touch()
@@ -142,8 +162,10 @@ class PB51ScoreTests(unittest.TestCase):
 
             start = "2026-01-01T00:00:25.000000001Z"
             end = "2026-01-01T00:00:55.000000001Z"
-            events.write_text(json.dumps({"event": "fault_cleared", "backend": "worker1",
-                                          "time": start, "received": 1729}) + "\n")
+            injection = "2026-01-01T00:00:05.000000001Z"
+            events.write_text(json.dumps({"event": "fault_injected", "backend": "worker1", "time": injection}) + "\n"
+                              + json.dumps({"event": "fault_cleared", "backend": "worker1",
+                                            "time": start, "received": 1729}) + "\n")
             if bad_share == (run["seed"], "missing") and decay:
                 continue
             recovered = int(decay)
@@ -155,6 +177,7 @@ class PB51ScoreTests(unittest.TestCase):
             # Both excluded assignments would change the pass/fail result if counted.
             rows.extend([("2026-01-01T00:00:25Z", "worker1"),
                          ("2026-01-01T00:00:55.000000002Z", "worker1")])
+            rows.extend([(injection, "worker2"), ("2026-01-01T00:00:05Z", "worker1")])
             log = []
             for timestamp, backend in rows:
                 entry = {"msg": "assignment", "assigned_at": timestamp, "backend": backend,
@@ -176,7 +199,15 @@ class PB51ScoreTests(unittest.TestCase):
         self.assertIn("-s401-r0-x0 worker1 share=0%", output)
         self.assertEqual(output.count(" PASS"), 5)
         self.assertIn("PF6 seed 401 lrt-decay=2.1 ms lrt=2 ms delta=0.1 ms T=0.10 ms", output)
-        self.assertIn("INCLUDE (2 and 3 hold)", output)
+        self.assertIn("lrt-decay git_commit=" + GIT_COMMIT, output)
+        self.assertIn("lrt-decay PF4 config_hash=lrt-decay-pf4-hash", output)
+        self.assertIn("lrt-decay PF6 config_hash=lrt-decay-pf6-hash", output)
+        self.assertIn("-s401-r1-x0 recovery worker1 assignments=1/10 fault worker1 assignments=1/2 "
+                      "dropped share=0.3%", output)
+        self.assertIn("PF6 seed 401 P99 lrt-decay=3.4 ms lrt=unavailable", output)
+        self.assertIn("PF6 seed 401 mean lrt-decay=1.8 ms lrt=unavailable", output)
+        self.assertIn(INCLUSION, output)
+        self.assertIn("PF6 every seed within T: yes (seeds 401, 402, 403, 404, 405)", output)
 
     def test_pf4_rejects_either_policy_on_one_seed(self):
         for policy in ("lrt-decay", "lrt", "missing"):
@@ -192,7 +223,7 @@ class PB51ScoreTests(unittest.TestCase):
         pairs = dict(zip(range(401, 406), [(1, 1.1), (2, 2.1), (10, 10.49), (10, 10.6), (1, 1.2)]))
         output = self.score(p95=pairs)
         self.assertIn("median delta=0.2 ms median(delta - T)=0.00 ms", output)
-        self.assertIn("INCLUDE (2 and 3 hold)", output)
+        self.assertIn(INCLUSION + "\nPF6 every seed within T: no (seeds 404, 405)", output)
 
         pairs[401] = (1, 1.11)
         output = self.score(p95=pairs)

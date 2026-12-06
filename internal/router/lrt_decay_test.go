@@ -73,6 +73,26 @@ func TestLRTVariantDecayIdleBoundary(t *testing.T) {
 	requireLRTPick(t, p, cfg.Backends, b)
 }
 
+// The herd on expiry is an accepted limit, measured in the pilot (EV-171).
+func TestLRTVariantHerdOnExpiry(t *testing.T) {
+	cfg := proxyTestConfig(t, "http://worker1", "http://worker2")
+	a, b := cfg.Backends[0], cfg.Backends[1]
+	p := NewLRTDecay(NewRegistry(cfg.Backends), cfg.LRTEWMAAlpha, lrtDecayInterval)
+	now := time.Unix(0, 0)
+	p.now = func() time.Time { return now }
+	p.Observe(ClassLight, b, lrtSimulationBSlow)
+	now = now.Add(lrtDecayInterval)
+	p.Observe(ClassLight, a, lrtSimulationALatency)
+	requireLRTPick(t, p, cfg.Backends, a)
+
+	now = now.Add(time.Nanosecond)
+	for range 50 {
+		requireLRTPick(t, p, cfg.Backends, b)
+	}
+	p.Observe(ClassLight, b, lrtSimulationBSlow)
+	requireLRTPick(t, p, cfg.Backends, a)
+}
+
 func TestLRTVariantDecayObserve(t *testing.T) {
 	cfg := proxyTestConfig(t, "http://worker1")
 	backend := cfg.Backends[0]

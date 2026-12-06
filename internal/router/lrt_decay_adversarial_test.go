@@ -249,8 +249,12 @@ func TestLRTVariantAdversarialIsolation(t *testing.T) {
 	}
 }
 
+// Plain LRT keeps the slower sample, so it keeps picking the faster backend.
+// LRT decay forgets the slower sample after idle. Failed requests produce no
+// Observe, so with passive health off as in the lab, the unmeasured backend
+// takes every pick. Passive health handles this limit. PB-52 failure scenarios
+// (PF1, PF2, PF5) must enable it with lrt-decay or report the effect.
 func TestLRTVariantAdversarialFailingBackendLimit(t *testing.T) {
-	// As in TestLRTLimitationBrokenBackend, passive health handles this limit.
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -275,9 +279,11 @@ func TestLRTVariantAdversarialFailingBackendLimit(t *testing.T) {
 
 	baseline := NewLeastResponseTime(reg, cfg.LRTEWMAAlpha)
 	baseline.Observe(ClassLight, a, lrtSimulationALatency)
+	requireLRTPick(t, baseline, cfg.Backends, b)
+	baseline.Observe(ClassLight, b, lrtSimulationBSlow)
 	key := latencyKey{ClassLight, b}
 	for range 8 {
-		requireLRTPick(t, baseline, cfg.Backends, b)
+		requireLRTPick(t, baseline, cfg.Backends, a)
 		serve(t, proxy, httptest.NewRequest(http.MethodGet, "/light", nil), http.StatusInternalServerError, "")
 		_, hasAverage := p.plain.averages[key]
 		_, hasTime := p.lastSamples[key]

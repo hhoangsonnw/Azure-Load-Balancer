@@ -206,3 +206,60 @@ python3 experiments/analysis/pb50.py score selection
 Use `--prefix <name>`, `--results results/raw`, and `--match <substring>` for a bounded smoke run. The host must be on AC power and its 1-minute load below 6 before every run. Scores refuse to overwrite existing files.
 
 For PF2 under `lrt`, a run with `fault_cleared.received` equal to zero does not trigger an `-x1` repeat or stop the driver. If any setting has that result, the seed's PF2/lrt runs are omitted from F and R, while their X-1..X-4 evidence remains in force. The score JSON and Markdown list the omitted groups and each run's received count, plus the number of seeds counted for PF2/lrt. Other scenarios, including PF2 under `rr` and `lr`, keep the repeat-once-then-stop rule; exposure checks and repeats run at the end of each scenario/seed block.
+
+## PB-51 latency baseline (lrt-decay)
+
+The pilot checks the setup and measures the herd on expiry with seeds 301–305.
+Evaluation uses a separate set of seeds, 401–405, to decide whether to include
+`lrt-decay` as a latency baseline. Each stage pairs `lrt-decay` and `lrt` for PF4
+and PF6, for 20 runs per stage and 40 of the 60-run budget (NFR-04). Each invalid
+run can be retried once. Those retries are outside the budget and can add up to
+20 attempts per stage. The default results directory is `results/pilot`.
+
+```sh
+python3 experiments/analysis/pb51.py plan pilot
+caffeinate -i python3 experiments/analysis/pb51.py run pilot
+python3 experiments/analysis/pb51.py score pilot
+python3 experiments/analysis/pb51.py plan evaluation
+caffeinate -i python3 experiments/analysis/pb51.py run evaluation
+python3 experiments/analysis/pb51.py score evaluation
+```
+
+Keep the host on AC power, its 1-minute load below 6, and its lid open. Run with
+`caffeinate -i` to prevent idle sleep.
+
+- **PF4, criterion 2 (EV-168).** Worker1 receives a 200 ms slowdown, below the
+  10,000 ms response header timeout and the 15,000 ms forward deadline (AC-48).
+  On every seed, worker1 must receive at least 10% of assignments with `lrt-decay`
+  and below 10% with `lrt` in the 30 seconds after `fault_cleared`, including
+  both endpoints.
+- **PF6, criterion 3 (EV-168, EV-171).** With no fault, use k6 P95 for measured
+  successful requests. For each seed, compute `delta = P95(lrt-decay) - P95(lrt)`
+  and `T = max(0.05 × P95(lrt), 0.1 ms)`. All five P95 pairs are required, and the
+  owner-approved check passes when `median(delta - T) <= 0`.
+
+The score also reports worker1 and total assignment counts in the recovery and
+fault windows, the PF4 dropped share from `checks.json`, and each PF6 pair's P99
+and mean from `measured_success_duration`. The fault window includes injection
+and ends just before clearance. `PF6 every seed within T` lists all five seeds
+on yes, or the seeds that exceed T or lack a pair on no. These diagnostics are
+report-only.
+
+Each stage requires one recorded `git_commit` across its selected valid runs and
+one `config_hash` per policy and scenario. PF4 and PF6 use different worker
+configs, which are part of the hash. Scoring prints the distinct recorded commits
+and hashes. A metadata mismatch produces a warning in the pilot, and the pilot
+prints no inclusion decision. Evaluation prints `DO NOT INCLUDE` with reasons on
+failure. When criteria 2 and 3 hold, it reports the remaining criterion at the
+recorded commit.
+
+```text
+CRITERIA 2 AND 3 HOLD: include only if go test ./internal/router/... -run 'TestLRTLimitation|TestLRTVariant' passes at commit <short commit>
+```
+
+After an idle sample expires, requests can herd onto that backend until a new
+sample arrives. With passive health off, as in the lab configs, a failing-only
+backend produces no new sample and takes every pick after its old sample expires.
+Plain `lrt` keeps a previously measured slower sample. PB-52 failure scenarios
+PF1, PF2 and PF5 must enable passive health with `lrt-decay` or report this
+effect. An unscorable valid run stays in place and is re-run under a new name.

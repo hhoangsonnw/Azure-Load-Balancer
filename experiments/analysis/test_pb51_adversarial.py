@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pb51
 import test_pb51
+from test_pb51 import INCLUSION
 
 
 class PB51AdversarialScoreTests(unittest.TestCase):
@@ -32,7 +33,7 @@ class PB51AdversarialScoreTests(unittest.TestCase):
 
     def assert_decision(self, output, expected):
         decisions = [line for line in output.splitlines()
-                     if line.startswith(("INCLUDE", "DO NOT INCLUDE"))]
+                     if line.startswith(("CRITERIA 2 AND 3 HOLD", "DO NOT INCLUDE"))]
         self.assertEqual(decisions, [expected], output)
 
     def set_p95(self, folder, p95):
@@ -68,7 +69,7 @@ class PB51AdversarialScoreTests(unittest.TestCase):
         self.assertIn(f"{self.folder('pf4', 'lrt-decay').name} worker1 share=10%\n", output)
         self.assertIn(f"{self.folder('pf4', 'lrt').name} worker1 share=0%\n", output)
         self.assertEqual(output.count(" PASS"), 5)
-        self.assert_decision(output, "INCLUDE (2 and 3 hold)")
+        self.assert_decision(output, INCLUSION)
 
         write_log("lrt", "worker1")
         output = self.score()
@@ -112,7 +113,52 @@ class PB51AdversarialScoreTests(unittest.TestCase):
                        "proxy-1 | 2026-01-01T00:00:40Z text diagnostics\n" + log.read_text())
         output = self.score()
         self.assertIn(f"{folder.name} worker1 share=10%\n", output)
-        self.assert_decision(output, "INCLUDE (2 and 3 hold)")
+        self.assert_decision(output, INCLUSION)
+
+    def test_adversarial_pf4_missing_diagnostics_do_not_change_score(self):
+        self.write_runs(self.results, "evaluation")
+        folder = self.folder("pf4", "lrt-decay")
+        events = folder / "events.jsonl"
+        events.write_text(events.read_text().splitlines()[1] + "\n")
+        (folder / "checks.json").write_text('{"run_valid":true,"dropped_share":"unavailable"}')
+        output = self.score()
+        self.assertIn(f"{folder.name} recovery worker1 assignments=1/10 fault worker1 assignments=unavailable "
+                      "dropped share unavailable", output)
+        self.assert_decision(output, INCLUSION)
+
+    def test_adversarial_stage_identity_conflicts(self):
+        for stage in ("evaluation", "pilot"):
+            with self.subTest(stage=stage):
+                self.write_runs(self.results, stage)
+                run = next(run for run in pb51.plan(stage)
+                           if (run["policy"], run["scenario"]) == ("lrt", "pf6"))
+                env = self.results / run["id"] / "env.json"
+                data = json.loads(env.read_text())
+                env.write_text(json.dumps({**data, "git_commit": "f" * 40, "config_hash": "other-hash"}))
+                output = self.score(stage)
+                self.assertIn(f"lrt git_commit={test_pb51.GIT_COMMIT}, " + "f" * 40, output)
+                self.assertIn("lrt PF6 config_hash=lrt-pf6-hash, other-hash", output)
+                if stage == "evaluation":
+                    self.assert_decision(output, "DO NOT INCLUDE")
+                    prefix = "\n"
+                else:
+                    self.assertNotIn("INCLUDE", output)
+                    self.assertNotIn("CRITERIA 2 AND 3 HOLD", output)
+                    prefix = "\nWARNING: "
+                self.assertIn(prefix + "git_commit differs across the stage", output)
+                self.assertIn(prefix + "config_hash differs for lrt PF6", output)
+
+    def test_adversarial_missing_identity_fails_closed(self):
+        self.write_runs(self.results, "evaluation")
+        env = self.folder("pf4", "lrt-decay") / "env.json"
+        data = json.loads(env.read_text())
+        del data["git_commit"]
+        del data["config_hash"]
+        env.write_text(json.dumps(data))
+        output = self.score()
+        self.assertIn(f"{env.parent.name} missing git_commit", output)
+        self.assertIn(f"{env.parent.name} missing config_hash", output)
+        self.assert_decision(output, "DO NOT INCLUDE")
 
     def test_adversarial_missing_seed_or_pair(self):
         self.write_runs(self.results, "evaluation")
@@ -147,7 +193,7 @@ class PB51AdversarialScoreTests(unittest.TestCase):
         (r0 / "checks.json").write_text('{"run_valid":false}')
         output = self.score()
         self.assertIn(f"{r1.name} worker1 share=10%\n", output)
-        self.assert_decision(output, "INCLUDE (2 and 3 hold)")
+        self.assert_decision(output, INCLUSION)
 
     def test_adversarial_valid_unscorable_r0_fails_closed(self):
         self.write_runs(self.results, "evaluation")
@@ -170,7 +216,7 @@ class PB51AdversarialScoreTests(unittest.TestCase):
         self.assertIn("PF6 seed 401 lrt-decay=1.09 ms lrt=1 ms delta=0.09 ms T=0.1 ms", output)
         self.assertIn("PF6 seed 402 lrt-decay=10.49 ms lrt=10 ms delta=0.49 ms T=0.50 ms", output)
         self.assertIn("median(delta - T)=0.00 ms", output)
-        self.assert_decision(output, "INCLUDE (2 and 3 hold)")
+        self.assert_decision(output, INCLUSION)
 
         self.set_p95(self.folder("pf6", "lrt-decay"), 4.200001)
         output = self.score()
