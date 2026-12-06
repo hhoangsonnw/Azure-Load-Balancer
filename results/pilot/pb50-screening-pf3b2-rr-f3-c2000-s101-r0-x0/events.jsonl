@@ -1,0 +1,14 @@
+{"event":"readiness_changed","time":"2026-12-05T06:26:04.729972712Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker1"}
+{"event":"readiness_changed","time":"2026-12-05T06:26:04.73052917Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker3"}
+{"event":"readiness_changed","time":"2026-12-05T06:26:04.730717087Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker2"}
+{"event":"run_start","time":"2026-12-05T06:26:35.237438Z"}
+{"event":"fault_injected","time":"2026-12-05T06:26:41.438433174Z","backend":"worker1","requested_time":"2026-12-05T06:26:41.399438Z","difference_ms":38.995174}
+{"event":"fault_burst_used_up","time":"2026-12-05T06:26:41.442562965Z","backend":"worker1"}
+{"event":"streak_reset","time":"2026-12-05T06:26:41.442945965Z","seq":4,"generation":0,"cause":"upstream_status","failures":1,"since_start_ms":38727,"backend":"worker1","outcome":"success"}
+{"event":"streak_reset","time":"2026-12-05T06:26:41.44361809Z","seq":5,"generation":0,"cause":"upstream_status","failures":1,"since_start_ms":38727,"backend":"worker1","outcome":"success"}
+{"event":"fault_cleared","time":"2026-12-05T06:26:42.443332007Z","backend":"worker1","requested_time":"2026-12-05T06:26:42.399438Z","difference_ms":43.894007,"received":686,"failed":2}
+{"event":"fault_injected","time":"2026-12-05T06:27:06.453928088Z","backend":"worker1","requested_time":"2026-12-05T06:27:06.399438Z","difference_ms":54.490088}
+{"event":"fault_burst_used_up","time":"2026-12-05T06:27:06.456688421Z","backend":"worker1"}
+{"event":"streak_reset","time":"2026-12-05T06:27:06.458865796Z","seq":6,"generation":0,"cause":"upstream_status","failures":2,"since_start_ms":63742,"backend":"worker1","outcome":"success"}
+{"event":"fault_cleared","time":"2026-12-05T06:27:07.453451672Z","backend":"worker1","requested_time":"2026-12-05T06:27:07.399438Z","difference_ms":54.013672,"received":683,"failed":2}
+{"event":"run_end","time":"2026-12-05T06:27:45.237438Z"}

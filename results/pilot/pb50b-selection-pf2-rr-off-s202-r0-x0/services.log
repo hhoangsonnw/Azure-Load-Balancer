@@ -1,0 +1,18 @@
+proxy-1  | 2026-12-05T17:46:04.182944462Z 2026/12/05 17:46:04 policy=rr seed=202 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-05T17:46:04.186223171Z 2026/12/05 17:46:04 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-05T17:46:04.186350171Z 2026/12/05 17:46:04 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-05T17:46:04.187400629Z 2026/12/05 17:46:04 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-05T17:46:06.195754588Z 2026/12/05 17:46:06 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-05T17:46:06.196007088Z 2026/12/05 17:46:06 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-05T17:46:06.196210630Z 2026/12/05 17:46:06 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-05T17:46:08.197950464Z {"event":"readiness_changed","time":"2026-12-05T17:46:08.197306589Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4015,"backend":"worker2"}
+proxy-1  | 2026-12-05T17:46:08.198000631Z 2026/12/05 17:46:08 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T17:46:08.198005672Z {"event":"readiness_changed","time":"2026-12-05T17:46:08.197723381Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4016,"backend":"worker3"}
+proxy-1  | 2026-12-05T17:46:08.198009922Z 2026/12/05 17:46:08 backend "worker3" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T17:46:08.198012756Z {"event":"readiness_changed","time":"2026-12-05T17:46:08.197803089Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4016,"backend":"worker1"}
+proxy-1    | 2026-12-05T17:46:08.198016131Z 2026/12/05 17:46:08 backend "worker1" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T17:46:40.188090965Z 2026/12/05 17:46:40 backend "worker1" readiness recovering -> healthy
+proxy-1    | 2026-12-05T17:46:40.188127965Z 2026/12/05 17:46:40 backend "worker2" readiness recovering -> healthy
+proxy-1    | 2026-12-05T17:46:40.188130590Z 2026/12/05 17:46:40 backend "worker3" readiness recovering -> healthy
+worker1-1  | 2026-12-05T17:46:45.402393843Z {"time":"2026-12-05T17:46:45.402169759Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T17:47:21.861260804Z {"time":"2026-12-05T17:47:21.861136179Z","event":"workload_fault_deactivate","changed":true,"received":24914,"failed":24914}

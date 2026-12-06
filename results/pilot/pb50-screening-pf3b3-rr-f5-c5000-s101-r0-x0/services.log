@@ -1,0 +1,18 @@
+proxy-1    | 2026-12-05T06:54:24.973621055Z 2026/12/05 06:54:24 policy=rr seed=101 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1    | 2026-12-05T06:54:26.989079500Z {"event":"readiness_changed","time":"2026-12-05T06:54:26.988468Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2015,"backend":"worker1"}
+proxy-1    | 2026-12-05T06:54:26.989148917Z 2026/12/05 06:54:26 backend "worker1" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T06:54:26.989152750Z {"event":"readiness_changed","time":"2026-12-05T06:54:26.988791167Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2015,"backend":"worker2"}
+proxy-1    | 2026-12-05T06:54:26.989156458Z 2026/12/05 06:54:26 backend "worker2" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T06:54:26.990494250Z {"event":"readiness_changed","time":"2026-12-05T06:54:26.990302458Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2017,"backend":"worker3"}
+proxy-1    | 2026-12-05T06:54:26.990530958Z 2026/12/05 06:54:26 backend "worker3" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T06:54:58.977293043Z 2026/12/05 06:54:58 backend "worker2" readiness recovering -> healthy
+proxy-1    | 2026-12-05T06:54:58.977387959Z 2026/12/05 06:54:58 backend "worker1" readiness recovering -> healthy
+proxy-1    | 2026-12-05T06:54:58.979006334Z 2026/12/05 06:54:58 backend "worker3" readiness recovering -> healthy
+proxy-1    | 2026-12-05T06:55:03.698752503Z {"event":"streak_reset","time":"2026-12-05T06:55:03.698614628Z","seq":4,"generation":0,"cause":"upstream_status","failures":3,"since_start_ms":38725,"backend":"worker1","outcome":"success"}
+proxy-1    | 2026-12-05T06:55:28.702780292Z {"event":"streak_reset","time":"2026-12-05T06:55:28.702642501Z","seq":5,"generation":0,"cause":"upstream_status","failures":3,"since_start_ms":63729,"backend":"worker1","outcome":"success"}
+worker1-1  | 2026-12-05T06:55:03.692584586Z {"time":"2026-12-05T06:55:03.692385295Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T06:55:03.695698836Z {"time":"2026-12-05T06:55:03.695580128Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T06:55:04.692109879Z {"time":"2026-12-05T06:55:04.691995337Z","event":"workload_fault_deactivate","changed":true,"received":684,"failed":3}
+worker1-1  | 2026-12-05T06:55:28.698333001Z {"time":"2026-12-05T06:55:28.698214251Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T06:55:28.700662209Z {"time":"2026-12-05T06:55:28.700551209Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T06:55:29.693369543Z {"time":"2026-12-05T06:55:29.693240126Z","event":"workload_fault_deactivate","changed":true,"received":680,"failed":3}

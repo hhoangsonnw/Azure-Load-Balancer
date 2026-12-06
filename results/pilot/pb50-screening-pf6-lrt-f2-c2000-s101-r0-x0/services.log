@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-05T08:31:54.758555096Z 2026/12/05 08:31:54 policy=lrt seed=101 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-05T08:31:54.760703888Z 2026/12/05 08:31:54 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-05T08:31:54.760829846Z 2026/12/05 08:31:54 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-05T08:31:54.760833846Z 2026/12/05 08:31:54 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-05T08:31:56.771602041Z 2026/12/05 08:31:56 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-05T08:31:56.771860625Z 2026/12/05 08:31:56 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-05T08:31:56.772037375Z 2026/12/05 08:31:56 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-05T08:31:58.763324584Z {"event":"readiness_changed","time":"2026-12-05T08:31:58.7628785Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4006,"backend":"worker2"}
+proxy-1  | 2026-12-05T08:31:58.763348417Z 2026/12/05 08:31:58 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T08:31:58.763350667Z {"event":"readiness_changed","time":"2026-12-05T08:31:58.763224834Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4007,"backend":"worker3"}
+proxy-1  | 2026-12-05T08:31:58.763352709Z 2026/12/05 08:31:58 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T08:31:58.763354084Z {"event":"readiness_changed","time":"2026-12-05T08:31:58.763271417Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4007,"backend":"worker1"}
+proxy-1  | 2026-12-05T08:31:58.763355750Z 2026/12/05 08:31:58 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T08:32:28.764450792Z 2026/12/05 08:32:28 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-05T08:32:28.764529000Z 2026/12/05 08:32:28 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-05T08:32:28.764533334Z 2026/12/05 08:32:28 backend "worker2" readiness recovering -> healthy

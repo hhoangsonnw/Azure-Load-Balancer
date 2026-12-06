@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-05T07:40:47.001842968Z 2026/12/05 07:40:47 policy=rr seed=101 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-05T07:40:49.021542844Z {"event":"readiness_changed","time":"2026-12-05T07:40:49.020828927Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2020,"backend":"worker1"}
+proxy-1  | 2026-12-05T07:40:49.021608885Z 2026/12/05 07:40:49 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T07:40:49.021613677Z {"event":"readiness_changed","time":"2026-12-05T07:40:49.021336802Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2021,"backend":"worker2"}
+proxy-1  | 2026-12-05T07:40:49.021621927Z 2026/12/05 07:40:49 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T07:40:49.022038677Z {"event":"readiness_changed","time":"2026-12-05T07:40:49.021847094Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2021,"backend":"worker3"}
+proxy-1  | 2026-12-05T07:40:49.022074302Z 2026/12/05 07:40:49 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T07:41:21.011323386Z 2026/12/05 07:41:21 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-05T07:41:21.012556470Z 2026/12/05 07:41:21 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-05T07:41:21.012659678Z 2026/12/05 07:41:21 backend "worker1" readiness recovering -> healthy
+worker1-1  | 2026-12-05T07:41:25.730238222Z {"time":"2026-12-05T07:41:25.730003055Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T07:41:25.735964805Z {"time":"2026-12-05T07:41:25.735846055Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T07:41:26.725794458Z {"time":"2026-12-05T07:41:26.725684291Z","event":"workload_fault_deactivate","changed":true,"received":681,"failed":5}
+worker1-1  | 2026-12-05T07:41:50.731031969Z {"time":"2026-12-05T07:41:50.730914094Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T07:41:50.739160761Z {"time":"2026-12-05T07:41:50.739013511Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T07:41:51.731767720Z {"time":"2026-12-05T07:41:51.731654678Z","event":"workload_fault_deactivate","changed":true,"received":683,"failed":5}

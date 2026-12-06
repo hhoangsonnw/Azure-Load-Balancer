@@ -1,0 +1,44 @@
+proxy-1  | 2026-12-05T18:09:59.923620835Z 2026/12/05 18:09:59 policy=rr seed=202 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-05T18:09:59.927550543Z 2026/12/05 18:09:59 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-05T18:09:59.927562918Z 2026/12/05 18:09:59 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-05T18:10:01.935950128Z {"event":"readiness_changed","time":"2026-12-05T18:10:01.935356711Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2012,"backend":"worker1"}
+proxy-1  | 2026-12-05T18:10:01.936015544Z 2026/12/05 18:10:01 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T18:10:01.936071794Z 2026/12/05 18:10:01 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-05T18:10:01.936467128Z 2026/12/05 18:10:01 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-05T18:10:03.928889004Z {"event":"readiness_changed","time":"2026-12-05T18:10:03.928720462Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4005,"backend":"worker2"}
+proxy-1  | 2026-12-05T18:10:03.928922295Z 2026/12/05 18:10:03 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T18:10:03.930817087Z {"event":"readiness_changed","time":"2026-12-05T18:10:03.93074867Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4007,"backend":"worker3"}
+proxy-1  | 2026-12-05T18:10:03.930823962Z 2026/12/05 18:10:03 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T18:10:33.929096837Z 2026/12/05 18:10:33 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-05T18:10:35.931151588Z 2026/12/05 18:10:35 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-05T18:10:35.932190921Z 2026/12/05 18:10:35 backend "worker3" readiness recovering -> healthy
+worker1-1  | 2026-12-05T18:10:39.085639548Z {"time":"2026-12-05T18:10:39.085431839Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:10:39.085664839Z {"time":"2026-12-05T18:10:39.085580798Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:10:40.091854132Z {"time":"2026-12-05T18:10:40.091740673Z","event":"workload_fault_deactivate","changed":true,"received":688,"failed":1}
+worker1-1  | 2026-12-05T18:10:44.083860633Z {"time":"2026-12-05T18:10:44.083760175Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:10:44.084162675Z {"time":"2026-12-05T18:10:44.084086258Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:10:45.077827342Z {"time":"2026-12-05T18:10:45.077708092Z","event":"workload_fault_deactivate","changed":true,"received":679,"failed":1}
+worker1-1  | 2026-12-05T18:10:49.085407802Z {"time":"2026-12-05T18:10:49.085284177Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:10:49.085547011Z {"time":"2026-12-05T18:10:49.085476177Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:10:50.097797136Z {"time":"2026-12-05T18:10:50.097700886Z","event":"workload_fault_deactivate","changed":true,"received":693,"failed":1}
+worker1-1  | 2026-12-05T18:10:54.081236513Z {"time":"2026-12-05T18:10:54.081147763Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:10:54.081694513Z {"time":"2026-12-05T18:10:54.081635555Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:10:55.085485722Z {"time":"2026-12-05T18:10:55.085356055Z","event":"workload_fault_deactivate","changed":true,"received":687,"failed":1}
+worker1-1  | 2026-12-05T18:10:59.067666710Z {"time":"2026-12-05T18:10:59.067564085Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:10:59.069829835Z {"time":"2026-12-05T18:10:59.069715293Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:00.087257127Z {"time":"2026-12-05T18:11:00.08715246Z","event":"workload_fault_deactivate","changed":true,"received":696,"failed":1}
+worker1-1  | 2026-12-05T18:11:04.098527420Z {"time":"2026-12-05T18:11:04.098408379Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:11:04.100277879Z {"time":"2026-12-05T18:11:04.100148962Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:05.065868296Z {"time":"2026-12-05T18:11:05.065781421Z","event":"workload_fault_deactivate","changed":true,"received":664,"failed":1}
+worker1-1  | 2026-12-05T18:11:09.065556548Z {"time":"2026-12-05T18:11:09.065452714Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:11:09.065854298Z {"time":"2026-12-05T18:11:09.065748048Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:10.090995423Z {"time":"2026-12-05T18:11:10.09083109Z","event":"workload_fault_deactivate","changed":true,"received":701,"failed":1}
+worker1-1  | 2026-12-05T18:11:14.116165425Z {"time":"2026-12-05T18:11:14.116047008Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:11:14.116664633Z {"time":"2026-12-05T18:11:14.116565842Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:15.069945384Z {"time":"2026-12-05T18:11:15.069838717Z","event":"workload_fault_deactivate","changed":true,"received":651,"failed":1}
+worker1-1  | 2026-12-05T18:11:19.066412177Z {"time":"2026-12-05T18:11:19.066305636Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:11:19.067870719Z {"time":"2026-12-05T18:11:19.067749011Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:20.079610386Z {"time":"2026-12-05T18:11:20.079483095Z","event":"workload_fault_deactivate","changed":true,"received":693,"failed":1}
+worker1-1  | 2026-12-05T18:11:24.081767930Z {"time":"2026-12-05T18:11:24.081642097Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T18:11:24.082439638Z {"time":"2026-12-05T18:11:24.082361388Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T18:11:25.067891597Z {"time":"2026-12-05T18:11:25.067767722Z","event":"workload_fault_deactivate","changed":true,"received":674,"failed":1}

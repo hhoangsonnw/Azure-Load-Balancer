@@ -1,0 +1,22 @@
+proxy-1  | 2026-12-05T06:29:34.779213337Z 2026/12/05 06:29:34 policy=rr seed=101 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-05T06:29:34.785098629Z 2026/12/05 06:29:34 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-05T06:29:34.786873170Z 2026/12/05 06:29:34 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-05T06:29:34.787711420Z 2026/12/05 06:29:34 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-05T06:29:36.791535046Z 2026/12/05 06:29:36 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-05T06:29:36.791609380Z 2026/12/05 06:29:36 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-05T06:29:36.791882380Z 2026/12/05 06:29:36 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-05T06:29:38.797244672Z {"event":"readiness_changed","time":"2026-12-05T06:29:38.796688672Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4024,"backend":"worker3"}
+proxy-1  | 2026-12-05T06:29:38.797306047Z 2026/12/05 06:29:38 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T06:29:38.797559797Z {"event":"readiness_changed","time":"2026-12-05T06:29:38.797431339Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4024,"backend":"worker2"}
+proxy-1  | 2026-12-05T06:29:38.797571672Z 2026/12/05 06:29:38 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T06:29:38.797575006Z {"event":"readiness_changed","time":"2026-12-05T06:29:38.797462006Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4024,"backend":"worker1"}
+proxy-1  | 2026-12-05T06:29:38.797578214Z 2026/12/05 06:29:38 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-05T06:30:10.784459923Z 2026/12/05 06:30:10 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-05T06:30:10.785677090Z 2026/12/05 06:30:10 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-05T06:30:10.785689132Z 2026/12/05 06:30:10 backend "worker2" readiness recovering -> healthy
+worker1-1  | 2026-12-05T06:30:15.662965592Z {"time":"2026-12-05T06:30:15.662711551Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T06:30:15.665452717Z {"time":"2026-12-05T06:30:15.665274342Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T06:30:16.653011801Z {"time":"2026-12-05T06:30:16.652906218Z","event":"workload_fault_deactivate","changed":true,"received":677,"failed":2}
+worker1-1  | 2026-12-05T06:30:40.651895882Z {"time":"2026-12-05T06:30:40.65178459Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-05T06:30:40.654845840Z {"time":"2026-12-05T06:30:40.654703923Z","event":"workload_fault_burst_used_up"}
+worker1-1  | 2026-12-05T06:30:41.662361382Z {"time":"2026-12-05T06:30:41.662250174Z","event":"workload_fault_deactivate","changed":true,"received":690,"failed":2}

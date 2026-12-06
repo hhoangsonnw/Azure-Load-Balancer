@@ -1,0 +1,11 @@
+{"event":"readiness_changed","time":"2026-12-06T05:01:11.994622841Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2010,"backend":"worker2"}
+{"event":"readiness_changed","time":"2026-12-06T05:01:11.994947966Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2010,"backend":"worker1"}
+{"event":"readiness_changed","time":"2026-12-06T05:01:11.995365883Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2011,"backend":"worker3"}
+{"event":"fault_injected","time":"2026-12-06T05:01:12.199382841Z","backend":"worker1","requested_time":"2026-12-06T05:01:12.180666Z","difference_ms":18.716841}
+{"event":"fault_injected","time":"2026-12-06T05:01:12.222949591Z","backend":"worker2","requested_time":"2026-12-06T05:01:12.204595Z","difference_ms":18.354591}
+{"event":"fault_injected","time":"2026-12-06T05:01:12.247179008Z","backend":"worker3","requested_time":"2026-12-06T05:01:12.228311Z","difference_ms":18.868008}
+{"event":"run_start","time":"2026-12-06T05:01:42.652673Z"}
+{"event":"run_end","time":"2026-12-06T05:02:52.652673Z"}
+{"event":"fault_cleared","time":"2026-12-06T05:02:52.697349055Z","backend":"worker1","requested_time":"2026-12-06T05:02:52.652673Z","difference_ms":44.676055,"received":68305,"failed":68305}
+{"event":"fault_cleared","time":"2026-12-06T05:02:52.726240096Z","backend":"worker2","requested_time":"2026-12-06T05:02:52.652673Z","difference_ms":73.567096,"received":68306,"failed":68306}
+{"event":"fault_cleared","time":"2026-12-06T05:02:52.753438263Z","backend":"worker3","requested_time":"2026-12-06T05:02:52.652673Z","difference_ms":100.765263,"received":68305,"failed":68305}

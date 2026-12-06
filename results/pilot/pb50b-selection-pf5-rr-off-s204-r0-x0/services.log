@@ -1,0 +1,16 @@
+worker2-1  | 2026-12-06T08:20:31.470582377Z {"time":"2026-12-06T08:20:31.47042671Z","event":"workload_fault_activate","changed":true}
+worker2-1  | 2026-12-06T08:22:11.857160174Z {"time":"2026-12-06T08:22:11.85707384Z","event":"workload_fault_deactivate","changed":true,"received":68334,"failed":68334}
+worker1-1  | 2026-12-06T08:20:31.448113752Z {"time":"2026-12-06T08:20:31.447976794Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-06T08:22:11.834824632Z {"time":"2026-12-06T08:22:11.834714674Z","event":"workload_fault_deactivate","changed":true,"received":68333,"failed":68333}
+proxy-1    | 2026-12-06T08:20:29.229577126Z 2026/12/06 08:20:29 policy=rr seed=204 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1    | 2026-12-06T08:20:31.234683835Z {"event":"readiness_changed","time":"2026-12-06T08:20:31.234459585Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2005,"backend":"worker2"}
+proxy-1    | 2026-12-06T08:20:31.234710919Z 2026/12/06 08:20:31 backend "worker2" readiness unhealthy -> recovering
+proxy-1    | 2026-12-06T08:20:31.235363919Z {"event":"readiness_changed","time":"2026-12-06T08:20:31.23529546Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2006,"backend":"worker3"}
+proxy-1    | 2026-12-06T08:20:31.235370044Z 2026/12/06 08:20:31 backend "worker3" readiness unhealthy -> recovering
+proxy-1    | 2026-12-06T08:20:31.235371127Z {"event":"readiness_changed","time":"2026-12-06T08:20:31.235316294Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2006,"backend":"worker1"}
+proxy-1    | 2026-12-06T08:20:31.235372460Z 2026/12/06 08:20:31 backend "worker1" readiness unhealthy -> recovering
+proxy-1    | 2026-12-06T08:21:03.235277461Z 2026/12/06 08:21:03 backend "worker2" readiness recovering -> healthy
+proxy-1    | 2026-12-06T08:21:03.236541045Z 2026/12/06 08:21:03 backend "worker1" readiness recovering -> healthy
+proxy-1    | 2026-12-06T08:21:03.236699711Z 2026/12/06 08:21:03 backend "worker3" readiness recovering -> healthy
+worker3-1  | 2026-12-06T08:20:31.492562002Z {"time":"2026-12-06T08:20:31.492408294Z","event":"workload_fault_activate","changed":true}
+worker3-1  | 2026-12-06T08:22:11.879243715Z {"time":"2026-12-06T08:22:11.879160549Z","event":"workload_fault_deactivate","changed":true,"received":68333,"failed":68333}

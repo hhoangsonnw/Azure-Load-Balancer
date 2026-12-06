@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-05T17:37:32.436749878Z 2026/12/05 17:37:32 policy=lr seed=202 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1    | 2026-12-05T17:37:32.441606336Z 2026/12/05 17:37:32 backend "worker2" CPU metrics read failed
+proxy-1    | 2026-12-05T17:37:32.441783545Z 2026/12/05 17:37:32 backend "worker1" CPU metrics read failed
+proxy-1    | 2026-12-05T17:37:34.451799754Z 2026/12/05 17:37:34 backend "worker2" CPU metrics reads recovered
+proxy-1    | 2026-12-05T17:37:34.451994921Z {"event":"readiness_changed","time":"2026-12-05T17:37:34.451654046Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2016,"backend":"worker3"}
+worker1-1  | 2026-12-05T17:37:34.731629921Z {"time":"2026-12-05T17:37:34.731332421Z","event":"workload_fault_activate","changed":true}
+proxy-1    | 2026-12-05T17:37:34.452003421Z 2026/12/05 17:37:34 backend "worker3" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T17:37:34.452393254Z 2026/12/05 17:37:34 backend "worker1" CPU metrics reads recovered
+proxy-1    | 2026-12-05T17:37:36.439915755Z {"event":"readiness_changed","time":"2026-12-05T17:37:36.439663713Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4004,"backend":"worker2"}
+proxy-1    | 2026-12-05T17:37:36.439963713Z 2026/12/05 17:37:36 backend "worker2" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T17:37:36.440206505Z {"event":"readiness_changed","time":"2026-12-05T17:37:36.440123963Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4004,"backend":"worker1"}
+proxy-1    | 2026-12-05T17:37:36.440222505Z 2026/12/05 17:37:36 backend "worker1" readiness unhealthy -> recovering
+proxy-1    | 2026-12-05T17:38:06.441186838Z 2026/12/05 17:38:06 backend "worker2" readiness recovering -> healthy
+proxy-1    | 2026-12-05T17:38:06.441667463Z 2026/12/05 17:38:06 backend "worker1" readiness recovering -> healthy
+proxy-1    | 2026-12-05T17:38:06.442257005Z 2026/12/05 17:38:06 backend "worker3" readiness recovering -> healthy
+worker1-1  | 2026-12-05T17:39:15.178498342Z {"time":"2026-12-05T17:39:15.178295134Z","event":"workload_fault_deactivate","changed":true,"received":67288,"failed":67288}
