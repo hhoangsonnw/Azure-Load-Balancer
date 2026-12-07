@@ -305,9 +305,11 @@ Preview the commands. Climb attempts and the sweep rate depend on earlier result
 python3 experiments/analysis/pb24.py run all --dry-run
 ```
 
-Start from a clean worktree on one commit. Keep the Mac on AC power with the
-lid open. The driver waits for a 1-minute load below 6 before each pilot. The
-pilot exits 2 before lab setup if monitoring is running or its status is unknown.
+Run all stages on one commit with clean run inputs in `cmd/`, `internal/`,
+`config/`, `deploy/`, `experiments/`, `go.mod`, and `go.sum`. Keep the Mac on AC
+power with the lid open. The driver waits for a 1-minute load below 6 before
+each pilot. The pilot exits 2 before lab setup if monitoring is running or its
+status is unknown.
 
 ```sh
 for stage in pool cost one-worker idle knee reference lrt; do
@@ -317,10 +319,25 @@ python3 experiments/analysis/pb24.py values --prefix pb24
 ```
 
 Use a fresh prefix for a campaign. The driver refuses existing run names.
-If terminal drops leave a climb's rate at a lower bound, inspect the printed
-CPU and drop evidence. Supply the owner's judgment per affected climb with
+A final step with any non-load invalid reason requires a new climb name. To
+retry just that climb, take its command from the stage's `--dry-run` output and
+give the climb a fresh prefix. For example, retry `pb24-cost-cpu` on the campaign's
+commit and select the retry in `values` with these commands.
+
+```sh
+experiments/climb.sh pb24-retry-cost-cpu pb24 --mix cpu --target worker1 --weak none \
+  --vus 200 --proxy-config config/pb50/proxy-f5-c2000.json
+python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix cost-cpu=pb24-retry
+```
+
+For a knee retry, keep the original `--idle-run` from the preview. If you retry
+the pool E04 climb, pass its `--climb-prefix pool-e04=…` to `run lrt` as well.
+
+Both pool climbs treat a final generator CPU reading over its limit as a lower
+bound. Terminal drops on one-worker, cost, or knee climbs require the owner's
+saturation judgment. Use the actual climb name with
 `--saturation pb24-cost-cpu=saturated` or `--saturation pb24-cost-cpu=unsaturated`
-when running `values` (or `run lrt` for the pool E04 climb). The values output
-records that judgment and the run IDs behind each value. If 0.1 and 0.5 tie
+when running `values`. The output includes the terminal CPU, drops, and invalid
+reasons along with the judgment and the run IDs behind each value. If 0.1 and 0.5 tie
 for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
