@@ -30,6 +30,8 @@ func TestSleepLogPowerEvents(t *testing.T) {
 		{"warmup", "2026-11-30 04:40:15 -0500 Sleep Entering Sleep state due to 'Idle Sleep'", true},
 		{"last-second", "2026-11-30 16:41:30 +0700 Sleep Entering Sleep state due to 'Clamshell Sleep'", true},
 		{"darkwake-from-sleep", "2026-11-30 16:40:15 +0700 DarkWake DarkWake from Deep Idle", true},
+		{"wake-from-sleep", "2026-11-30 16:40:15 +0700 Wake from Deep Idle", true},
+		{"wake-request", "2026-11-30 16:40:15 +0700 Wake Requests [process=dasd request=SleepService]", false},
 		{"assertion", "2026-11-30 16:40:15 +0700 Assertions PID 1 created PreventSystemSleep", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,7 +52,8 @@ func TestSleepLogInRunWindow(t *testing.T) {
 	}{
 		{"inside with offset", line, "system entered sleep at 2026-11-30T09:40:23Z"},
 		{"before", strings.Replace(line, "16:40:23", "16:40:21", 1), ""},
-		{"after", strings.Replace(line, "16:40:23", "16:40:26", 1), ""},
+		{"after", "2026-11-30 16:40:21 +0700 Assertions PID 1 released BackgroundTask\n" +
+			strings.Replace(line, "16:40:23", "16:40:26", 1), ""},
 		{"boundary", strings.Replace(line, "16:40:23", "16:40:22", 1), "system entered sleep"},
 		{"malformed timezone", strings.Replace(line, "+0700", "UTC+7", 1), "malformed pmset timestamp"},
 		{"unparsed", "PM ASL data store: /var/log/powermanagement\n", "no dated pmset records"},

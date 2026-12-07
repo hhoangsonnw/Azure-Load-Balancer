@@ -77,14 +77,9 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, even
 		failures = append(failures, "CPU sampling failed")
 	}
 	measured, readable := readK6Log(filepath.Join(dir, "k6.log"))
-	if env.EndedAt != "" {
-		if err := checkSleep(env.StartedAt, env.EndedAt); err != nil {
+	if env.EndedAt != "" && measured {
+		if err := checkSampleTimes(dir, len(samples)); err != nil {
 			failures = append(failures, err.Error())
-		}
-		if measured {
-			if err := checkSampleTimes(dir, len(samples)); err != nil {
-				failures = append(failures, err.Error())
-			}
 		}
 	}
 	if !readable {
@@ -101,8 +96,14 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, even
 		}
 		fallback = append(fallback, capture)
 	}
-	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures, fallback...)
 	workers, _ := readJSON[map[string]workerResult](filepath.Join(dir, "workers.json"))
+	// Capture is complete. The sleep window extends through preparation of the record.
+	if env.EndedAt != "" {
+		if err := checkSleep(env.StartedAt, env.EndedAt); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
+	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures, fallback...)
 	result.WorkerCPU = make(map[string]any, len(workerNames))
 	for _, name := range workerNames {
 		value := workers[name].CPUCores
