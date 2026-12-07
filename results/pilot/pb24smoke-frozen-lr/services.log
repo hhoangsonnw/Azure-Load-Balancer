@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-07T23:21:43.264834093Z 2026/12/07 23:21:43 policy=lr seed=1 lrt_ewma_alpha=0.1 assignment_log=false
+proxy-1  | 2026-12-07T23:21:43.268981968Z 2026/12/07 23:21:43 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-07T23:21:43.269695427Z 2026/12/07 23:21:43 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T23:21:43.269708635Z 2026/12/07 23:21:43 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-07T23:21:45.279725261Z 2026/12/07 23:21:45 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-07T23:21:45.279746969Z 2026/12/07 23:21:45 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-07T23:21:45.279860219Z 2026/12/07 23:21:45 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T23:21:47.275257137Z {"event":"readiness_changed","time":"2026-12-07T23:21:47.274584929Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4010,"backend":"worker2"}
+proxy-1  | 2026-12-07T23:21:47.275307429Z 2026/12/07 23:21:47 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T23:21:47.277337012Z {"event":"readiness_changed","time":"2026-12-07T23:21:47.27706222Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4013,"backend":"worker1"}
+proxy-1  | 2026-12-07T23:21:47.277383345Z 2026/12/07 23:21:47 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T23:21:47.277388304Z {"event":"readiness_changed","time":"2026-12-07T23:21:47.277151845Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4013,"backend":"worker3"}
+proxy-1  | 2026-12-07T23:21:47.277392345Z 2026/12/07 23:21:47 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T23:22:19.273302971Z 2026/12/07 23:22:19 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-07T23:22:19.275782513Z 2026/12/07 23:22:19 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-07T23:22:19.275827471Z 2026/12/07 23:22:19 backend "worker1" readiness recovering -> healthy
