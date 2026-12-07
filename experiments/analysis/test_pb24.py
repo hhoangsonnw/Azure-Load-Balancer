@@ -4,6 +4,7 @@ from decimal import Decimal
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -29,7 +30,7 @@ class FakeLab(pb24.Records):
         self.calls = []
 
     def write(self, name, env, *, valid=True, attempts=10500, successes=10500, dropped=0,
-              peak=160, p95=2, class_latency=None, commit="abc"):
+              peak=160, p95=2, class_latency=None, commit="abc", invalid_reason="invalid test run"):
         folder = self.results / name
         folder.mkdir()
         (folder / "env.json").write_text(json.dumps({
@@ -45,7 +46,7 @@ class FakeLab(pb24.Records):
         row = dict.fromkeys(HEADER, "not_applicable")
         row.update(run_id=name, git_commit=commit, run_valid=str(valid).lower(), offered_rps=env["RATE"],
                    scenario=env["SCENARIO"], attempts=attempts, successes=successes, dropped=dropped, p95_ms=p95,
-                   invalid_reason="not_applicable" if valid else "invalid test run")
+                   invalid_reason="not_applicable" if valid else invalid_reason)
         path = self.results / "runs.csv"
         new = not path.exists()
         with path.open("a", newline="") as stream:
@@ -69,6 +70,33 @@ class PB24Tests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return FakeLab(Path(temporary.name), outcome)
+
+    def test_clean_commit_checks_only_run_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            gitignore = root / ".gitignore"
+            gitignore.touch()
+            tracked = root / "experiments" / "tracked"
+            tracked.parent.mkdir()
+            tracked.touch()
+            git("add", ".gitignore", "experiments/tracked")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                "-c", "core.hooksPath=/dev/null", "commit", "-qm", "initial")
+            commit = git("rev-parse", "HEAD")
+            gitignore.write_text("# Local settings\n")
+            self.assertEqual(pb24.clean_commit(root), commit)
+            tracked.write_text("dirty\n")
+            with self.assertRaises(ValueError):
+                pb24.clean_commit(root)
+            tracked.write_text("")
+            (tracked.parent / "untracked").touch()
+            with self.assertRaises(ValueError):
+                pb24.clean_commit(root)
 
     def test_first_pass_and_retry_combinations(self):
         for retry_results, expected in (((True, True), 200), ((True, False), 100),
@@ -108,9 +136,13 @@ class PB24Tests(unittest.TestCase):
                         rate, _, _ = pb24.replay_climb(records, "knee", "e04", "worker1", "none", limits)
                         self.assertEqual(rate, 100 if p95 == 20 else 0)
 
-    def campaign(self, *, dropped=False, other_commit=False, tie_below_default=False):
+    def campaign(self, *, dropped=False, other_commit=False, tie_below_default=False, terminal=None):
         capacities = {"pool-light": 600, "pool-e04": 400, "cost-light": 300, "cost-cpu": 200,
                       "cost-io": 400, "worker-none": 300, "worker-weak": 200, "knee": 100}
+        terminal = dict(terminal or {})
+        if dropped:
+            terminal["cost-cpu"] = {"valid": False, "dropped": 250,
+                                    "invalid_reason": "dropped share exceeds 1% (250 dropped, 10500 attempts)"}
 
         def outcome(name, env):
             scenario, rate = env["SCENARIO"].removeprefix("case-"), int(env["RATE"])
@@ -118,8 +150,7 @@ class PB24Tests(unittest.TestCase):
                 return {"class_latency": latencies(20 if rate == 100 else 21, mean=11)}
             if scenario in capacities:
                 if rate > capacities[scenario]:
-                    return {"successes": 9000, "valid": not (dropped and scenario == "cost-cpu"),
-                            "dropped": 250 if dropped and scenario == "cost-cpu" else 0}
+                    return {"successes": 9000, **terminal.get(scenario, {})}
                 if name == "case-cost-cpu-200":
                     return {"valid": False, "successes": 50000}  # Two valid retries decide this rate.
             return {}
@@ -178,6 +209,59 @@ class PB24Tests(unittest.TestCase):
         path.write_text(json.dumps(checks))
         with self.assertRaisesRegex(ValueError, r"generator limited.*160.01"):
             pb24.values(records, "case", choice)
+
+    def test_pool_drops_need_no_saturation_decision(self):
+        drop = {"valid": False, "dropped": 250, "peak": 159,
+                "invalid_reason": "dropped share exceeds 1% (250 dropped, 10500 attempts); k6 exit code 99"}
+        records = self.campaign(terminal={"pool-light": drop, "pool-e04": drop})
+        pool = pb24.values(records, "case", {})["rr_capacity"]
+        self.assertEqual((pool["light"]["rate_rps"], pool["e04"]["rate_rps"]), (600, 400))
+        self.assertEqual(pool["light"]["terminal_failures"][0]["invalid_reason"], drop["invalid_reason"])
+        self.assertEqual(pb24.pool_e04(records, "case-pool-e04", {}), 200)
+
+    def test_pool_generator_over_limit_is_a_lower_bound(self):
+        over = {"valid": False, "peak": 160.01,
+                "invalid_reason": "generator CPU peak 160.01% exceeds 160%; k6 exit code 99"}
+        records = self.campaign(terminal={"pool-light": over, "pool-e04": over})
+        with self.assertRaisesRegex(ValueError, r"case-pool-light: .*generator limited[\s\S]*case-pool-e04: .*generator limited"):
+            pb24.values(records, "case", {})
+        with self.assertRaisesRegex(ValueError, "case-pool-e04: .*generator limited"):
+            pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_knee_refuses_terminal_non_load_reasons_even_without_latency(self):
+        sleep = "system entered sleep at 2026-11-30T09:40:23Z"
+        mixed = "k6 exit code 99; generator CPU sample gap 12s exceeds 10s"
+        unknown = "dropped share exceeds 1% (250 dropped, 10500 attempts) extra text"
+        reasons = dict(zip(("knee-200", "knee-200-r2", "knee-200-r3"), (sleep, mixed, unknown)))
+        records = self.lab(lambda name, _: {"valid": False, "invalid_reason": reasons[name]} if name in reasons
+                           else {"class_latency": latencies(10)})
+        idle = dict.fromkeys(pb24.CLASSES, Decimal("10"))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError) as live:
+            pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, idle)
+        log = records.results / "knee-climb.log"
+        self.assertTrue(log.read_text().endswith("sustainable_rate=unavailable\n"))
+        with self.assertRaises(ValueError) as replay:
+            pb24.replay_climb(records, "knee", "e04", "worker1", "none", idle)
+        for error in (live.exception, replay.exception):
+            self.assertIn("rerun under a new name", str(error))
+            for name, reason in reasons.items():
+                self.assertIn(f"{name}: {reason}", str(error))
+                self.assertTrue((records.results / name / "checks.json").is_file())
+
+    def test_values_can_use_a_single_renamed_climb(self):
+        records = self.campaign()
+        with contextlib.redirect_stdout(io.StringIO()):
+            records.outcome = lambda _, env: {"successes": 9000 if int(env["RATE"]) > 100 else 10500}
+            pb24.climb(records, "retry-cost-cpu", "cpu", "worker1", "none", 200, pb24.CONFIG)
+        output = io.StringIO()
+        with patch.object(pb24, "ROOT", records.root), patch("sys.argv", [
+            "pb24.py", "values", "--prefix", "case", "--climb-prefix", "cost-cpu=retry",
+        ]), contextlib.redirect_stdout(output):
+            self.assertEqual(pb24.main(), 0)
+        values = json.loads(output.getvalue())
+        self.assertEqual(values["cost_units"]["cpu"]["units"], 3)
+        self.assertEqual(values["cost_units"]["cpu"]["class"]["runs"], ["retry-cost-cpu-100"])
+        self.assertEqual(values["rr_capacity"]["e04"]["runs"], ["case-pool-e04-400"])
 
     def test_lrt_tie_requires_owner_if_default_is_slower(self):
         records = self.campaign(tie_below_default=True)
