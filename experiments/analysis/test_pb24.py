@@ -398,8 +398,8 @@ class PB24Tests(unittest.TestCase):
         }))
         return name
 
-    def campaign(self, *, other_commit=False, tie_below_default=False, terminal=None):
-        capacities = {"pool-light": 600, "pool-e04": 700, "worker-none": 300, "worker-weak": 200, "knee": 100}
+    def campaign(self, *, other_commit=False, tie_below_default=False, terminal=None, pool_e04=700):
+        capacities = {"pool-light": 600, "pool-e04": pool_e04, "worker-none": 300, "worker-weak": 200, "knee": 100}
         terminal = dict(terminal or {})
 
         def outcome(name, env):
@@ -429,10 +429,12 @@ class PB24Tests(unittest.TestCase):
             records.write(name, env, class_latency=latencies(
                 8, count=10500, p50={"light": 2.04, "cpu": 6.05, "io": 20.15}[env["MIX"]]),
                           commit="different" if other_commit and env["MIX"] == "cpu" else "abc")
-        for name, env in pb24.fixed_stage("lrt", "case", 175):
+        for name, env in pb24.fixed_stage("lrt", "case", pool_e04 // 4):
             seed, factor = int(env["SEED"]), env["PROXY_CONFIG"][-6:-5]
             offset = (4 if factor == "2" else 0) if tie_below_default else (4 if factor == "5" else 0)
-            records.write(name, env, p95=seed + offset, class_latency=latencies(8))
+            count = int(env["RATE"]) * 60
+            records.write(name, env, attempts=count, successes=count, p95=seed + offset,
+                          class_latency=latencies(8, count=count // 3))
         for block in range(1, 6):
             for mix in pb24.CLASSES:
                 self.write_cost_run(records, mix, block)
@@ -468,6 +470,35 @@ class PB24Tests(unittest.TestCase):
         self.assertEqual(pb24.round_half_up(Decimal("565"), "1E+1"), 570)
         self.assertEqual(values["e05"]["weak"]["runs"], ["case-worker-weak-200-r2", "case-worker-weak-200-r3"])
 
+    def test_capacity_averages_passing_runs_before_rounding_either_result(self):
+        records = self.campaign()
+        # At 100 req/s, 4,400/3,300/3,300 successes over 110 s give rates of 40/30/30.
+        # Full HALB per-run values are 1.40 and 1.50. Class-agnostic values are 10.40 and 10.50.
+        passing = ["case-knee-100-r2", "case-knee-100-r3"]
+        for name, means in zip(passing, ((14, 6, 10), (13.125, 7.5, 10))):
+            path = records.results / name / "checks.json"
+            checks = json.loads(path.read_text())
+            for cls, count, mean in zip(pb24.CLASSES, (4400, 3300, 3300), means):
+                checks["class_latency"][cls].update(count=count, mean_ms=mean)
+            path.write_text(json.dumps(checks))
+            self.update_row(records, name, attempts=11000, successes=11000)
+        result = pb24.values(records, "case", {})
+        self.assertEqual(result["concurrent_capacity"]["runs"], passing)
+        self.assertEqual(result["concurrent_capacity"]["units"], 1)
+        self.assertEqual(result["ignore_request_class"]["capacity_units"], 10)
+
+    def test_capacity_rejects_numeric_strings_in_class_telemetry(self):
+        records = self.campaign()
+        path = records.results / "case-knee-100-r2" / "checks.json"
+        original = path.read_text()
+        for field, value in (("count", "3500"), ("mean_ms", "0")):
+            with self.subTest(field=field):
+                checks = json.loads(original)
+                checks["class_latency"]["light"][field] = value
+                path.write_text(json.dumps(checks))
+                with self.assertRaises(ValueError):
+                    pb24.values(records, "case", {})
+
     def test_e05_checks_only_failing_terminal_runs_and_accepts_boundary_with_drops(self):
         dropped = {"valid": False, "dropped": 250,
                    "invalid_reason": "dropped share exceeds 1% (250 dropped, 10500 attempts)"}
@@ -489,6 +520,11 @@ class PB24Tests(unittest.TestCase):
             ("worker-weak-300-r3", "generator_cpu_peak_pct", 160.01),
             ("worker-weak-300-r3", "generator_cpu_peak_pct", None),
             ("worker-none-400-r2", "generator_cpu_limit_pct", None),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", float("nan")),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", "160"),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", -1),
+            ("worker-weak-300-r2", "worker_cpu_cores", {"worker1": 10**309}),
+            ("worker-weak-300-r2", "generator_cpu_limit_pct", 10**309),
         ):
             with self.subTest(name=name, field=field, cpu=cpu):
                 records = self.campaign()
@@ -523,15 +559,42 @@ class PB24Tests(unittest.TestCase):
         self.assertEqual([attempt["run_id"] for attempt in runs[4]["rejected"]],
                          ["retry-cpucost-cpu-b5", "retry-cpucost-cpu-b5-r2"])
 
+    def test_cpu_cost_rejects_a_duplicated_required_run(self):
+        records = self.campaign()
+        name = "case-cpucost-io-b5"
+        path = records.results / "runs.csv"
+        duplicate = next(line for line in path.read_text().splitlines() if line.startswith(f"{name},"))
+        with path.open("a") as stream:
+            stream.write(duplicate + "\n")
+        with self.assertRaisesRegex(ValueError, f"{name}: expected one CSV row, found 2"):
+            pb24.values(records, "case", {})
+
+    def test_cpu_cost_third_rejection_cannot_be_rescued_by_a_fourth_attempt(self):
+        records = self.campaign()
+        name = "case-cpucost-cpu-b5"
+        for retry in ("-r2", "-r3"):
+            self.write_cost_run(records, "cpu", 5, retry=retry, attempts=18001)
+        self.update_row(records, name, attempts=18001)
+        self.write_cost_run(records, "cpu", 5, retry="-r4")
+        with self.assertRaisesRegex(ValueError, f"{name}: third rejection; stage yields no value"):
+            pb24.values(records, "case", {})
+
     def test_cpu_cost_recomputes_success_and_cpu_acceptance(self):
+        missing = object()
         for field, value, diagnostic in (
             ("run_valid", False, "invalid"),
             ("attempts", 18001, "failed requests"),
             ("successes", 18181, "within 1%"),
             ("successes", 9999, "within 1%"),
             ("throttled_periods", 1, "throttled"),
+            ("throttled_periods", missing, "throttled"),
             ("worker1", 0.70001, "above 0.7"),
+            ("worker1", 10**309, "above 0.7"),
+            ("worker2", missing, "missing CPU"),
             ("worker2", None, "missing CPU"),
+            ("worker2", float("nan"), "missing CPU"),
+            ("worker2", "0.004", "missing CPU"),
+            ("worker2", -0.004, "missing CPU"),
             ("worker3", 0.05, "below 5 times background"),
         ):
             with self.subTest(field=field, value=value):
@@ -552,7 +615,10 @@ class PB24Tests(unittest.TestCase):
                         path = folder / "workers.json"
                         workers = json.loads(path.read_text())
                         worker, sample = (("worker1", field) if field == "throttled_periods" else (field, "cpu_cores"))
-                        workers[worker][sample] = value
+                        if value is missing:
+                            del workers[worker][sample]
+                        else:
+                            workers[worker][sample] = value
                         path.write_text(json.dumps(workers))
                 with self.assertRaisesRegex(ValueError, f"case-cpucost-light-b5: .*{diagnostic}"):
                     pb24.values(records, "case", {})
@@ -813,6 +879,46 @@ class PB24Tests(unittest.TestCase):
                 self.update_row(records, name, offered_rps=rate)
                 with self.assertRaisesRegex(ValueError, f"{name}: recorded load differs"):
                     pb24.values(records, "case", {})
+
+    def test_lrt_requires_every_run_of_the_amended_sweep(self):
+        records = self.campaign(pool_e04=4000)
+        for prefix, rate, vus in (("pb24", 2000, "50"), ("pb24v200", 2000, "200")):
+            name, env = next(pb24.fixed_stage("lrt", prefix, rate))
+            records.write(name, env | {"VUS": vus}, valid=False)
+        result = pb24.values(records, "case", {})["lrt"]
+        self.assertEqual(result["offered_rps"], 1000)
+        self.assertEqual(
+            {factor: evidence["runs"] for factor, evidence in result["factors"].items()},
+            {factor: [f"case-lrt-a{factor[-1]}-s{seed}" for seed in range(1, 6)]
+             for factor in ("0.1", "0.2", "0.5")},
+        )
+        missing = "case-lrt-a5-s5"
+        path = records.results / "runs.csv"
+        path.write_text("".join(line for line in path.read_text().splitlines(keepends=True)
+                                if not line.startswith(f"{missing},")))
+        with self.assertRaisesRegex(ValueError, f"{missing}: expected one CSV row, found 0"):
+            pb24.values(records, "case", {})
+        for prefix in ("pb24", "pb24v200"):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                pb24.values(records, "case", {}, stage_prefixes={"lrt": prefix})
+
+    def test_lrt_pool_prefix_cannot_restore_the_superseded_rate(self):
+        records = self.campaign(pool_e04=4000)
+        # A different pool climb is usable, but cannot amend the sweep's fixed offered rate.
+        records.outcome = lambda _, env: {"successes": 9000} if int(env["RATE"]) > 8000 else {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "larger-pool-e04", "e04", "pool", "none", 50, pb24.CONFIG)
+        for name, env in pb24.fixed_stage("lrt", "pb24v200", 2000):
+            records.write(name, env, attempts=120000, successes=120000, class_latency=latencies(8, count=40000))
+
+        with (patch.object(pb24, "Records", return_value=records), patch("sys.argv", [
+            "pb24.py", "values", "--prefix", "case", "--climb-prefix", "pool-e04=larger",
+            "--stage-prefix", "lrt=pb24v200",
+        ]), contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaises(SystemExit, msg="prefix overrides accepted the superseded 2,000 req/s sweep") as error):
+            pb24.main()
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual(output.getvalue(), "")
 
     def test_values_rejects_changed_config_content_at_same_paths(self):
         name = "case-reference-cpu"
