@@ -49,7 +49,8 @@ Record actual hours when an item is done.
 | PB-22 | EP-04 | HALB degraded mode and slow start for rejoining workers, after readiness recovery and after a passive-health probe | 3 | done | AC-24, AC-25 | PB-21 | 3.5 |
 | PB-23 | EP-04 | Fixed-seed benchmark for all six policies; Grafana panels for routing decisions and fallback; the 5% fallback flag in the run record (AC-23, OQ-95, EV-128) | 3 | done | AC-26 | PB-17, PB-22 | 1.4 |
 | PB-52 | EP-05 | Integrated-system validation and passive-health generality check on all policies (stage 4) | 3 | done | AC-49, AC-55 | PB-23, PB-50, PB-51 | 4.1 |
-| PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | todo | AC-27 | PB-16, PB-23, PB-47, PB-51, PB-52 | |
+| PB-56 | EP-04 | HALB ablation switches: fixed weights, no request classes, minimum over all workers (exact definitions asked at planning; OQ-119) | 2 | todo | AC-27 | PB-22 | |
+| PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | doing | AC-27 | PB-16, PB-23, PB-47, PB-51, PB-52, PB-56 | |
 | PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | todo | AC-28 | PB-24 | |
 | PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | todo | AC-28 | PB-24 | |
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | todo | AC-29 | PB-24 | |
