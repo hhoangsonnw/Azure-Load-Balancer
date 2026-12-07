@@ -263,3 +263,25 @@ backend produces no new sample and takes every pick after its old sample expires
 Plain `lrt` keeps a previously measured slower sample. PB-52 failure scenarios
 PF1, PF2 and PF5 must enable passive health with `lrt-decay` or report this
 effect. An unscorable valid run stays in place and is re-run under a new name.
+
+## PB-52 integrated passive-health validation
+
+The integrated pilot plans 45 runs on seed 501 with passive health set to
+`f5-c2000`. All seven policies run PF1, PF2 and PF6. Six also run PF3a and the
+three PF3b sizes. The default results directory is `results/pilot`.
+
+```sh
+python3 experiments/analysis/pb52.py plan integrated
+caffeinate -i python3 experiments/analysis/pb52.py run integrated
+python3 experiments/analysis/pb52.py score integrated
+```
+
+Keep the host on AC power and its 1-minute load below 6. Make no commits
+during the stage. The scorer expects one recorded `git_commit`. The runner
+retries an invalid attempt once and stops for an owner decision if the retry
+is invalid. An unexposed run is repeated once. If exposure is still insufficient,
+the runner records it and continues.
+
+The JSON and Markdown scores record per-policy verdicts, run IDs, X-1 through
+X-4 evidence, event files and configuration provenance. If any policy fails or
+has incomplete evidence, the results go to the owner and the freeze waits.
