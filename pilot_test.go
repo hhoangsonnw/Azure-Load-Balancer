@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -598,9 +599,10 @@ func TestPilotK6ClassLatencyOffline(t *testing.T) {
 					if latency.Avg <= 0 || latency.P95 <= 0 {
 						t.Errorf("class %s latency missing from summary: %v", cls, latency)
 					}
-					if mix == cls && latency.Avg != metrics["http_req_duration{scenario:measure}"].Avg {
+					measuredAvg := metrics["http_req_duration{scenario:measure}"].Avg
+					if mix == cls && math.Abs(latency.Avg-measuredAvg) > 1e-9*math.Max(math.Abs(latency.Avg), math.Abs(measuredAvg)) {
 						t.Errorf("class %s mean = %v, measured HTTP mean = %v",
-							cls, latency.Avg, metrics["http_req_duration{scenario:measure}"].Avg)
+							cls, latency.Avg, measuredAvg)
 					}
 				}
 				total += count
