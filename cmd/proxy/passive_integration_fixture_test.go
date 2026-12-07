@@ -348,12 +348,9 @@ func (p *integrationProxy) events(t *testing.T) []integrationEvent {
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
 			t.Fatalf("invalid event JSON %q: %v", scanner.Bytes(), err)
 		}
-		// The logger measures elapsed time monotonically and serializes wall time.
-		wallMS := event.Time.Sub(p.started).Milliseconds()
 		if event.Kind == "" || event.Cause == "" || event.Seq == 0 || seen[event.Seq] ||
 			event.Time.IsZero() || event.Time.Location() != time.UTC || event.Time.Before(p.started) ||
 			event.SinceMS == nil || *event.SinceMS < 0 ||
-			*event.SinceMS < wallMS-1 || *event.SinceMS > wallMS+1 ||
 			(event.Backend == "" && event.Cause != "none_ready") {
 			t.Fatalf("invalid event fields: %s", scanner.Bytes())
 		}

@@ -285,3 +285,6 @@ the runner records it and continues.
 The JSON and Markdown scores record per-policy verdicts, run IDs, X-1 through
 X-4 evidence, event files and configuration provenance. If any policy fails or
 has incomplete evidence, the results go to the owner and the freeze waits.
+The scorer rejects valid runs unless `load.target` is `http://proxy:8080` and
+`load.weak` is `none`, and it reports `NOT PASSED` if any proxy and worker config
+pair has multiple recorded hashes.

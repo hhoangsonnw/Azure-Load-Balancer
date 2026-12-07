@@ -72,6 +72,12 @@ def read_attempt(run, folder):
         raise ValueError(f"{run['id']} env.json must be an object")
     if valid:
         pb50.validate_run_env(run, env)
+        load = env["load"]
+        expected = {"target": "http://proxy:8080", "weak": "none"}
+        mismatches = [f"{key}={load.get(key)!r} (planned {value!r})"
+                      for key, value in expected.items() if load.get(key) != value]
+        if mismatches:
+            raise ValueError(f"run {run['id']} env.json load mismatch: " + "; ".join(mismatches))
 
     evidence = {"run_id": run["id"], "folder": recorded, "valid": valid, "event_file": event_file,
                 "exposed": None, "ejections": None, "git_commit": env.get("git_commit"),
@@ -130,33 +136,33 @@ def run_stage(stage, root, results, prefix="pb52"):
 def compare_hashes(policies):
     # The run record stores the digest and input paths. ConfigHash in
     # internal/runrecord/identity.go hashes proxy and worker JSON; policy is a flag.
-    expected = defaultdict(set)
     observed = defaultdict(dict)
     for policy, data in policies.items():
-        if policy == "lrt-decay":
-            continue
         for scenario in data["scenarios"].values():
-            worker = scenario["worker_config"]
-            expected[worker].add(policy)
-            hashes = observed[worker].setdefault(policy, set())
+            paths = (data["proxy_config"], scenario["worker_config"])
+            hashes = observed[paths].setdefault(policy, set())
             hashes.update(row["config_hash"] for row in scenario["attempts"] if row["config_hash"])
 
-    groups = {}
-    for worker, names in expected.items():
-        hashes_by_policy = {policy: sorted(observed[worker][policy]) for policy in sorted(names)}
+    groups = defaultdict(dict)
+    mismatches = []
+    for (proxy, worker), hashes in observed.items():
+        hashes_by_policy = {policy: sorted(values) for policy, values in sorted(hashes.items())}
         distinct = set().union(*hashes_by_policy.values())
         if len(distinct) > 1:
             status = "different recorded hashes for the same config paths"
+            mismatches.append(f"AC-49 configuration drift for {proxy} and {worker} ({status})")
         elif all(hashes_by_policy.values()):
             status = "same recorded hash across applicable policies"
         else:
             status = "insufficient recorded hashes"
-        groups[worker] = {"status": status, "config_hashes_by_policy": hashes_by_policy}
+        groups[proxy][worker] = {"status": status, "config_hashes_by_policy": hashes_by_policy}
     return {
         "basis": "ConfigHash hashes the proxy and worker JSON. The policy flag is outside the hash.",
         "limit": "The run record provides input paths and a combined digest. "
                  "It provides no per-input digest for the exact bytes used at run time.",
-        "by_worker_config": groups,
+        "by_worker_config": groups[policies["rr"]["proxy_config"]],
+        "decay_by_worker_config": groups[DECAY_CONFIG],
+        "mismatches": mismatches,
     }
 
 
@@ -234,10 +240,12 @@ def score_stage(stage, root, results, prefix="pb52"):
     commits = sorted(commits)
     warning = (pb50.provenance_warning(commits) if commits
                else "Warning: no git_commit values were recorded for this stage")
-    overall = "PASS" if all(p["verdict"] == "pass" for p in policies.values()) else NOT_PASSED
+    comparison = compare_hashes(policies)
+    passed = not comparison["mismatches"] and all(p["verdict"] == "pass" for p in policies.values())
+    overall = "PASS" if passed else NOT_PASSED
     result = {"stage": stage, "prefix": prefix, "setting": SETTING, "overall": overall,
               "policies": policies, "pf6_ejections": pf6_ejections, "git_commits": commits,
-              "git_commit_warning": warning, "config_hash_comparison": compare_hashes(policies),
+              "git_commit_warning": warning, "config_hash_comparison": comparison,
               "runs_without_events": sorted(missing_events), "runs_without_events_count": len(missing_events),
               "all_run_folders_have_events": not missing_events}
 
@@ -252,15 +260,20 @@ def score_stage(stage, root, results, prefix="pb52"):
     print(f"Run folders without events.jsonl: {len(missing_events)}")
     if warning:
         print(warning)
+    for mismatch in comparison["mismatches"]:
+        print(mismatch)
     print(overall)
     return result
 
 
 def markdown(result):
-    lines = [f"# PB-52 {result['stage']} score", "", result["overall"], "",
-             "## Policy verdicts", "",
-             "| Policy | Verdict | PF6 ejections | Proxy config | Proxy SHA-256 | Recorded config_hash |",
-             "|---|---|---:|---|---|---|"]
+    comparison = result["config_hash_comparison"]
+    lines = [f"# PB-52 {result['stage']} score", "", result["overall"], ""]
+    for mismatch in comparison["mismatches"]:
+        lines += [mismatch, ""]
+    lines += ["## Policy verdicts", "",
+              "| Policy | Verdict | PF6 ejections | Proxy config | Proxy SHA-256 | Recorded config_hash |",
+              "|---|---|---:|---|---|---|"]
     for policy, data in result["policies"].items():
         ejections = result["pf6_ejections"][policy]
         count = "unavailable" if ejections is None else str(ejections)
@@ -269,13 +282,15 @@ def markdown(result):
                      f"| `{data['proxy_config_sha256']}` | {hashes} |")
     commits = ", ".join(result["git_commits"]) or "unavailable"
     missing = ", ".join(result["runs_without_events"]) or "none"
-    comparison = result["config_hash_comparison"]
     lines += ["", f"Run folders without events.jsonl ({result['runs_without_events_count']}) — {missing}",
               f"Recorded git commits — {commits}"]
     if result["git_commit_warning"]:
         lines.append(result["git_commit_warning"])
     lines += ["", "## Configuration hash comparison", "", comparison["basis"], comparison["limit"], ""]
     for worker, group in comparison["by_worker_config"].items():
+        lines.append(f"- `{worker}` — {group['status']}")
+    lines += ["", "### lrt-decay configuration hashes", ""]
+    for worker, group in comparison["decay_by_worker_config"].items():
         lines.append(f"- `{worker}` — {group['status']}")
     for policy, data in result["policies"].items():
         lines += ["", f"## {policy}", "",

@@ -35,7 +35,8 @@ def write_run(results, run, *, valid=True, underexposed=False, extra=(),
     load = {"policy": run["policy"], "seed": run["seed"], "faults": run["faults"],
             "proxy_config": run["settings_config"], "worker_config": run["worker_config"],
             "rate_per_s": 2050, "warmup": "30s", "duration": "70s", "vus": 50,
-            "min_success": run["min_success"], "mix": "light"}
+            "min_success": run["min_success"], "mix": "light",
+            "target": "http://proxy:8080", "weak": "none"}
     config_hash = hashlib.sha256(
         f"{load['proxy_config']}:{load['worker_config']}".encode()
     ).hexdigest()
@@ -125,6 +126,31 @@ class PB52ScoreTests(unittest.TestCase):
             self.assertIn("PF6 ejections", md)
             self.assertIn("PASS", md)
             self.assertIn("rr: pass", stdout.getvalue())
+
+    def test_config_hash_drift_blocks_overall_pass(self):
+        for policy, scenario in (("rr", "pf6"), ("lrt-decay", "pf2")):
+            with self.subTest(policy=policy), tempfile.TemporaryDirectory() as directory:
+                results = Path(directory)
+                for run in pb52.plan("integrated"):
+                    folder = write_run(results, run)
+                    if (run["policy"], run["scenario"]) == (policy, scenario):
+                        env_file = folder / "env.json"
+                        env = json.loads(env_file.read_text())
+                        env["config_hash"] = hashlib.sha256(b"changed config contents").hexdigest()
+                        env_file.write_text(json.dumps(env))
+                        proxy, worker = run["settings_config"], run["worker_config"]
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    result = pb52.score_stage("integrated", pb50.ROOT, results)
+                self.assertEqual(result["overall"], pb52.NOT_PASSED)
+                self.assertEqual({p["verdict"] for p in result["policies"].values()}, {"pass"})
+                self.assertEqual(stdout.getvalue().splitlines()[-1], pb52.NOT_PASSED)
+                score_file = results / "pb52-integrated-score.json"
+                reasons = json.loads(score_file.read_text())["config_hash_comparison"]["mismatches"]
+                reason, = reasons
+                for detail in ("different recorded hashes for the same config paths", proxy, worker):
+                    self.assertIn(detail, reason)
+                self.assertIn(reason, score_file.with_suffix(".md").read_text())
+                self.assertIn(reason, stdout.getvalue())
 
     def test_each_rejection_is_attributed_to_its_own_policy_and_event(self):
         cases = {
