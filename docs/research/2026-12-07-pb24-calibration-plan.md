@@ -6,12 +6,14 @@ Values from earlier work are marked with their source. A run name is used once; 
 
 ## 1. Conditions for every run
 - [owner] 50 VUs, AC power, lid open, 1-minute load below 6.
-- [owner] Prometheus and Grafana off; the run script refuses to start while they run.
+- [owner] Prometheus and Grafana off; the run script refuses to start while they run. [owner, EV-189] Any running Prometheus or Grafana container counts, whichever project started it.
 - [owner] Runs execute under `caffeinate`; a sleep during a run makes it invalid.
 - [owner] A gap above 10 s between load-generator CPU samples in the measured phase makes a run invalid.
 - Clean tree, one `git_commit`, no commit while a stage runs; 30 s warm-up (existing rules).
 - [P] Proxy settings: `config/pb50/proxy-f5-c2000.json` (passive health on, EV-182), policy `rr` unless stated.
 - [P] Per-class and one-worker climbs (steps 3 and 4) use 200 VUs: with 50 VUs and the 20 ms I/O wait the generator, not the worker, would set the I/O limit.
+- [owner, EV-189] Idle, reference-latency and sweep runs also need at least 99% success and successful requests in every class of their mix, or no value is derived from them.
+- [owner, EV-189] A climb whose final step logged a host network error (network unreachable, no route to host, no such host) is refused and rerun.
 
 ## 2. Pool capacity, Round Robin ([owner] both mixes)
 - Three equal workers through the proxy; `light` climb, then `e04` climb.
