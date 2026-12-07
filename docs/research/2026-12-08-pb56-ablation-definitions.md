@@ -7,8 +7,9 @@ Blueprint §04: "full HALB vs fixed weights, vs no request classes, vs minimum o
 instead of P2C". RQ2 compares paired P95 on E04 and E05 (E04 mix: 70% light, 20% CPU, 10% I/O).
 
 ## Shared rules
-- Full HALB is the control. Each ablation is one boolean in the `halb` block, default `false`; with all
-  three `false` the behaviour and the primary file's hash are unaffected.
+- Full HALB is the control. Each ablation is one boolean in the `halb` block, default `false`. With the three
+  keys absent the primary file's hash is unaffected; an explicit `false` behaves the same but changes the
+  hash (reworded after review, EV-195).
 - **At most one** of the three may be `true`; the loader rejects a combination. They are also separate
   from `error_awareness` and `passive_health`, which stay as in the control.
 - Unchanged in all three: score formula and soft saturation, latency EWMA factor 0.2 and idle decay,
