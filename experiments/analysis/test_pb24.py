@@ -4,9 +4,15 @@ from decimal import Decimal
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import shlex
+import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -145,8 +151,10 @@ class PB24Tests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     pb24.climb(records, "case", "io", "worker1", "a", 200, pb24.CONFIG)
                 names = [name for name, _ in records.calls]
-                self.assertEqual(names[:4], ["case-100", "case-200", "case-200-r2", "case-200-r3"])
-                self.assertEqual(len(names), 7 if expected == 200 else 4)
+                self.assertEqual(names, [
+                    "case-100", "case-1100", "case-1100-r2", "case-1100-r3",
+                    "case-200", "case-200-r2", "case-200-r3",
+                ] + (["case-300", "case-300-r2", "case-300-r3"] if expected == 200 else []))
                 for _, env in records.calls:
                     self.assertEqual((env["MIX"], env["WEAK"], env["VUS"], env["TARGET"]),
                                      ("io", "a", "200", pb24.TARGETS["worker1"]))
@@ -156,6 +164,24 @@ class PB24Tests(unittest.TestCase):
                 self.assertTrue(log.endswith(f"sustainable_rate={expected}\n"))
                 with self.assertRaises(FileExistsError):
                     pb24.climb(records, "case", "io", "worker1", "a", 200, pb24.CONFIG)
+
+    def test_all_fine_steps_pass_below_failed_coarse_rate(self):
+        records = self.lab(lambda _, env: {"successes": 9000 if env["RATE"] == "2100" else 10500})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "ceiling", "light", "pool", "none", 50, pb24.CONFIG)
+        self.assertEqual([int(env["RATE"]) for _, env in records.calls],
+                         [100, 1100, 2100, 2100, 2100, *range(1200, 2100, 100)])
+        rate, passing, final = pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+        self.assertEqual((rate, [run.name for run in passing]), (2000, ["ceiling-2000"]))
+        self.assertEqual([run.name for run, _, _ in final], list(pb24.attempts_for("ceiling", 2100)))
+
+        log = records.results / "ceiling-climb.log"
+        original = log.read_text()
+        for skipped in ("ceiling-1100 ", "ceiling-1300 ", "ceiling-2000 "):
+            with self.subTest(skipped=skipped):
+                log.write_text("".join(line for line in original.splitlines(keepends=True) if skipped not in line))
+                with self.assertRaisesRegex(ValueError, "incomplete climb"):
+                    pb24.replay_climb(records, "ceiling", "light", "pool", "none")
 
     def test_knee_at_equal_above_and_missing(self):
         for p95 in (20, 20.01, None):
@@ -185,13 +211,13 @@ class PB24Tests(unittest.TestCase):
                     attempt = args[-1]
                     if attempt.endswith("-100"):
                         lab.write(attempt, env)
-                        return subprocess.CompletedProcess(args, 0)
+                        return 0, None
                     (lab.results / attempt).mkdir()
                     (lab.results / attempt / "k6.log").write_text("measure_start\n")
-                    return subprocess.CompletedProcess(args, status)
+                    return status, None
 
                 with (patch.object(pb24, "wait_for_host"), patch.object(pb24, "clean_commit", return_value="abc"),
-                      patch.object(pb24.subprocess, "run", side_effect=launch),
+                      patch.object(pb24, "wait_for_pilot", side_effect=launch),
                       contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stop):
                     pb24.climb(records, name, "light", "pool", "none", 50, pb24.CONFIG)
                 self.assertEqual(stop.exception.code, 130 if status == 130 else 137)
@@ -203,7 +229,49 @@ class PB24Tests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     pb24.climb(records, name, "light", "pool", "none", 50, pb24.CONFIG)
                 self.assertEqual(log.read_text(), original)
-                self.assertEqual((lab.results / "interrupted-200" / "k6.log").read_text(), "measure_start\n")
+                self.assertEqual((lab.results / "interrupted-1100" / "k6.log").read_text(), "measure_start\n")
+
+    def test_process_group_sigint_waits_for_pilot_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            init_identity_repo(root)
+            results = root / pb24.RESULTS
+            results.mkdir(parents=True)
+            pilot = root / "pilot.py"
+            pilot.write_text(
+                "from pathlib import Path\n"
+                "import os, signal, sys, time\n"
+                "results = Path(os.environ['RESULTS'])\n"
+                "lock = results / '.pilot-lock'\n"
+                "def cleanup(*_):\n"
+                "    time.sleep(0.6)\n"
+                "    (results / 'runs.csv').write_text('run_id\\n' + sys.argv[1] + '\\n')\n"
+                "    lock.rmdir()\n"
+                "    sys.exit(0)\n"
+                "signal.signal(signal.SIGINT, cleanup)\n"
+                "lock.mkdir()\n"
+                "time.sleep(12)\n"
+            )
+            driver = (
+                f"import sys; sys.path.insert(0, {str(Path(pb24.__file__).parent)!r}); "
+                f"import pb24; from pathlib import Path; pb24.ROOT = Path({str(root)!r}); "
+                "pb24.host_ready = lambda: (True, 'ready'); sys.exit(pb24.main())"
+            )
+            with subprocess.Popen(
+                [sys.executable, "-c", driver, "run", "idle", "--prefix", "signal"],
+                cwd=root, env=dict(os.environ, PILOT_COMMAND=shlex.join([sys.executable, str(pilot)])),
+                start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ) as child:
+                lock = results / ".pilot-lock"
+                deadline = time.monotonic() + 5
+                while not lock.exists() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(lock.exists(), "pilot did not create its lock before SIGINT")
+                os.killpg(child.pid, signal.SIGINT)
+                output, _ = child.communicate(timeout=8)
+                self.assertEqual(child.returncode, 130, output)
+            self.assertEqual((results / "runs.csv").read_text(), "run_id\nsignal-idle\n")
+            self.assertFalse(lock.exists())
 
     def test_hand_edited_sustainable_rate_or_verdict_is_refused(self):
         records = self.lab(lambda _, env: {"successes": 10500 if env["RATE"] == "100" else 9000})
@@ -224,8 +292,7 @@ class PB24Tests(unittest.TestCase):
     def test_host_transport_errors_cannot_end_a_capacity_climb(self):
         for valid, successes, reason in ((True, 11820, "not_applicable"), (False, 9000, "k6 exit code 99")):
             with self.subTest(valid=valid, successes=successes):
-                console = ('measure_start\n'
-                           'Request Failed error="Get http://proxy:8080/light: dial tcp: network is unreachable"\n')
+                console = "measure_start\nRequest Failed\ndial tcp: network is unreachable\n"
                 records = self.lab(lambda _, env: {} if env["RATE"] == "100" else {
                     "valid": valid, "attempts": 12000, "successes": successes,
                     "invalid_reason": reason, "console": console,
@@ -239,6 +306,32 @@ class PB24Tests(unittest.TestCase):
                     else:
                         self.fail(f"host network outage ended the climb with {output.getvalue().splitlines()[-1]}")
 
+    def test_real_k6_raw_log_exposes_host_network_error(self):
+        image = "grafana/k6:2.4.0"
+        docker = shutil.which("docker")
+        if docker is None or subprocess.run([docker, "image", "inspect", image], capture_output=True,
+                                             timeout=10).returncode:
+            self.skipTest(f"requires local {image} image")
+        script = pb24.ROOT / "experiments/k6/pilot.js"
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "k6.log"
+            with log.open("w") as output:
+                subprocess.run([
+                    docker, "run", "--rm", "--network", "none", "--pull=never", "-v", f"{script}:/pilot.js:ro",
+                    image, "run", "--quiet", "--no-usage-report", "--log-format=raw", "-e", "TARGET=http://192.0.2.1",
+                    "-e", "RATE=10", "-e", "VUS=1", "-e", "WARMUP=1s", "-e", "DURATION=1s",
+                    "-e", "MIN_SUCCESS=0", "/pilot.js",
+                ], stdout=output, stderr=subprocess.STDOUT, check=True, timeout=20)
+            console = log.read_text()
+        self.assertIn("measure_start", console)
+        details = pb24.HOST_NETWORK_ERROR.findall(console)
+        self.assertTrue(1 <= len(details) <= 2, console)  # Two scenarios, one VU each.
+        self.assertGreater(console.count("Request Failed"), len(details))
+        records = self.lab(lambda *_: {"successes": 0, "console": console})
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError) as refused:
+            pb24.climb(records, "transport", "light", "pool", "none", 50, pb24.CONFIG)
+        self.assertIn(f"transport-100: host network error ({details[0]})", str(refused.exception))
+
     def campaign(self, *, dropped=False, other_commit=False, tie_below_default=False, terminal=None):
         capacities = {"pool-light": 600, "pool-e04": 400, "cost-light": 300, "cost-cpu": 200,
                       "cost-io": 400, "worker-none": 300, "worker-weak": 200, "knee": 100}
@@ -250,7 +343,9 @@ class PB24Tests(unittest.TestCase):
         def outcome(name, env):
             scenario, rate = env["SCENARIO"].removeprefix("case-"), int(env["RATE"])
             if scenario == "knee":
-                return {"class_latency": latencies(20 if rate == 100 else 21, mean=11)}
+                if rate > 100 or name == "case-knee-100":
+                    return {"class_latency": latencies(21), **terminal.get(name, terminal.get(scenario, {}))}
+                return {"class_latency": latencies(20, mean=13 if name.endswith("-r2") else 9)}
             if scenario in capacities:
                 if rate > capacities[scenario]:
                     return {"successes": 9000, **terminal.get(name, terminal.get(scenario, {}))}
@@ -285,7 +380,7 @@ class PB24Tests(unittest.TestCase):
                          {"light": 1, "cpu": 2, "io": 1})
         self.assertEqual(values["cost_units"]["cpu"]["class"]["runs"], ["case-cost-cpu-200-r2", "case-cost-cpu-200-r3"])
         self.assertEqual(values["concurrent_capacity"]["units"], 1)
-        self.assertEqual(values["concurrent_capacity"]["run"], "case-knee-100")
+        self.assertEqual(values["concurrent_capacity"]["runs"], ["case-knee-100-r2", "case-knee-100-r3"])
         self.assertEqual(values["concurrent_capacity"]["knee_runs"],
                          ["case-knee-200", "case-knee-200-r2", "case-knee-200-r3"])
         self.assertEqual(values["reference_latency"]["cpu"], {"ms": 2.1, "run": "case-reference-cpu"})
@@ -313,6 +408,9 @@ class PB24Tests(unittest.TestCase):
         path.write_text(json.dumps(checks))
         with self.assertRaisesRegex(ValueError, r"generator limited.*160.01"):
             pb24.values(records, "case", choice)
+        records = self.campaign(terminal={"cost-cpu": {"dropped": 1}})
+        with self.assertRaisesRegex(ValueError, 'case-cost-cpu: .*pending owner saturation decision.*"dropped": 1,'):
+            pb24.values(records, "case", {})
 
     def test_pool_drops_need_no_saturation_decision(self):
         drop = {"valid": False, "dropped": 250, "peak": 159,
@@ -332,13 +430,37 @@ class PB24Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "case-pool-e04: .*generator limited"):
             pb24.pool_e04(records, "case-pool-e04", {})
 
+    def test_knee_saturation_uses_only_the_lowest_failing_step(self):
+        coarse = {"valid": False, "invalid_reason": "system entered sleep", "peak": 161,
+                  "console": "dial tcp: no route to host\n"}
+        boundary = {"attempts": 10890, "successes": 10890, "dropped": 110}
+        records = self.campaign(terminal={
+            **dict.fromkeys(pb24.attempts_for("case-knee", 1100), coarse),
+            "case-knee-200": boundary,
+        })
+        result = pb24.values(records, "case", {})["concurrent_capacity"]
+        self.assertEqual(result["knee_runs"], list(pb24.attempts_for("case-knee", 200)))
+        self.assertIsNone(result["last_below_knee"]["owner_saturation_decision"])
+        self.assertEqual(result["last_below_knee"]["terminal_failures"][0]["dropped"], 110)
+        self.assertTrue((records.results / "case-knee-1100" / "k6.log").is_file())
+
+        self.update_row(records, "case-knee-200", dropped=111)
+        with self.assertRaisesRegex(ValueError, "case-knee: .*pending owner saturation decision"):
+            pb24.values(records, "case", {})
+        path = records.results / "case-knee-200-r2" / "checks.json"
+        checks = json.loads(path.read_text())
+        checks["generator_cpu_peak_pct"] = 161
+        path.write_text(json.dumps(checks))
+        with self.assertRaisesRegex(ValueError, "case-knee: .*generator limited"):
+            pb24.values(records, "case", {"case-knee": "saturated"})
+
     def test_knee_refuses_terminal_non_load_reasons_even_without_latency(self):
         sleep = "system entered sleep at 2026-11-30T09:40:23Z"
         mixed = "k6 exit code 99; generator CPU sample gap 12s exceeds 10s"
         unknown = "dropped share exceeds 1% (250 dropped, 10500 attempts) extra text"
         reasons = dict(zip(("knee-200", "knee-200-r2", "knee-200-r3"), (sleep, mixed, unknown)))
-        records = self.lab(lambda name, _: {"valid": False, "invalid_reason": reasons[name]} if name in reasons
-                           else {"class_latency": latencies(10)})
+        records = self.lab(lambda name, env: {"valid": False, "invalid_reason": reasons[name]} if name in reasons
+                           else {"class_latency": latencies(10 if env["RATE"] == "100" else 21)})
         idle = dict.fromkeys(pb24.CLASSES, Decimal("10"))
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError) as live:
             pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, idle)
@@ -363,7 +485,7 @@ class PB24Tests(unittest.TestCase):
             with self.subTest(climb=label):
                 reason = "system entered sleep at 2026-11-30T09:40:23Z"
                 records = self.lab(lambda _, env: {"valid": False, "invalid_reason": reason}
-                                   if env["RATE"] == "200" else {})
+                                   if int(env["RATE"]) > 100 else {})
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(
                         ValueError, "rerun under a new name"):
                     pb24.climb(records, f"{label}-case", mix, target, weak, vus, pb24.CONFIG)
@@ -449,6 +571,35 @@ class PB24Tests(unittest.TestCase):
                         result = json.loads(output.getvalue())["concurrent_capacity"]
                         self.fail(f"knee measured against other-idle (10.4 ms) was attributed to {result['idle_run']} "
                                   f"({result['idle_p95_ms']['cpu']} ms), output {result['units']} capacity units")
+            with patch("sys.argv", [
+                "pb24.py", "values", "--prefix", "case", "--climb-prefix", "knee=retry", "--stage-prefix", "idle=other",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                self.assertEqual(json.loads(output.getvalue())["concurrent_capacity"]["idle_run"], "other-idle")
+
+    def test_run_and_values_select_individual_fixed_stage_reruns(self):
+        records = self.campaign()
+        records.outcome = lambda _, env: {"class_latency": latencies(8, count=10500), "p95": 3}
+        with (patch.object(pb24, "Records", return_value=records),
+              patch.object(pb24, "clean_commit", return_value="abc"), contextlib.redirect_stdout(io.StringIO())):
+            for stage in pb24.FIXED_STAGES:
+                with patch("sys.argv", ["pb24.py", "run", stage, "--prefix", "case", "--stage-prefix", f"{stage}=retry"]):
+                    self.assertEqual(pb24.main(), 0)
+            with patch("sys.argv", [
+                "pb24.py", "run", "knee", "--prefix", "case", "--stage-prefix", "idle=retry", "--dry-run",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                self.assertIn("--idle-run retry-idle", output.getvalue())
+            with patch("sys.argv", [
+                "pb24.py", "values", "--prefix", "case", "--stage-prefix", "reference=retry",
+                "--stage-prefix", "lrt=retry",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                values = json.loads(output.getvalue())
+        self.assertEqual(values["concurrent_capacity"]["idle_run"], "case-idle")
+        self.assertEqual(values["reference_latency"]["cpu"]["run"], "retry-reference-cpu")
+        self.assertEqual(values["lrt"]["factors"]["0.2"]["runs"], [f"retry-lrt-a2-s{i}" for i in range(1, 6)])
+        self.assertEqual(values["rr_capacity"]["e04"]["runs"], ["case-pool-e04-400"])
 
     def test_values_rejects_changed_config_content_at_same_paths(self):
         name = "case-reference-cpu"
@@ -501,7 +652,7 @@ class PB24Tests(unittest.TestCase):
         })
         for name, phrase in (("case-pool-light-700-r2", "No route to host"),
                              ("case-pool-e04-500-r3", "no such host")):
-            (records.results / name / "k6.log").write_text(f"measure_start\nRequest Failed: {phrase}\n")
+            (records.results / name / "k6.log").write_text(f"measure_start\nRequest Failed\ndial tcp: {phrase}\n")
         with self.assertRaises(ValueError) as refused:
             pb24.values(records, "case", {})
         self.assertIn("case-pool-light-700-r2: host network error (No route to host)", str(refused.exception))

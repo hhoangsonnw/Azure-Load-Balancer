@@ -309,20 +309,31 @@ Run all stages on one commit with clean run inputs in `cmd/`, `internal/`,
 `config/`, `deploy/`, `experiments/`, `go.mod`, and `go.sum`. Keep the Mac on AC
 power with the lid open. The driver waits for a 1-minute load below 6 before
 each pilot. The pilot exits 2 before lab setup if monitoring is running or its
-status is unknown.
+status is unknown. Keep one `caffeinate -is` assertion across the campaign,
+including waits between pilots and stages.
 
 ```sh
-for stage in pool cost one-worker idle knee reference lrt; do
-  python3 experiments/analysis/pb24.py run "$stage" --prefix pb24 || break
-done
+caffeinate -is sh -c '
+  for stage in pool cost one-worker idle knee reference lrt; do
+    python3 experiments/analysis/pb24.py run "$stage" --prefix pb24 || exit "$?"
+  done
+'
 python3 experiments/analysis/pb24.py values --prefix pb24
 ```
 
-Use a fresh prefix for a campaign. The driver refuses existing run names.
-A final step with any non-load invalid reason requires a new climb name. To
-retry just that climb, take its command from the stage's `--dry-run` output and
-give the climb a fresh prefix. For example, retry `pb24-cost-cpu` on the campaign's
-commit and select the retry in `values` with these commands.
+PB-24 climbs test 100, 1100, 2100 requests/s and so on until a step fails.
+If the first step fails, there is no sustainable rate. Otherwise, resume at
+the last passing rate plus 100 and climb in steps of 100 until a step fails or
+the failed coarse rate would be reached. At either spacing, a first-attempt
+failure triggers both retries and the step needs two passes out of three.
+The highest passing rate is the last step below the knee. The lowest failing
+rate is the final step for knee, host network, non-load and lower-bound checks.
+
+Use a fresh prefix for a campaign. The driver refuses existing run names. Any
+non-load invalid reason or host network error in the final step requires a
+new climb name. To retry one climb on the campaign's commit, give the
+command from the stage's `--dry-run` preview a fresh prefix and pass it to
+`values`.
 
 ```sh
 experiments/climb.sh pb24-retry-cost-cpu pb24 --mix cpu --target worker1 --weak none \
@@ -330,14 +341,27 @@ experiments/climb.sh pb24-retry-cost-cpu pb24 --mix cpu --target worker1 --weak 
 python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix cost-cpu=pb24-retry
 ```
 
-For a knee retry, keep the original `--idle-run` from the preview. If you retry
-the pool E04 climb, pass its `--climb-prefix pool-e04=…` to `run lrt` as well.
+If you retry the pool E04 climb, pass its `--climb-prefix pool-e04=…` to
+`run lrt` as well. Use `--stage-prefix STAGE=PREFIX` in `run` and `values`
+to select a rerun of just `idle`, `reference` or `lrt`. A new idle run
+requires a fresh knee climb that records that idle run's ID. For example,
+rerun idle and knee and use the existing runs for the remaining stages.
 
-Both pool climbs treat a final generator CPU reading over its limit as a lower
-bound. Terminal drops on one-worker, cost, or knee climbs require the owner's
-saturation judgment. Use the actual climb name with
+```sh
+caffeinate -is python3 experiments/analysis/pb24.py run idle --stage-prefix idle=pb24-retry
+caffeinate -is python3 experiments/analysis/pb24.py run knee --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
+python3 experiments/analysis/pb24.py values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
+```
+
+A final-step generator CPU reading over its limit makes a climb a lower
+bound. On one-worker, cost and knee climbs, drops in a failing final-step
+run require the owner's saturation judgment when the run failed without
+exceeding the latency knee or its dropped share exceeded 1%. Use the actual
+climb name with
 `--saturation pb24-cost-cpu=saturated` or `--saturation pb24-cost-cpu=unsaturated`
 when running `values`. The output includes the terminal CPU, drops, and invalid
-reasons along with the judgment and the run IDs behind each value. If 0.1 and 0.5 tie
+reasons along with the judgment and the run IDs behind each value. Concurrent
+capacity averages the units from every passing run at the last step below
+the knee, then rounds the result. If 0.1 and 0.5 tie
 for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.

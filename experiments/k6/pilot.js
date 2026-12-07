@@ -8,6 +8,9 @@ import { Counter, Trend } from 'k6/metrics';
 const measuredSuccessfulRequests = new Counter('measured_successful_requests');
 const measuredSuccessDuration = new Trend('measured_success_duration', true);
 const requestClasses = ['light', 'cpu', 'io'];
+const hostNetworkError = /network is unreachable|no route to host|no such host/i;
+// Each VU logs at most one detail, even during a sustained outage.
+let loggedHostNetworkError = false;
 const minSuccess = __ENV.MIN_SUCCESS || '10000';
 if (minSuccess !== '10000' && minSuccess !== '0') {
   throw new Error(`MIN_SUCCESS must be 10000 or 0: ${minSuccess}`);
@@ -90,6 +93,10 @@ export default function () {
   }
   const endpoint = getEndpoint(scenario.iterationInTest);
   const res = http.get(__ENV.TARGET + endpoint);
+  if (!loggedHostNetworkError && res.status === 0 && hostNetworkError.test(res.error)) {
+    console.error(res.error);
+    loggedHostNetworkError = true;
+  }
   if (scenario.name === 'measure' && res.status === 200) {
     const tags = { class: endpoint.slice(1) };
     measuredSuccessfulRequests.add(1, tags);

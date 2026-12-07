@@ -1,6 +1,5 @@
 """Run and score the PB-24 pilot calibration stages."""
 import argparse
-from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
@@ -9,12 +8,13 @@ from pathlib import Path
 import random
 import re
 import shlex
-from statistics import median
+import signal
+from statistics import mean, median
 import subprocess
 import sys
 import time
 
-from pb50 import host_ready
+from pb50 import host_ready, wait_for_pilot
 from runs import Missing, read_runs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +30,7 @@ CLIMBS = {
     "knee": [("knee", "e04", "worker1", "none")],
 }
 STAGES = ("pool", "cost", "one-worker", "idle", "knee", "reference", "lrt")
+FIXED_STAGES = ("idle", "reference", "lrt")
 ATTEMPT_LINE = re.compile(r"run_id=([a-z0-9-]+) rate=([0-9]+) duration=([0-9]+s) (PASS|FAIL)(?: .*)?")
 # The load-only invalid reasons from internal/runrecord/record.go.
 LOAD_REASON = re.compile(
@@ -64,6 +65,27 @@ def duration(rate):
 def attempts_for(name, rate):
     first = f"{name}-{rate}"
     return (first, f"{first}-r2", f"{first}-r3")
+
+
+@dataclass
+class ClimbProgress:
+    rate: int = 100
+    sustainable: int = 0
+    coarse_failure: int = 0
+
+    def advance(self, passed):
+        if passed:
+            self.sustainable = self.rate
+            if not self.coarse_failure:
+                self.rate += 1000
+                return
+        elif self.coarse_failure or not self.sustainable:
+            self.rate = 0
+            return
+        else:
+            self.coarse_failure = self.rate
+        fine_rate = self.sustainable + 100
+        self.rate = fine_rate if fine_rate < self.coarse_failure else 0
 
 
 def pilot_env(name, rate, seconds, mix, target, weak, vus, config, seed=1, policy="rr"):
@@ -243,14 +265,18 @@ class Records:
         wait_for_host()
         if clean_commit(self.root) != self.commit:
             raise ValueError(f"{name}: git_commit changed during stage")
-        result = subprocess.run(pilot_cmd(name), cwd=self.root, env=dict(os.environ, **env))
-        if result.returncode in (129, 130, 143):
-            raise SystemExit(result.returncode)
-        if result.returncode < 0:
-            raise SystemExit(128 - result.returncode)
+        result, interrupted = wait_for_pilot(pilot_cmd(name), cwd=self.root, env=dict(os.environ, **env))
+        if interrupted == signal.SIGINT:
+            raise KeyboardInterrupt
+        if interrupted:
+            raise SystemExit(128 + interrupted)
+        if result in (129, 130, 143):
+            raise SystemExit(result)
+        if result < 0:
+            raise SystemExit(128 - result)
         run = self.read(name, env)
-        if result.returncode != 0 and run.valid:
-            raise ValueError(f"{name}: pilot exited {result.returncode} despite a valid record")
+        if result != 0 and run.valid:
+            raise ValueError(f"{name}: pilot exited {result} despite a valid record")
         return run
 
 
@@ -295,7 +321,8 @@ def require_load_failures(records, name, runs):
 
 def climb(records, name, mix, target, weak, vus, config, idle=None, dry_run=False, *, idle_name=None):
     if dry_run:
-        print("# Each rate from 100 requests/s in steps of 100; after a failure, run both retries.")
+        print("# Start at 100 requests/s and add 1000 until a step fails; then add 100 from the last pass,"
+              " below the failed coarse rate. After a first-attempt failure, run both retries.")
         print_pilot(f"{name}-<rate>[-r2|-r3]", pilot_env(
             name, "<rate>", "<measured-seconds>", mix, target, weak, vus, config))
         return
@@ -309,9 +336,9 @@ def climb(records, name, mix, target, weak, vus, config, idle=None, dry_run=Fals
         emit("Pass criterion: valid, >=10000 successes, >=99% success, and within any idle P95 limits.")
         if idle_name is not None:
             emit(f"idle_run={idle_name}")
-        rate = 100
-        sustainable = None
-        while True:
+        progress = ClimbProgress()
+        final_runs = []
+        while rate := progress.rate:
             seconds = duration(rate)
             env = pilot_env(name, rate, seconds, mix, target, weak, vus, config)
             passes = 0
@@ -331,16 +358,16 @@ def climb(records, name, mix, target, weak, vus, config, idle=None, dry_run=Fals
                 emit(f"run_id={attempt} rate={rate} duration={seconds}s {result} {reasons}")
                 if index == 0 and passes:
                     break
-            if passes < (1 if index == 0 else 2):
-                try:
-                    require_load_failures(records, name, runs)
-                except ValueError:
-                    emit("sustainable_rate=unavailable")
-                    raise
-                break
-            sustainable = rate
-            rate += 100
-        emit(f"sustainable_rate={sustainable if sustainable is not None else 'none'}")
+            passed = passes >= (1 if index == 0 else 2)
+            if not passed:
+                final_runs = runs
+            progress.advance(passed)
+        try:
+            require_load_failures(records, name, final_runs)
+        except ValueError:
+            emit("sustainable_rate=unavailable")
+            raise
+        emit(f"sustainable_rate={progress.sustainable or 'none'}")
 
 
 def climb_command(name, mix, target, weak, vus, idle_run=None):
@@ -362,7 +389,7 @@ def replay_climb(records, name, mix, target, weak, idle=None, *, idle_name=None,
     log = (records.results / f"{name}-climb.log").read_text().splitlines()
     if idle_name is not None and [line for line in log if line.startswith("idle_run=")] != [f"idle_run={idle_name}"]:
         raise ValueError(f"{name}: climb log must record idle_run={idle_name}")
-    steps = defaultdict(list)
+    steps = []
     vus = 50 if target == "pool" else 200
     for line in log:
         if not line.startswith("run_id="):
@@ -372,9 +399,11 @@ def replay_climb(records, name, mix, target, weak, idle=None, *, idle_name=None,
             raise ValueError(f"{name}: incomplete or malformed climb log")
         attempt, rate, seconds, status = match.groups()
         rate = int(rate)
-        if seconds != f"{duration(rate)}s":
+        if rate == 0 or seconds != f"{duration(rate)}s":
             raise ValueError(f"{attempt}: unexpected duration in climb log")
-        entries = steps[rate]
+        if not steps or steps[-1][0] != rate:
+            steps.append((rate, []))
+        entries = steps[-1][1]
         ids = attempts_for(name, rate)
         if len(entries) >= len(ids) or attempt != ids[len(entries)]:
             raise ValueError(f"{name}: out-of-order attempt {attempt}")
@@ -384,25 +413,37 @@ def replay_climb(records, name, mix, target, weak, idle=None, *, idle_name=None,
         passed = not base and not knee
         if passed != (status == "PASS"):
             raise ValueError(f"{attempt}: run record disagrees with climb verdict")
-        entries.append((run, passed, not base and bool(knee)))
+        entries.append((run, passed, bool(knee)))
 
-    sustainable = 0
+    progress = ClimbProgress()
     passing = []
+    final_entries = []
     if not steps:
         raise ValueError(f"{name}: no recorded climb attempts")
-    for index, (rate, entries) in enumerate(steps.items(), 1):
-        if rate != 100 * index or len(entries) != (1 if entries[0][1] else 3):
+    for rate, entries in steps:
+        if rate != progress.rate or len(entries) != (1 if entries[0][1] else 3):
             raise ValueError(f"{name}: incomplete climb at {rate} requests/s")
         successes = [run for run, passed, _ in entries if passed]
         passed = len(successes) >= (1 if len(entries) == 1 else 2)
         if passed:
-            sustainable, passing = rate, successes
-        if passed == (index == len(steps)):
-            raise ValueError(f"{name}: expected the climb to end on its first failing step")
-    require_load_failures(records, name, (run for run, _, _ in entries))
-    if not log or log[-1] != f"sustainable_rate={sustainable or 'none'}":
+            passing = successes
+        else:
+            final_entries = entries
+        progress.advance(passed)
+    if progress.rate:
+        raise ValueError(f"{name}: incomplete climb, expected {progress.rate} requests/s")
+    require_load_failures(records, name, (run for run, _, _ in final_entries))
+    if log[-1] != f"sustainable_rate={progress.sustainable or 'none'}":
         raise ValueError(f"{name}: missing or inconsistent sustainable_rate")
-    return sustainable, passing, entries
+    return progress.sustainable, passing, final_entries
+
+
+def needs_saturation_decision(run, knee):
+    drops, attempts = run.row["dropped"], run.row["attempts"]
+    # Match runrecord's dropped share: drops / (requests + drops).
+    return isinstance(drops, int) and drops > 0 and (
+        not knee or (isinstance(attempts, int) and 99 * drops > attempts)
+    )
 
 
 def usable_climb(name, replay, judgments, *, pool=False):
@@ -415,7 +456,7 @@ def usable_climb(name, replay, judgments, *, pool=False):
         and sample["generator_cpu_peak_pct"] > sample["generator_cpu_limit_pct"]
         for sample in failed
     )
-    dropped = not pool and any(isinstance(sample["dropped"], int) and sample["dropped"] > 0 for sample in failed)
+    dropped = not pool and any(needs_saturation_decision(run, knee) for run, passed, knee in end if not passed)
     decision = None if pool else judgments.get(name)
     if over_limit or (dropped and decision == "unsaturated"):
         raise ValueError(f"{name}: {rate} requests/s is a lower bound; generator limited. {evidence}")
@@ -453,28 +494,34 @@ def fixed_stage(stage, prefix, sweep_rate=None):
                                       f"config/pb24/proxy-lrt-{factor}.json", seed, "lrt")
 
 
-def climb_names(prefix, items=()):
-    names = {suffix: f"{prefix}-{suffix}" for group in CLIMBS.values() for suffix, *_ in group}
+def prefix_overrides(items, choices, flag):
     overrides = {}
     for item in items:
-        suffix, _, replacement = item.partition("=")
-        if suffix not in names or suffix in overrides or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", replacement):
-            raise ValueError("use --climb-prefix CLIMB=PREFIX once per known climb suffix")
-        overrides[suffix] = f"{replacement}-{suffix}"
-    return names | overrides
+        name, _, replacement = item.partition("=")
+        if name not in choices or name in overrides or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", replacement):
+            raise ValueError(f"use --{flag}-prefix {flag.upper()}=PREFIX once per known {flag}")
+        overrides[name] = replacement
+    return overrides
 
 
-def run_stage(records, stage, prefix, judgments, dry_run, names=None):
+def climb_names(prefix, items=()):
+    suffixes = [suffix for group in CLIMBS.values() for suffix, *_ in group]
+    overrides = prefix_overrides(items, suffixes, "climb")
+    return {suffix: f"{overrides.get(suffix, prefix)}-{suffix}" for suffix in suffixes}
+
+
+def run_stage(records, stage, prefix, judgments, dry_run, names=None, *, stage_prefixes=None):
     names = names if names is not None else climb_names(prefix)
+    prefixes = dict.fromkeys(FIXED_STAGES, prefix) | (stage_prefixes or {})
     stages = STAGES if stage == "all" else (stage,)
     if not dry_run:
         records.commit = clean_commit(records.root)
-        scenario_names = {name for s in STAGES for name, _ in fixed_stage(s, prefix)}
+        scenario_names = {name for s, chosen in prefixes.items() for name, _ in fixed_stage(s, chosen)}
         scenario_names.update(names.values())
         for row in records.rows():
             if row["scenario"] in scenario_names and row["git_commit"] != records.commit:
                 raise ValueError(f"{row['run_id']}: git_commit differs from this stage's {records.commit}")
-        fixed = [name for s in stages for name, _ in fixed_stage(s, prefix)]
+        fixed = [name for s in stages if s in prefixes for name, _ in fixed_stage(s, prefixes[s])]
         climbs = [names[suffix] for s in stages for suffix, *_ in CLIMBS.get(s, ())]
         records.refuse_existing(fixed, climbs)
     for stage in stages:
@@ -482,7 +529,7 @@ def run_stage(records, stage, prefix, judgments, dry_run, names=None):
             for suffix, mix, target, weak in CLIMBS[stage]:
                 name = names[suffix]
                 vus = 50 if target == "pool" else 200
-                idle_name = f"{prefix}-idle" if stage == "knee" else None
+                idle_name = f"{prefixes['idle']}-idle" if stage == "knee" else None
                 args = climb_command(name, mix, target, weak, vus, idle_name)
                 if dry_run:
                     print(shlex.join(args))
@@ -490,7 +537,7 @@ def run_stage(records, stage, prefix, judgments, dry_run, names=None):
                 else:
                     if clean_commit(records.root) != records.commit:
                         raise ValueError("git_commit changed during stage")
-                    idle = idle_run(records, prefix)[1] if stage == "knee" else None
+                    idle = idle_run(records, prefixes["idle"])[1] if stage == "knee" else None
                     climb(records, name, mix, target, weak, vus, CONFIG, idle, idle_name=idle_name)
             continue
         rate = None
@@ -501,7 +548,7 @@ def run_stage(records, stage, prefix, judgments, dry_run, names=None):
                 print(f"# LRT_RATE is half the verified sustainable rate from {pool_name}.")
             elif rate * 60 < 10000:
                 raise ValueError(f"LRT cannot offer 10000 requests at {rate} requests/s in the approved 60s")
-        for name, env in fixed_stage(stage, prefix, rate):
+        for name, env in fixed_stage(stage, prefixes[stage], rate):
             if dry_run:
                 print_pilot(name, env)
             else:
@@ -523,13 +570,14 @@ def lrt_winner(sweep, choice):
     return winners[0] if len(winners) == 1 else "0.2"
 
 
-def values(records, prefix, judgments, lrt_tie_choice=None, names=None):
+def values(records, prefix, judgments, lrt_tie_choice=None, names=None, *, stage_prefixes=None):
     names = names if names is not None else climb_names(prefix)
+    prefixes = dict.fromkeys(FIXED_STAGES, prefix) | (stage_prefixes or {})
     climbs = {}
     diagnostics = []
     knee_replay = None
     config_hashes = {}
-    idle, idle_p95 = idle_run(records, prefix, config_hashes=config_hashes)
+    idle, idle_p95 = idle_run(records, prefixes["idle"], config_hashes=config_hashes)
     for stage, group in CLIMBS.items():
         for suffix, mix, target, weak in group:
             name = names[suffix]
@@ -549,18 +597,16 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None):
     knee_runs = [run.name for run, _, knee in end if knee]
     if len(knee_runs) < 2:
         raise ValueError(f"{names['knee']}: terminal step did not exceed twice idle P95 in two valid runs")
-    exemplar = passing[0]
-
     costs = {
         cls: max(1, int(round_half_up(Decimal(climbs["cost-light"]["rate_rps"]) / climbs[f"cost-{cls}"]["rate_rps"])))
         for cls in CLASSES
     }
-    seconds = int(exemplar.env["load"]["duration"][:-1])
-    units = sum(exemplar.class_stat(cls, "count") / seconds
-                * exemplar.class_stat(cls, "mean_ms") / 1000 * costs[cls] for cls in CLASSES)
+    seconds = duration(climbs["knee"]["rate_rps"])
+    units = mean(sum(run.class_stat(cls, "count") / seconds * run.class_stat(cls, "mean_ms") / 1000
+                     * costs[cls] for cls in CLASSES) for run in passing)
 
     reference = {}
-    for name, env in fixed_stage("reference", prefix):
+    for name, env in fixed_stage("reference", prefixes["reference"]):
         run = records.read(name, env, config_hashes=config_hashes)
         run.require_successes("reference")
         cls = env["MIX"]
@@ -568,7 +614,7 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None):
 
     sweep_rate = climbs["pool-e04"]["rate_rps"] // 2
     sweep = {factor: {"runs": [], "p95_ms": []} for factor in FACTORS}
-    for name, env in fixed_stage("lrt", prefix, sweep_rate):
+    for name, env in fixed_stage("lrt", prefixes["lrt"], sweep_rate):
         run = records.read(name, env, config_hashes=config_hashes)
         run.require_successes("lrt")
         factor = Path(env["PROXY_CONFIG"]).stem.removeprefix("proxy-lrt-")
@@ -585,7 +631,7 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None):
         "rr_capacity": {mix: climbs[f"pool-{mix}"] for mix in ("light", "e04")},
         "cost_units": {cls: {"units": costs[cls], "light": climbs["cost-light"], "class": climbs[f"cost-{cls}"]}
                        for cls in CLASSES},
-        "concurrent_capacity": {"units": int(round_half_up(units)), "run": exemplar.name,
+        "concurrent_capacity": {"units": int(round_half_up(units)), "runs": [run.name for run in passing],
                                 "last_below_knee": climbs["knee"], "knee_runs": knee_runs,
                                 "idle_run": idle.name, "idle_p95_ms": idle_p95},
         "reference_latency": reference,
@@ -619,6 +665,8 @@ def main():
         command.add_argument("--prefix", default="pb24", type=identifier)
         command.add_argument("--climb-prefix", action="append", default=[], metavar="CLIMB=PREFIX",
                              help="use a different prefix for one climb suffix, e.g. cost-cpu=pb24-retry")
+        command.add_argument("--stage-prefix", action="append", default=[], metavar="STAGE=PREFIX",
+                             help="use a different prefix for idle, reference or lrt")
         command.add_argument("--saturation", action="append", default=[], metavar="CLIMB=DECISION")
     single = commands.add_parser("climb")
     single.add_argument("name", type=identifier)
@@ -649,14 +697,17 @@ def main():
                   args.proxy_config, idle, args.dry_run, idle_name=args.idle_run)
         else:
             names = climb_names(args.prefix, args.climb_prefix)
+            stage_prefixes = prefix_overrides(args.stage_prefix, FIXED_STAGES, "stage")
             judgments = saturation_options(args.saturation)
             unknown = set(judgments) - set(names.values())
             if unknown:
                 raise ValueError(f"unknown climbs in --saturation: {', '.join(sorted(unknown))}")
             if args.command == "run":
-                run_stage(records, args.stage, args.prefix, judgments, args.dry_run, names)
+                run_stage(records, args.stage, args.prefix, judgments, args.dry_run, names,
+                          stage_prefixes=stage_prefixes)
             else:
-                result = values(records, args.prefix, judgments, args.lrt_tie_choice, names)
+                result = values(records, args.prefix, judgments, args.lrt_tie_choice, names,
+                                stage_prefixes=stage_prefixes)
                 print(json.dumps(result, indent=2, default=float))
     except (OSError, ValueError, InvalidOperation, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"pb24: {error}\n")
