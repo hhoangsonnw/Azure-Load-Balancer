@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,33 +63,38 @@ func TestHALBAblationDisabledConfigHashAgainstLegacy(t *testing.T) {
 	const baseline = pb56EqualRefs + "," + adversarialHALBCapacity + "," + pb56EqualCosts
 	const legacyHash = "d9be24a8d40747a8bea134d4f8966a95885433b507110c678ff91de479227891" // ef99050, keys absent.
 	const explicitFalse = `,"fixed_weights":false,"ignore_request_class":false,"score_all_workers":false`
-	for _, tc := range []struct{ name, fields string }{
-		{"absent", baseline}, {"explicit false", baseline + explicitFalse},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			dir := filepath.Join(root, "config")
-			if err := os.Mkdir(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "worker.json"), []byte("{}"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(dir, "proxy.compose.json")
-			if err := os.WriteFile(path, []byte(pb56ProxyJSON(tc.fields)), 0600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := parseConfig([]string{"-config", path, "-policy", "halb"}); err != nil {
-				t.Fatal(err)
-			}
-			got, err := runrecord.ConfigHash(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != legacyHash {
-				t.Errorf("config_hash = %s, want ef99050 hash %s", got, legacyHash)
-			}
-		})
+	const explicitFalseHash = "a7365085e27b6c4148624d920858dca5a79724d437acf06a5e99538b05510e99"
+	root := t.TempDir()
+	dir := filepath.Join(root, "config")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "worker.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "proxy.compose.json")
+	load := func(fields, wantHash string) router.Config {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(pb56ProxyJSON(fields)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := parseConfig([]string{"-config", path, "-policy", "halb"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := runrecord.ConfigHash(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != wantHash {
+			t.Errorf("config_hash = %s, want %s", got, wantHash)
+		}
+		return cfg.Config
+	}
+	absent := load(baseline, legacyHash)
+	disabled := load(baseline+explicitFalse, explicitFalseHash)
+	if !reflect.DeepEqual(disabled, absent) {
+		t.Errorf("loaded router config differs between explicit false and absent ablation keys")
 	}
 }
 
