@@ -299,27 +299,39 @@ to be `none` on valid attempts.
 
 ## PB-24 calibration
 
-Preview the commands. Climb attempts and the sweep rate depend on earlier results.
+Analyze the archived campaign from the repository root.
 
 ```sh
-python3 experiments/analysis/pb24.py run all --dry-run
+python3 experiments/analysis/pb24.py values --prefix pb24 --stage-prefix lrt=pb24r1000
 ```
 
-Run all stages on one commit with clean run inputs in `cmd/`, `internal/`,
+Preview the collection stages with
+`python3 experiments/analysis/pb24.py run all --dry-run`. Climb attempts and the
+sweep rate depend on earlier results. Collect runs on one commit with clean
+run inputs in `cmd/`, `internal/`,
 `config/`, `deploy/`, `experiments/`, `go.mod`, and `go.sum`. Keep the Mac on AC
 power with the lid open. The driver waits for a 1-minute load below 6 before
 each pilot. The pilot exits 2 before lab setup if monitoring is running or its
 status is unknown. Keep one `caffeinate -is` assertion across the campaign,
 including waits between pilots and stages.
 
-```sh
-caffeinate -is sh -c '
-  for stage in pool cost one-worker idle knee reference lrt; do
-    python3 experiments/analysis/pb24.py run "$stage" --prefix pb24 || exit "$?"
-  done
-'
-python3 experiments/analysis/pb24.py values --prefix pb24
-```
+The archived campaign used the `cost` and `rate-check` stages of
+[`2026-12-08-pb24-cost-runs.py`](../docs/research/2026-12-08-pb24-cost-runs.py)
+at the reviewed commit `3b067b7`. For a fresh sweep, `run lrt` uses 200 VUs at 25% of the
+sustainable E04 pool rate, rounded down (1,000 requests/s for the campaign).
+Idle and reference use 50 VUs. The earlier `pb24-lrt-*` and
+`pb24v200-lrt-*` sweeps were rejected.
+
+CPU costs measure CPU seconds per successful request at 150 requests/s,
+relative to light, after subtracting the idle workers' background CPU.
+`values` rechecks the load parameters, record identity, success counts,
+throttling, and CPU readings. It uses the first accepted attempt in each
+class and block, requires all five blocks, and rounds the median block ratio
+half up with a minimum of 1. Use `--stage-prefix cpucost=PREFIX` to select a
+complete rerun. The old per-class climbs remain archived. If records for
+`PREFIX-cpurate-*` are present, the output includes the diagnostic
+comparisons at 1,000 requests/s. At higher load, light and I/O use less CPU
+per request, increasing the relative cost of CPU requests.
 
 PB-24 climbs test 100, 1100, 2100 requests/s and so on until a step fails.
 If the first step fails, there is no sustainable rate. Otherwise, resume at
@@ -336,9 +348,9 @@ command from the stage's `--dry-run` preview a fresh prefix and pass it to
 `values`.
 
 ```sh
-experiments/climb.sh pb24-retry-cost-cpu pb24 --mix cpu --target worker1 --weak none \
+experiments/climb.sh pb24-retry-worker-weak pb24 --mix e04 --target worker1 --weak a \
   --vus 200 --proxy-config config/pb50/proxy-f5-c2000.json
-python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix cost-cpu=pb24-retry
+python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix worker-weak=pb24-retry --stage-prefix lrt=pb24r1000
 ```
 
 If you retry the pool E04 climb, pass its `--climb-prefix pool-e04=…` to
@@ -350,18 +362,22 @@ rerun idle and knee and use the existing runs for the remaining stages.
 ```sh
 caffeinate -is python3 experiments/analysis/pb24.py run idle --stage-prefix idle=pb24-retry
 caffeinate -is python3 experiments/analysis/pb24.py run knee --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
-python3 experiments/analysis/pb24.py values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
+python3 experiments/analysis/pb24.py values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry --stage-prefix lrt=pb24r1000
 ```
 
 A final-step generator CPU reading over its limit makes a climb a lower
-bound. On one-worker, cost and knee climbs, drops in a failing final-step
-run require the owner's saturation judgment when the run failed without
-exceeding the latency knee or its dropped share exceeded 1%. Use the actual
-climb name with
-`--saturation pb24-cost-cpu=saturated` or `--saturation pb24-cost-cpu=unsaturated`
-when running `values`. The output includes the terminal CPU, drops, and invalid
-reasons along with the judgment and the run IDs behind each value. Concurrent
-capacity averages the units from every passing run at the last step below
-the knee, then rounds the result. If 0.1 and 0.5 tie
-for the lowest LRT median P95 ahead of 0.2, use the owner's
+bound. E05 requires every failing run at the final step to show worker1 at
+or above 95% of its CPU limit (0.95 cores unweakened, 0.475 cores weakened)
+and generator peak CPU within its limit. If either climb lacks that evidence,
+`values` reports the rate as a lower bound and derives no E05 load.
+On the knee climb, failing final-step runs with drops still require the
+owner's saturation judgment if the run did not exceed the latency knee or
+its dropped share exceeded 1%. Use `--saturation pb24-knee=saturated` or
+`--saturation pb24-knee=unsaturated`.
+
+Concurrent capacity averages the units from every passing run at the last
+step below the knee, then rounds the result. The PB-56
+`ignore_request_class` values use those same runs with a cost of 10 for
+each class and a shared E04-weighted average of the rounded class reference
+latencies. If 0.1 and 0.5 tie for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
