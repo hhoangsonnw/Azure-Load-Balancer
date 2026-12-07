@@ -88,6 +88,7 @@ sweep cannot tell the factors apart. The rule is applied as written. Because `lr
 | D12 | Where do the cost runs sit in git history? | Commit method first; run at campaign commit | Run at 3b067b7, fix the documents by hash | All calibration data then share one `git_commit`, as the analysis requires | n/a |
 | D13 | Ablation B scale | Mix-weighted cost; in-flight rescaling | All costs 10, capacity rescaled | Reviewer showed mix weighting would change how much in-flight work counts | Yes, before evaluation |
 | D14 | Sweep stopped: 50 VUs exhausted (generator CPU 28%) | Keep factor 0.2 unswept; lower the rate; raise VUs | Repeat all 15 runs at 200 VUs, rate unchanged | Offered load unchanged; a VU cap cuts the slow tail unequally between factors. **Changes a value you chose (50 VUs), sweep only** | Yes |
+| D16 | PB-56 branch while PB-24 is open | Same branch; own branch | `pb-56-halb-ablations` from `pb-24-calibrate-freeze`, merged back into it, not into `main` alone | One branch per item (OR-03); PB-24 depends on PB-56 | Yes |
 | D15 | `lrt` also failed at 200 VUs (p95 389 ms; Round Robin at the same load 21.6 ms, 0 drops) | Keep 0.2 unswept; drop the 99% rule; sweep at 25% load | Sweep at 1,000/s, and no further attempt: if it fails, 0.2 stays, "not calibrated" | The 50% load was a proposal, not your choice. Acceptance rules unchanged | Yes |
 
 ## Interactive UI
