@@ -133,6 +133,10 @@ func TestPilotScript(t *testing.T) {
 		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
 		{name: "invalid-weak", env: "WEAK=b", diagnostic: "WEAK", exit: 2},
 		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
+		{name: "prometheus-running", env: "MONITORING=prometheus", diagnostic: "Stop the lab's prometheus", exit: 2},
+		{name: "grafana-running", env: "MONITORING=grafana", diagnostic: "Stop the lab's grafana", exit: 2},
+		{name: "monitoring-unknown", env: "MONITORING=error", diagnostic: "Could not determine whether", exit: 2},
+		{name: "unreadable-pmset", env: "PMSET_FAIL=1", exit: 1},
 		{name: "invalid-seed-hex", env: "SEED=0x2", diagnostic: "SEED", exit: 2},
 		{name: "invalid-seed-underscore", env: "SEED=1_000", diagnostic: "SEED", exit: 2},
 		{name: "invalid-seed-leading-zero", env: "SEED=010", diagnostic: "SEED", exit: 2},
@@ -192,6 +196,19 @@ func TestPilotScript(t *testing.T) {
 			}
 			write(scriptPath, script)
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
+			write(filepath.Join(bin, "caffeinate"), []byte(`#!/bin/bash
+set -eu
+[[ $1 == -is && $2 == -w && $3 =~ ^[0-9]+$ ]]
+printf '%s\n' "$*" > "$CALL_LOG.awake"
+exec /bin/sleep 60
+`))
+			write(filepath.Join(bin, "pmset"), []byte(`#!/bin/bash
+set -eu
+[[ "$*" == "-g log" ]]
+[[ -z ${PMSET_FAIL:-} ]] || exit 23
+printf '%s\n' 'PM ASL data store: /var/log/powermanagement' \
+    "2026-11-30 16:40:23 +0700 Sleep                Entering Sleep state due to 'Clamshell Sleep'"
+`))
 			// Exercise the native tee with tostop. A Bash wrapper can reset SIGTTOU.
 			if tc.name != "terminal-tostop" {
 				write(filepath.Join(bin, "tee"), []byte(`#!/bin/bash
@@ -307,7 +324,18 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			calls, err := os.ReadFile(log)
 			if tc.exit == 2 || tc.name == "locked-project" || tc.name == "pilot-results-locked" {
 				if !os.IsNotExist(err) {
-					t.Fatalf("validation reached Docker or curl: %s (%v)", calls, err)
+					t.Fatalf("validation reached lab setup or curl: %s (%v)", calls, err)
+				}
+				if strings.Contains(tc.env, "MONITORING=") {
+					monitor, err := os.ReadFile(log + ".monitor")
+					if err != nil || string(monitor) != "ps\n" {
+						t.Fatalf("expected exactly one read-only monitoring check: %q (%v)", monitor, err)
+					}
+					if _, err := os.Stat(log + ".awake"); !os.IsNotExist(err) {
+						t.Fatalf("caffeinate ran after monitoring refusal: %v", err)
+					}
+				} else if _, err := os.Stat(log + ".monitor"); !os.IsNotExist(err) {
+					t.Fatalf("validation reached the monitoring check: %v", err)
 				}
 				if existingPath != "" {
 					if got, err := os.ReadFile(existingPath); err != nil || string(got) != original {
@@ -361,6 +389,9 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 					t.Errorf("expected no CSV record after failed launch: %v", err)
 				}
 				return
+			}
+			if awake, err := os.ReadFile(log + ".awake"); err != nil || !strings.HasPrefix(string(awake), "-is -w ") {
+				t.Fatalf("missing caffeinate assertion for the pilot PID: %q (%v)", awake, err)
 			}
 			checkPilotEnv(t, runDir, tc.name, weak, trace, tc.k6Exit)
 			checkPilotArtifacts(t, runDir, csvPath, tc.name, trace, string(output), tc.exit)
@@ -420,7 +451,7 @@ func TestPilotK6Script(t *testing.T) {
 			t.Errorf("pilot.js is missing %q", want)
 		}
 	}
-	if !regexp.MustCompile(`scenario.name === 'measure' && res.status === 200[^}]*measuredSuccessDuration.add\(res.timings.duration\)`).Match(script) {
+	if !regexp.MustCompile(`scenario.name === 'measure' && res.status === 200\)\s*\{\s*const tags = \{ class: endpoint.slice\(1\) \};\s*measuredSuccessfulRequests.add\(1, tags\);\s*measuredSuccessDuration.add\(res.timings.duration, tags\)`).Match(script) {
 		t.Error("pilot.js must record durations for measured successes only")
 	}
 	if !regexp.MustCompile(`measure:\s*\{[^}]*startTime: __ENV\.WARMUP`).Match(script) {
@@ -462,6 +493,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		GitCommit      string `json:"git_commit"`
 		ConfigHash     string `json:"config_hash"`
 		StartedAt      string `json:"started_at"`
+		EndedAt        string `json:"ended_at"`
 		ExitCode       int    `json:"k6_exit_code"`
 		Docker         struct {
 			ServerVersion string `json:"server_version"`
@@ -496,6 +528,9 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		manifest.Name != name || manifest.ExitCode != wantExit || manifest.Scenario != wantScenario ||
 		manifest.GitCommit != fmt.Sprintf("%040d", 1) || len(manifest.ConfigHash) != 64 {
 		t.Errorf("invalid run identity or exit code:\n%s", contents)
+	}
+	if _, err := time.Parse(time.RFC3339, manifest.EndedAt); err != nil || manifest.EndedAt < manifest.StartedAt {
+		t.Errorf("invalid run end: %q", manifest.EndedAt)
 	}
 	if docker := manifest.Docker; docker.ServerVersion != "stub-version" || docker.OS != "Stub \"Docker\"" ||
 		docker.NCPU != 8 || docker.MemTotalBytes != 8589934592 {
@@ -616,16 +651,31 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		t.Errorf("event log = %q; trace:\n%s", got, trace)
 	}
 	var result struct {
-		Samples int      `json:"generator_cpu_samples"`
-		Peak    any      `json:"generator_cpu_peak_pct"`
-		Dropped any      `json:"dropped_share"`
-		Valid   bool     `json:"run_valid"`
-		Reasons []string `json:"invalid_reasons"`
+		Samples      int            `json:"generator_cpu_samples"`
+		Peak         any            `json:"generator_cpu_peak_pct"`
+		Dropped      any            `json:"dropped_share"`
+		Valid        bool           `json:"run_valid"`
+		Reasons      []string       `json:"invalid_reasons"`
+		ClassLatency map[string]any `json:"class_latency"`
+		WorkerCPU    map[string]any `json:"worker_cpu_cores"`
 	}
 	data := read(filepath.Join(runDir, "checks.json"))
 	if err := json.Unmarshal([]byte(data), &result); err != nil || result.Samples != strings.Count(wantSamples, "\n") ||
 		result.Peak != wantPeak || result.Valid != (exit == 0) || (name == "measure-never-started" && result.Dropped != "unavailable") {
 		t.Errorf("unexpected checks: %v, %s", err, data)
+	}
+	if name == "success" {
+		light, ok := result.ClassLatency["light"].(map[string]any)
+		if !ok || light["count"] != 100.0 || light["mean_ms"] != 1.5 ||
+			light["p50_ms"] != 1.0 || light["p95_ms"] != 2.0 || light["p99_ms"] != 3.0 ||
+			result.ClassLatency["cpu"] != "unavailable" || result.ClassLatency["io"] != "unavailable" {
+			t.Errorf("unexpected class latency in checks: %v", result.ClassLatency)
+		}
+		for _, name := range []string{"worker1", "worker2", "worker3"} {
+			if result.WorkerCPU[name] != "unavailable" {
+				t.Errorf("expected missing %s CPU capture, got %v", name, result.WorkerCPU[name])
+			}
+		}
 	}
 	if got := read(filepath.Join(runDir, "k6_cpu.log")); got != wantSamples ||
 		strings.Count(trace, "stats measure\n") != wantStats || strings.Contains(trace, "stats warmup") {
@@ -649,6 +699,8 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		wantReason = "proxy log has no readiness_changed event"
 	case name == "stats-failed", name == "inspect-failed":
 		wantReason = "CPU sampling failed"
+	case name == "unreadable-pmset":
+		wantReason = "sleep check unavailable: could not read pmset -g log"
 	case strings.HasPrefix(name, "stopped-worker"), name == "missing-worker", name == "uninspectable-worker", name == "missing-cpuset":
 		wantReason = "lab check failed"
 	case name == "k6-threshold-failed":
@@ -667,6 +719,14 @@ terminal_signals() {
     PILOT_RAISE_STUB_SIGNALS=yes GORACE=atexit_sleep_ms=0 "$PILOT_SIGNAL_STUB" -test.run='^TestPilotSignalStub$'
 }
 case "$1" in
+    ps)
+        [[ $2 == --filter && $3 == label=com.docker.compose.project=cloudadapt && $4 == --format ]]
+        printf 'ps\n' >> "$CALL_LOG.monitor"
+        case ${MONITORING:-} in
+            prometheus|grafana) printf '%s\n' "$MONITORING" ;;
+            error) exit 76 ;;
+        esac
+        ;;
     compose)
         [[ $2 == -f && $3 == */deploy/compose.yaml ]]
         root=${3%/deploy/compose.yaml}
@@ -715,7 +775,7 @@ case "$1" in
                         printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":0},"measured_successful_requests":{"count":0},"dropped_iterations{scenario:measure}":{"count":0}}}' > "$out"
                         exit 0
                     fi
-                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
+                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3},"measured_successful_requests{class:light}":{"count":100},"measured_successful_requests{class:cpu}":{"count":0},"measured_successful_requests{class:io}":{"count":0},"measured_success_duration{class:light}":{"avg":1.5,"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
                     /bin/sleep 0.25
                     touch "$CALL_LOG.measure"
                     printf 'measure_start\n' >&2

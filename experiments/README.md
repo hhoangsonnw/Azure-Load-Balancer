@@ -34,6 +34,7 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `WARMUP` defaults to `30s` and must be a whole number of seconds written `<n>s` from 30s to 60s (NFR-02).
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
+- `MIX` defaults to `light`. Use `cpu` or `io` for a single class, or `e04` for the seeded three-class mix.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
 - `PROXY_CONFIG` defaults to `config/proxy.compose.json`. `WORKER_CONFIG` defaults to `config/worker.json` and applies to all three workers. Both paths must identify existing repository-relative files under `config/`, including after symlink resolution. Compose mounts them read-only and the pilot hashes their contents.
 - `FAULTS` defaults to empty. Set it to comma-separated `worker<1|2|3>:<on>:<off>` windows. Use non-negative decimal seconds below `DURATION`, `start` to activate after the lab is ready and before k6 starts, or `end` to deactivate after measurement. Each off time must follow its on time, and windows on the same worker cannot overlap. Each named service must match one backend URL in the proxy config. The pilot validates the paths and schedule before starting Docker.
@@ -84,14 +85,16 @@ The runner fixes `MIX=e04`, `TARGET=http://proxy:8080`, `WEAK=none`, and `WARMUP
 Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17):
 
 - Folder `results/raw/<name>/` (replaces flat `results/raw/<name>-*.json` for new runs; existing `pb13-*.json` and `pb16-*.json` stay in place):
-  - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`); `started_at` is taken just before k6 starts.
+  - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`). `started_at` and `ended_at` bracket k6, including warm-up.
     The `load` object always records `faults`, `proxy_config`, and `worker_config` as strings so the pilot's inputs can be reused.
   - `summary.json`: k6 `--summary-export` (raw k6 output).
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
+  - `k6_cpu.log.times`: one UTC timestamp per k6 CPU sample.
   - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
   - `events.jsonl`: run boundaries and observed workload faults merged by time with proxy health events in sequence order, including with passive health off and `FAULTS` empty.
   - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `fallback_rate`, `fallback_flag`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
+    `class_latency` has count, mean, P50, P95, and P99 in milliseconds for successful measured requests of each class. `worker_cpu_cores` averages each worker's CPU usage between measured-phase Docker stats snapshots.
   - `fallback.json` for HALB runs targeting the proxy: start and end measured-phase snapshots of routing decisions and fallback choices.
 - Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
   `run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash`
@@ -120,6 +123,8 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - Generator CPU: ANY sample > 80% of k6's CPUs, limit = 80 * number of CPUs in k6's applied cpuset (160 for "0,1"; exactly 160 is valid) (NFR-01).
   - No generator CPU sample at all (not measured).
   - CPU sampling failed while measuring, even if earlier samples were captured.
+  - A measured-phase CPU sample gap exceeds 10 seconds, including from measurement start to the first sample and from the last sample to measurement end.
+  - The Mac entered sleep while k6 ran, or the `pmset -g log` check failed. The pilot holds a `caffeinate` assertion through cleanup.
   - Dropped share: `dropped / (attempts + dropped) > 0.01` (exactly 1% is valid; compared with integers) (NFR-01).
   - k6 exit code not 0 (includes exit 99 when fewer than 10,000 successful requests were recorded in measurement).
   - Lab check failed (the PB-16 checks: a service not running, a container missing, an empty cpuset).
@@ -291,3 +296,31 @@ requires exactly one commit across valid attempts and consistent hashes per
 proxy and worker config pair for an overall `PASS`.
 The scorer also requires `load.target` to be `http://proxy:8080` and `load.weak`
 to be `none` on valid attempts.
+
+## PB-24 calibration
+
+Preview the commands. Climb attempts and the sweep rate depend on earlier results.
+
+```sh
+python3 experiments/analysis/pb24.py run all --dry-run
+```
+
+Start from a clean worktree on one commit. Keep the Mac on AC power with the
+lid open. The driver waits for a 1-minute load below 6 before each pilot. The
+pilot exits 2 before lab setup if monitoring is running or its status is unknown.
+
+```sh
+for stage in pool cost one-worker idle knee reference lrt; do
+  python3 experiments/analysis/pb24.py run "$stage" --prefix pb24 || break
+done
+python3 experiments/analysis/pb24.py values --prefix pb24
+```
+
+Use a fresh prefix for a campaign. The driver refuses existing run names.
+If terminal drops leave a climb's rate at a lower bound, inspect the printed
+CPU and drop evidence. Supply the owner's judgment per affected climb with
+`--saturation pb24-cost-cpu=saturated` or `--saturation pb24-cost-cpu=unsaturated`
+when running `values` (or `run lrt` for the pool E04 climb). The values output
+records that judgment and the run IDs behind each value. If 0.1 and 0.5 tie
+for the lowest LRT median P95 ahead of 0.2, use the owner's
+`--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.

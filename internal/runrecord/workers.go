@@ -29,12 +29,19 @@ type workerResult struct {
 	Periods          any `json:"periods"`
 	ThrottledPeriods any `json:"throttled_periods"`
 	ThrottledTime    any `json:"throttled_time"`
+	CPUCores         any `json:"cpu_cores,omitempty"`
 }
 
 type throttling struct {
 	Periods          *uint64 `json:"periods"`
 	ThrottledPeriods *uint64 `json:"throttled_periods"`
 	ThrottledTime    *uint64 `json:"throttled_time"`
+}
+
+type workerStats struct {
+	throttling
+	read  time.Time
+	usage *uint64
 }
 
 type fallbackSnapshot struct {
@@ -58,7 +65,9 @@ type WorkerSources struct {
 func InitWorkers(path string) error {
 	results := make(map[string]workerResult, len(workerNames))
 	for _, name := range workerNames {
-		results[name] = workerResult{unavailable, unavailable, unavailable, unavailable}
+		results[name] = workerResult{
+			GOMAXPROCS: unavailable, Periods: unavailable, ThrottledPeriods: unavailable, ThrottledTime: unavailable,
+		}
 	}
 	return writeWorkers(path, results)
 }
@@ -166,10 +175,10 @@ func (sources WorkerSources) Capture(measuring context.Context, path string, cap
 	var pending sync.WaitGroup
 	for i, name := range workerNames {
 		pending.Go(func() {
-			start := make(chan throttling, 1)
-			go func() { start <- sources.throttling(measuring, name, "start") }()
+			start := make(chan workerStats, 1)
+			go func() { start <- sources.stats(measuring, name, "start") }()
 			<-measuring.Done()
-			var before throttling
+			var before workerStats
 			select {
 			case before = <-start:
 			default:
@@ -179,12 +188,13 @@ func (sources WorkerSources) Capture(measuring context.Context, path string, cap
 			}
 			gomaxprocs := make(chan any, 1)
 			go func() { gomaxprocs <- sources.gomaxprocs(i) }()
-			after := sources.throttling(context.Background(), name, "end")
+			after := sources.stats(context.Background(), name, "end")
 			results[i] = workerResult{
 				GOMAXPROCS:       <-gomaxprocs,
 				Periods:          workerDelta(name, "periods", before.Periods, after.Periods),
 				ThrottledPeriods: workerDelta(name, "throttled_periods", before.ThrottledPeriods, after.ThrottledPeriods),
 				ThrottledTime:    workerDelta(name, "throttled_time", before.ThrottledTime, after.ThrottledTime),
+				CPUCores:         cpuCores(name, before, after),
 			}
 		})
 	}
@@ -288,16 +298,19 @@ func writeJSON(path string, value any) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-func (sources WorkerSources) throttling(ctx context.Context, name, phase string) throttling {
+func (sources WorkerSources) stats(ctx context.Context, name, phase string) workerStats {
 	id := sources.ids[name]
 	if id == "" {
 		fmt.Fprintf(os.Stderr, "worker capture: %s %s: container unavailable\n", name, phase)
-		return throttling{}
+		return workerStats{}
 	}
 	var stats struct {
 		Read *time.Time `json:"read"`
 		CPU  struct {
 			Throttling throttling `json:"throttling_data"`
+			Usage      struct {
+				Total *uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
 		} `json:"cpu_stats"`
 	}
 	endpoint := "http://docker/containers/" + url.PathEscape(id) + "/stats?stream=false&one-shot=true"
@@ -306,18 +319,34 @@ func (sources WorkerSources) throttling(ctx context.Context, name, phase string)
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "worker capture: %s %s stats: %v\n", name, phase, err)
-		return throttling{}
+		return workerStats{}
 	}
 	// Older Docker engines return a zero timestamp and zero counters for stopped containers.
 	if stats.Read != nil && stats.Read.IsZero() {
 		fmt.Fprintf(os.Stderr, "worker capture: %s %s: no stats sample\n", name, phase)
-		return throttling{}
+		return workerStats{}
 	}
 	data := stats.CPU.Throttling
 	if data.Periods == nil || data.ThrottledPeriods == nil || data.ThrottledTime == nil {
 		fmt.Fprintf(os.Stderr, "worker capture: %s %s: missing throttling counters\n", name, phase)
 	}
-	return data
+	result := workerStats{throttling: data, usage: stats.CPU.Usage.Total}
+	if stats.Read != nil {
+		result.read = *stats.Read
+	}
+	return result
+}
+
+func cpuCores(name string, before, after workerStats) any {
+	elapsed := after.read.Sub(before.read)
+	if before.read.IsZero() || elapsed <= 0 {
+		return nil
+	}
+	delta, ok := workerDelta(name, "cpu_usage", before.usage, after.usage).(uint64)
+	if !ok {
+		return nil
+	}
+	return float64(delta) / float64(elapsed)
 }
 
 func (sources WorkerSources) gomaxprocs(i int) any {

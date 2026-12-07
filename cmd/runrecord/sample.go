@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -70,6 +72,11 @@ func sampleCPU(logPath, cpuPath, container, durationText string, workersPath ...
 }
 
 func measureCPU(measuring context.Context, cpuLog *os.File, container string) error {
+	times, err := os.OpenFile(cpuLog.Name()+".times", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	defer times.Close()
 	running := func() (bool, error) {
 		status, err := exec.CommandContext(measuring, "docker", "inspect", "--format", "{{.State.Running}}", container).Output()
 		if err != nil {
@@ -85,6 +92,7 @@ func measureCPU(measuring context.Context, cpuLog *os.File, container string) er
 			return err
 		}
 		sample, err := exec.CommandContext(measuring, "docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}", container).Output()
+		stamp := time.Now().UTC()
 		if measuring.Err() != nil {
 			break
 		}
@@ -98,7 +106,15 @@ func measureCPU(measuring context.Context, cpuLog *os.File, container string) er
 		if err != nil || !active {
 			return err
 		}
-		if _, err := cpuLog.Write(sample); err != nil {
+		value, percent := strings.CutSuffix(strings.TrimSpace(string(sample)), "%")
+		number, err := strconv.ParseFloat(value, 64)
+		if !percent || err != nil || !(number >= 0) || math.IsInf(number, 0) {
+			return fmt.Errorf("invalid k6 CPU sample %q", sample)
+		}
+		if _, err := fmt.Fprintln(cpuLog, value+"%"); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(times, stamp.Format(time.RFC3339Nano)); err != nil {
 			return err
 		}
 	}
