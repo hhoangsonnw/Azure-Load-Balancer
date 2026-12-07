@@ -500,6 +500,43 @@ def host_ready():
     return (True,"ready") if ac and load < 6 else (False,"waiting for AC Power" if not ac else f"waiting for 1-minute load below 6 (now {load:g})")
 
 
+def wait_for_pilot(args, *, cwd, env, stdout=None, stderr=None):
+    process = None
+    received = []
+    forwarded = []
+    previous = {}
+
+    def relay(signum):
+        if process is not None and process.poll() is None and not forwarded:
+            forwarded.append(signum)
+            try:
+                os.killpg(process.pid, signum)
+            except ProcessLookupError:
+                pass
+
+    def forward(signum, frame):
+        if not received:
+            received.append(signum)
+        relay(received[0])
+
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        previous[signum] = signal.signal(signum, forward)
+    try:
+        process = subprocess.Popen(args, cwd=cwd, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
+        if received:
+            relay(received[0])
+        while True:
+            try:
+                result = process.wait()
+                break
+            except InterruptedError:
+                continue
+        return result, received[0] if received else None
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
 def execute(command, env):
     pilot=os.environ.get("PILOT_COMMAND", "experiments/pilot.sh")
     args=shlex.split(pilot)+[command["id"]]
@@ -511,43 +548,11 @@ def execute(command, env):
     if log.exists() or log.with_name(log.name+".driver.log").exists():
         raise FileExistsError(f"refusing to overwrite existing run folder or driver log for {command['id']}")
     with (log.parent/(command["id"]+".driver.log")).open("w") as output:
-        process = None
-        received = []
-        forwarded = []
-        previous = {}
-
-        def relay(signum):
-            if process is not None and process.poll() is None and not forwarded:
-                try:
-                    os.killpg(process.pid, signum)
-                except ProcessLookupError:
-                    pass
-                forwarded.append(signum)
-
-        def forward(signum, frame):
-            if not received:
-                received.append(signum)
-            relay(received[0])
-
-        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            previous[signum] = signal.signal(signum, forward)
-        try:
-            process = subprocess.Popen(args, cwd=env["root"], env=child, stdout=output,
-                                       stderr=subprocess.STDOUT, start_new_session=True)
-            if received:
-                relay(received[0])
-            while True:
-                try:
-                    result = process.wait()
-                    break
-                except InterruptedError:
-                    continue
-            if received:
-                raise InterruptedError(f"pilot interrupted by signal {received[0]}")
-            return result
-        finally:
-            for signum, handler in previous.items():
-                signal.signal(signum, handler)
+        result, interrupted = wait_for_pilot(args, cwd=env["root"], env=child, stdout=output,
+                                             stderr=subprocess.STDOUT)
+        if interrupted:
+            raise InterruptedError(f"pilot interrupted by signal {interrupted}")
+        return result
 
 
 def run_stage(stage, root, results, prefix, match):
