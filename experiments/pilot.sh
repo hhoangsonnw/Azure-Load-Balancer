@@ -189,7 +189,7 @@ while read -r image service; do
     case $service in
         prometheus|grafana) fail 2 "Stop the lab's $service container before starting a pilot" ;;
     esac
-    if [[ ${image%%@*} =~ (^|/)(prom/prometheus|grafana/grafana)(:[^/]+)?$ ]]; then
+    if [[ ${image%%@*} =~ (^|/)((prom|prometheus)/prometheus|grafana/grafana(-oss|-enterprise)?)(:[^/]+)?$ ]]; then
         fail 2 "Stop the running $image container before starting a pilot"
     fi
 done <<< "$monitoring"

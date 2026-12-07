@@ -145,6 +145,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "foreign-grafana-enterprise-running", env: "FOREIGN_IMAGE=grafana/grafana-enterprise:latest", diagnostic: "grafana/grafana-enterprise", exit: 2},
 		{name: "foreign-k6-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/k6:latest"},
 		{name: "foreign-quay-prometheus-running", env: "FOREIGN_IMAGE=quay.io/prometheus/prometheus:v3.16.0", diagnostic: "quay.io/prometheus/prometheus", exit: 2},
+		{name: "foreign-node-exporter-running", env: "FOREIGN_IMAGE=prom/node-exporter:latest"},
 		{name: "unreadable-pmset", env: "PMSET_FAIL=1", exit: 1},
 		{name: "sleep-warmup", env: "POWER_EVENT=17:00:15", exit: 1},
 		{name: "sleep-last-second", env: "POWER_EVENT=17:01:30", exit: 1},
