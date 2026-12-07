@@ -85,9 +85,9 @@ func TestWorkersJSONMeasuredPhaseDelta(t *testing.T) {
 			switch req.URL.Path {
 			case "/containers/first/stats":
 				if measuring.Err() == nil {
-					return captureResponse(200, `{"cpu_stats":{"throttling_data":{"periods":100,"throttled_periods":8,"throttled_time":73000000000000000}}}`), nil
+					return captureResponse(200, `{"read":"2026-12-07T01:00:00Z","cpu_stats":{"cpu_usage":{"total_usage":3000000000},"throttling_data":{"periods":100,"throttled_periods":8,"throttled_time":73000000000000000}}}`), nil
 				}
-				return captureResponse(200, `{"cpu_stats":{"throttling_data":{"periods":110,"throttled_periods":8,"throttled_time":73000000000000001}}}`), nil
+				return captureResponse(200, `{"read":"2026-12-07T01:00:02Z","cpu_stats":{"cpu_usage":{"total_usage":4500000000},"throttling_data":{"periods":110,"throttled_periods":8,"throttled_time":73000000000000001}}}`), nil
 			case "/containers/second/stats":
 				if measuring.Err() == nil {
 					return captureResponse(200, `{"cpu_stats":{"throttling_data":{"periods":2,"throttled_periods":0,"throttled_time":0}}}`), nil
@@ -145,9 +145,9 @@ func TestWorkersJSONMeasuredPhaseDelta(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]workerResult{
-		"worker1": {float64(2), float64(10), float64(0), float64(1)},
-		"worker2": {float64(1), unavailable, float64(0), unavailable},
-		"worker3": {unavailable, unavailable, unavailable, unavailable},
+		"worker1": {float64(2), float64(10), float64(0), float64(1), 0.75},
+		"worker2": {float64(1), unavailable, float64(0), unavailable, nil},
+		"worker3": {unavailable, unavailable, unavailable, unavailable, nil},
 	}
 	if len(results) != len(want) {
 		t.Fatalf("workers.json = %s", data)

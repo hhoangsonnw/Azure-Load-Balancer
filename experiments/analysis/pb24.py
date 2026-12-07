@@ -1,0 +1,583 @@
+"""Run and score the PB-24 pilot calibration stages."""
+import argparse
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import json
+import os
+from pathlib import Path
+import random
+import re
+import shlex
+from statistics import median
+import subprocess
+import sys
+import time
+
+from pb50 import host_ready
+from runs import read_runs
+
+ROOT = Path(__file__).resolve().parents[2]
+RESULTS = "results/pilot"
+CONFIG = "config/pb50/proxy-f5-c2000.json"
+CLASSES = ("light", "cpu", "io")
+FACTORS = ("0.1", "0.2", "0.5")
+TARGETS = {"pool": "http://proxy:8080", "worker1": "http://worker1:8080"}
+CLIMBS = {
+    "pool": [("pool-light", "light", "pool", "none"), ("pool-e04", "e04", "pool", "none")],
+    "cost": [(f"cost-{cls}", cls, "worker1", "none") for cls in CLASSES],
+    "one-worker": [("worker-none", "e04", "worker1", "none"), ("worker-weak", "e04", "worker1", "a")],
+    "knee": [("knee", "e04", "worker1", "none")],
+}
+STAGES = ("pool", "cost", "one-worker", "idle", "knee", "reference", "lrt")
+ATTEMPT_LINE = re.compile(r"run_id=([a-z0-9-]+) rate=([0-9]+) duration=([0-9]+s) (PASS|FAIL)(?: .*)?")
+
+
+def identifier(value):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", value):
+        raise argparse.ArgumentTypeError("expected [a-z0-9][a-z0-9-]*")
+    return value
+
+
+def decimal(value):
+    result = Decimal(str(value))
+    if not result.is_finite() or result < 0:
+        raise ValueError(f"expected a non-negative number, got {value}")
+    return result
+
+
+def round_half_up(value, unit="1"):
+    return decimal(value).quantize(Decimal(unit), rounding=ROUND_HALF_UP)
+
+
+def duration(rate):
+    # Same 10,500-request buffer and 60-second floor as the PB-54 climb.
+    return 10 * ((max(60, (10500 + rate - 1) // rate) + 9) // 10)
+
+
+def attempts_for(name, rate):
+    first = f"{name}-{rate}"
+    return (first, f"{first}-r2", f"{first}-r3")
+
+
+def pilot_env(name, rate, seconds, mix, target, weak, vus, config, seed=1, policy="rr"):
+    return {
+        "RESULTS": RESULTS, "SCENARIO": name, "RATE": str(rate), "DURATION": f"{seconds}s",
+        "MIX": mix, "TARGET": TARGETS[target], "WEAK": weak, "VUS": str(vus),
+        "PROXY_CONFIG": config, "WORKER_CONFIG": "config/worker.json",
+        "SEED": str(seed), "POLICY": policy, "WARMUP": "30s", "MIN_SUCCESS": "10000",
+        "FAULTS": "", "ASSIGNMENT_LOG": "false",
+    }
+
+
+def pilot_cmd(name):
+    return shlex.split(os.environ.get("PILOT_COMMAND", "experiments/pilot.sh")) + [name]
+
+
+def print_pilot(name, env):
+    assignments = [
+        f'{key}="$LRT_RATE"' if key == "RATE" and value == "$LRT_RATE"
+        else f"{key}={shlex.quote(value)}" for key, value in env.items()
+    ]
+    print(" ".join(assignments + [shlex.join(pilot_cmd(name))]))
+
+
+def clean_commit(root):
+    # Pilot output lives in results/, including an append to the tracked CSV.
+    status = subprocess.check_output([
+        "git", "status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)results/**",
+    ], cwd=root, text=True)
+    if status:
+        raise ValueError("PB-24 requires a clean worktree outside results/")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+def wait_for_host():
+    while True:
+        ready, reason = host_ready()
+        if ready:
+            return
+        print(reason, flush=True)
+        time.sleep(5)
+
+
+@dataclass
+class Run:
+    row: dict
+    env: dict
+    checks: dict
+
+    @property
+    def name(self):
+        return self.row["run_id"]
+
+    @property
+    def valid(self):
+        return self.row["run_valid"] == "true"
+
+    def class_stat(self, cls, field):
+        stats = self.checks.get("class_latency", {}).get(cls)
+        if not isinstance(stats, dict) or field not in stats:
+            raise ValueError(f"{self.name}: missing {cls} {field}")
+        try:
+            return decimal(stats[field])
+        except (ValueError, InvalidOperation) as error:
+            raise ValueError(f"{self.name}: invalid {cls} {field}") from error
+
+    def check_load(self, planned):
+        fields = {
+            "RATE": "rate_per_s", "DURATION": "duration", "MIX": "mix", "TARGET": "target",
+            "WEAK": "weak", "VUS": "vus", "PROXY_CONFIG": "proxy_config", "WORKER_CONFIG": "worker_config",
+            "SEED": "seed", "POLICY": "policy", "WARMUP": "warmup", "MIN_SUCCESS": "min_success", "FAULTS": "faults",
+        }
+        if (self.env.get("scenario") != planned["SCENARIO"] or self.row["scenario"] != planned["SCENARIO"]
+                or any(str(self.env["load"].get(field)) != planned[key] for key, field in fields.items())):
+            raise ValueError(f"{self.name}: recorded load differs from the PB-24 command")
+        if self.row["offered_rps"] != int(planned["RATE"]):
+            raise ValueError(f"{self.name}: offered rate differs from the PB-24 command")
+
+    def require_successes(self):
+        if not self.valid or not isinstance(self.row["successes"], int) or self.row["successes"] < 10000:
+            raise ValueError(f"{self.name}: need a valid run with at least 10000 successes")
+
+    def generator_evidence(self):
+        return {
+            "run_id": self.name,
+            "generator_cpu_peak_pct": self.checks.get("generator_cpu_peak_pct", "unavailable"),
+            "generator_cpu_limit_pct": self.checks.get("generator_cpu_limit_pct", "unavailable"),
+            "dropped": self.row["dropped"] if isinstance(self.row["dropped"], int) else "unavailable",
+            "worker_cpu_cores": self.checks.get("worker_cpu_cores", {}),
+        }
+
+
+class Records:
+    def __init__(self, root):
+        self.root = root
+        self.results = root / RESULTS
+        self.commit = None
+
+    def rows(self):
+        try:
+            return read_runs(self.results / "runs.csv")
+        except FileNotFoundError:
+            return []
+
+    def read(self, name, planned=None):
+        rows = [row for row in self.rows() if row["run_id"] == name]
+        if len(rows) != 1:
+            raise ValueError(f"{name}: expected one CSV row, found {len(rows)}")
+        row = rows[0]
+        folder = self.results / name
+        env = json.loads((folder / "env.json").read_text())
+        checks = json.loads((folder / "checks.json").read_text(), parse_float=Decimal)
+        commit = env.get("git_commit")
+        if (env.get("name") != name or not isinstance(commit, str) or not commit
+                or row["git_commit"] != commit or row["run_valid"] not in ("true", "false")
+                or checks.get("run_valid") is not (row["run_valid"] == "true")):
+            raise ValueError(f"{name}: run record disagrees with runs.csv")
+        if self.commit is None:
+            self.commit = commit
+        if commit != self.commit:
+            raise ValueError(f"{name}: git_commit {commit} differs from {self.commit}")
+        run = Run(row, env, checks)
+        if planned is not None:
+            run.check_load(planned)
+        return run
+
+    def refuse_existing(self, names, climbs=()):
+        paths = {path.name for path in self.results.iterdir()} if self.results.is_dir() else set()
+        taken = paths | {row["run_id"] for row in self.rows()}
+        for name in names:
+            if name in taken:
+                raise FileExistsError(f"refusing existing run {name}")
+        for name in climbs:
+            pattern = re.compile(re.escape(name) + r"-(?:[0-9]+(?:-r[23])?|climb\.log)")
+            if any(pattern.fullmatch(entry) for entry in taken):
+                raise FileExistsError(f"refusing existing climb or run for {name}")
+
+    def pilot(self, name, env):
+        self.refuse_existing((name,))
+        wait_for_host()
+        if clean_commit(self.root) != self.commit:
+            raise ValueError(f"{name}: git_commit changed during stage")
+        result = subprocess.run(pilot_cmd(name), cwd=self.root, env=dict(os.environ, **env))
+        if result.returncode in (129, 130, 143):
+            raise SystemExit(result.returncode)
+        if result.returncode < 0:
+            raise SystemExit(128 - result.returncode)
+        run = self.read(name, env)
+        if result.returncode != 0 and run.valid:
+            raise ValueError(f"{name}: pilot exited {result.returncode} despite a valid record")
+        return run
+
+
+def verdict(run, idle):
+    labels = []
+    if not run.valid:
+        labels.append(f"invalid: {run.row['invalid_reason']}")
+    a, s = run.row["attempts"], run.row["successes"]
+    if not isinstance(a, int) or not isinstance(s, int):
+        labels.append("successes/attempts unavailable")
+    else:
+        if s < 10000:
+            labels.append("successes below 10000")
+        if a <= 0 or s * 100 < a * 99:
+            labels.append("success share below 99%")
+    knee = []
+    if idle is not None:
+        for cls, limit in idle.items():
+            p95 = run.class_stat(cls, "p95_ms")
+            if p95 > 2 * limit:
+                knee.append(f"{cls} p95 {p95} ms exceeds twice idle ({2 * limit} ms)")
+    return labels, knee
+
+
+def climb(records, name, mix, target, weak, vus, config, idle=None, dry_run=False):
+    if dry_run:
+        print("# Each rate from 100 requests/s in steps of 100; after a failure, run both retries.")
+        print_pilot(f"{name}-<rate>[-r2|-r3]", pilot_env(
+            name, "<rate>", "<measured-seconds>", mix, target, weak, vus, config))
+        return
+    records.refuse_existing((), (name,))
+    records.results.mkdir(parents=True, exist_ok=True)
+    with (records.results / f"{name}-climb.log").open("x") as log:
+        def emit(line):
+            print(line, flush=True)
+            print(line, file=log, flush=True)
+
+        emit("Pass criterion: valid, >=10000 successes, >=99% success, and within any idle P95 limits.")
+        rate = 100
+        sustainable = None
+        while True:
+            seconds = duration(rate)
+            env = pilot_env(name, rate, seconds, mix, target, weak, vus, config)
+            passes = 0
+            for index, attempt in enumerate(attempts_for(name, rate)):
+                try:
+                    run = records.pilot(attempt, env)
+                    base, knee = verdict(run, idle)
+                except (OSError, ValueError, SystemExit, KeyboardInterrupt) as error:
+                    emit(f"run_id={attempt} rate={rate} duration={seconds}s ERROR {error}")
+                    emit("sustainable_rate=unavailable")
+                    raise
+                result = "PASS" if not base and not knee else "FAIL"
+                passes += result == "PASS"
+                reasons = "; ".join(base + knee) or "criteria met"
+                emit(f"run_id={attempt} rate={rate} duration={seconds}s {result} {reasons}")
+                if index == 0 and passes:
+                    break
+            if passes < (1 if index == 0 else 2):
+                break
+            sustainable = rate
+            rate += 100
+        emit(f"sustainable_rate={sustainable if sustainable is not None else 'none'}")
+
+
+def climb_command(name, mix, target, weak, vus, idle_run=None):
+    args = ["experiments/climb.sh", name, "pb24", "--mix", mix, "--target", target,
+            "--weak", weak, "--vus", str(vus), "--proxy-config", CONFIG]
+    if idle_run is not None:
+        args += ["--idle-run", idle_run]
+    return args
+
+
+def idle_run(records, prefix):
+    name = f"{prefix}-idle"
+    run = records.read(name, pilot_env(name, 20, duration(20), "e04", "worker1", "none", 50, CONFIG))
+    run.require_successes()
+    return run, {cls: run.class_stat(cls, "p95_ms") for cls in CLASSES}
+
+
+def replay_climb(records, name, mix, target, weak, idle=None):
+    log = (records.results / f"{name}-climb.log").read_text().splitlines()
+    steps = defaultdict(list)
+    vus = 50 if target == "pool" else 200
+    for line in log:
+        if not line.startswith("run_id="):
+            continue
+        match = ATTEMPT_LINE.fullmatch(line)
+        if match is None:
+            raise ValueError(f"{name}: incomplete or malformed climb log")
+        attempt, rate, seconds, status = match.groups()
+        rate = int(rate)
+        if seconds != f"{duration(rate)}s":
+            raise ValueError(f"{attempt}: unexpected duration in climb log")
+        entries = steps[rate]
+        ids = attempts_for(name, rate)
+        if len(entries) >= len(ids) or attempt != ids[len(entries)]:
+            raise ValueError(f"{name}: out-of-order attempt {attempt}")
+        run = records.read(attempt, pilot_env(name, rate, duration(rate), mix, target, weak, vus, CONFIG))
+        base, knee = verdict(run, idle)
+        passed = not base and not knee
+        if passed != (status == "PASS"):
+            raise ValueError(f"{attempt}: run record disagrees with climb verdict")
+        entries.append((run, passed, not base and bool(knee)))
+
+    sustainable = 0
+    passing = []
+    if not steps:
+        raise ValueError(f"{name}: no recorded climb attempts")
+    for index, (rate, entries) in enumerate(steps.items(), 1):
+        if rate != 100 * index or len(entries) != (1 if entries[0][1] else 3):
+            raise ValueError(f"{name}: incomplete climb at {rate} requests/s")
+        successes = [run for run, passed, _ in entries if passed]
+        passed = len(successes) >= (1 if len(entries) == 1 else 2)
+        if passed:
+            sustainable, passing = rate, successes
+        if passed == (index == len(steps)):
+            raise ValueError(f"{name}: expected the climb to end on its first failing step")
+    if not log or log[-1] != f"sustainable_rate={sustainable or 'none'}":
+        raise ValueError(f"{name}: missing or inconsistent sustainable_rate")
+    return sustainable, passing, entries
+
+
+def usable_climb(name, replay, judgments):
+    rate, passing, end = replay
+    failed = [run.generator_evidence() for run, passed, _ in end if not passed]
+    evidence = json.dumps(failed, default=float)
+    over_limit = any(
+        isinstance(sample["generator_cpu_peak_pct"], (Decimal, int))
+        and isinstance(sample["generator_cpu_limit_pct"], (Decimal, int))
+        and sample["generator_cpu_peak_pct"] > sample["generator_cpu_limit_pct"]
+        for sample in failed
+    )
+    dropped = any(isinstance(sample["dropped"], int) and sample["dropped"] > 0 for sample in failed)
+    decision = judgments.get(name)
+    if over_limit or (dropped and decision == "unsaturated"):
+        raise ValueError(f"{name}: {rate} requests/s is a lower bound; generator limited. {evidence}")
+    if dropped and decision is None:
+        raise ValueError(f"{name}: {rate} requests/s is a lower bound pending owner saturation decision; "
+                         f"supply --saturation {name}=saturated|unsaturated. {evidence}")
+    if not rate:
+        raise ValueError(f"{name}: no sustainable rate; {evidence}")
+    return {
+        "rate_rps": rate, "runs": [run.name for run in passing],
+        "terminal_failures": failed, "owner_saturation_decision": decision,
+    }
+
+
+def pool_e04(records, prefix, judgments):
+    name = f"{prefix}-pool-e04"
+    rate = usable_climb(name, replay_climb(records, name, "e04", "pool", "none"), judgments)
+    return rate["rate_rps"] // 2
+
+
+def fixed_stage(stage, prefix, sweep_rate=None):
+    if stage == "idle":
+        name = f"{prefix}-idle"
+        yield name, pilot_env(name, 20, duration(20), "e04", "worker1", "none", 50, CONFIG)
+    if stage == "reference":
+        for cls in CLASSES:
+            name = f"{prefix}-reference-{cls}"
+            yield name, pilot_env(name, 20, duration(20), cls, "pool", "none", 50, CONFIG)
+    if stage == "lrt":
+        for seed in range(1, 6):
+            order = list(FACTORS)
+            random.Random(seed).shuffle(order)
+            for factor in order:
+                name = f"{prefix}-lrt-a{factor[-1]}-s{seed}"
+                yield name, pilot_env(name, sweep_rate, 60, "e04", "pool", "none", 50,
+                                      f"config/pb24/proxy-lrt-{factor}.json", seed, "lrt")
+
+
+def validate_judgments(prefix, judgments):
+    known = {f"{prefix}-{suffix}" for group in CLIMBS.values() for suffix, *_ in group}
+    if set(judgments) - known:
+        raise ValueError(f"unknown climbs in --saturation: {', '.join(sorted(set(judgments) - known))}")
+
+
+def run_stage(records, stage, prefix, judgments, dry_run):
+    stages = STAGES if stage == "all" else (stage,)
+    if not dry_run:
+        records.commit = clean_commit(records.root)
+        scenario_names = {name for s in STAGES for name, _ in fixed_stage(s, prefix)}
+        scenario_names.update(f"{prefix}-{suffix}" for group in CLIMBS.values() for suffix, *_ in group)
+        for row in records.rows():
+            if row["scenario"] in scenario_names and row["git_commit"] != records.commit:
+                raise ValueError(f"{row['run_id']}: git_commit differs from this stage's {records.commit}")
+        fixed = [name for s in stages for name, _ in fixed_stage(s, prefix)]
+        climbs = [f"{prefix}-{suffix}" for s in stages for suffix, *_ in CLIMBS.get(s, ())]
+        records.refuse_existing(fixed, climbs)
+    for stage in stages:
+        if stage in CLIMBS:
+            for suffix, mix, target, weak in CLIMBS[stage]:
+                name = f"{prefix}-{suffix}"
+                vus = 50 if target == "pool" else 200
+                args = climb_command(name, mix, target, weak, vus, f"{prefix}-idle" if stage == "knee" else None)
+                if dry_run:
+                    print(shlex.join(args))
+                    climb(records, name, mix, target, weak, vus, CONFIG, dry_run=True)
+                else:
+                    if clean_commit(records.root) != records.commit:
+                        raise ValueError("git_commit changed during stage")
+                    idle = idle_run(records, prefix)[1] if stage == "knee" else None
+                    climb(records, name, mix, target, weak, vus, CONFIG, idle)
+            continue
+        rate = None
+        if stage == "lrt":
+            rate = "$LRT_RATE" if dry_run else pool_e04(records, prefix, judgments)
+            if dry_run:
+                print(f"# LRT_RATE is half the verified sustainable rate from {prefix}-pool-e04.")
+            elif rate * 60 < 10000:
+                raise ValueError(f"LRT cannot offer 10000 requests at {rate} requests/s in the approved 60s")
+        for name, env in fixed_stage(stage, prefix, rate):
+            if dry_run:
+                print_pilot(name, env)
+            else:
+                run = records.pilot(name, env)
+                run.require_successes()
+                if stage == "reference" and run.class_stat(env["MIX"], "count") < 10000:
+                    raise ValueError(f"{name}: fewer than 10000 class successes")
+
+
+def lrt_winner(sweep, choice):
+    medians = {factor: sweep[factor]["median_p95_ms"] for factor in FACTORS}
+    best = min(medians.values())
+    winners = [factor for factor in FACTORS if medians[factor] == best]
+    if len(winners) == 2 and "0.2" not in winners:
+        if choice not in winners:
+            raise ValueError(f"LRT median P95s (ms) {json.dumps(medians, default=float)}; "
+                             "supply owner's --lrt-tie-choice 0.1 or 0.5")
+        return choice
+    if choice is not None:
+        raise ValueError("--lrt-tie-choice applies only when 0.1 and 0.5 tie below 0.2")
+    return winners[0] if len(winners) == 1 else "0.2"
+
+
+def values(records, prefix, judgments, lrt_tie_choice=None):
+    climbs = {}
+    diagnostics = []
+    knee_replay = None
+    idle, idle_p95 = idle_run(records, prefix)
+    for stage, group in CLIMBS.items():
+        for suffix, mix, target, weak in group:
+            name = f"{prefix}-{suffix}"
+            replay = replay_climb(records, name, mix, target, weak, idle_p95 if stage == "knee" else None)
+            try:
+                climbs[suffix] = usable_climb(name, replay, judgments)
+            except ValueError as error:
+                diagnostics.append(str(error))
+            if stage == "knee":
+                knee_replay = replay
+    if diagnostics:
+        raise ValueError("\n".join(diagnostics))
+
+    _, passing, end = knee_replay
+    knee_runs = [run.name for run, _, knee in end if knee]
+    if len(knee_runs) < 2:
+        raise ValueError(f"{prefix}-knee: terminal step did not exceed twice idle P95 in two valid runs")
+    exemplar = passing[0]
+
+    costs = {
+        cls: max(1, int(round_half_up(Decimal(climbs["cost-light"]["rate_rps"]) / climbs[f"cost-{cls}"]["rate_rps"])))
+        for cls in CLASSES
+    }
+    seconds = int(exemplar.env["load"]["duration"][:-1])
+    units = sum(exemplar.class_stat(cls, "count") / seconds
+                * exemplar.class_stat(cls, "mean_ms") / 1000 * costs[cls] for cls in CLASSES)
+
+    reference = {}
+    for name, env in fixed_stage("reference", prefix):
+        run = records.read(name, env)
+        run.require_successes()
+        cls = env["MIX"]
+        if run.class_stat(cls, "count") < 10000:
+            raise ValueError(f"{name}: fewer than 10000 class successes")
+        reference[cls] = {"ms": float(round_half_up(run.class_stat(cls, "p50_ms"), "0.1")), "run": name}
+
+    sweep_rate = climbs["pool-e04"]["rate_rps"] // 2
+    sweep = {factor: {"runs": [], "p95_ms": []} for factor in FACTORS}
+    for name, env in fixed_stage("lrt", prefix, sweep_rate):
+        run = records.read(name, env)
+        run.require_successes()
+        factor = Path(env["PROXY_CONFIG"]).stem.removeprefix("proxy-lrt-")
+        sweep[factor]["runs"].append(name)
+        sweep[factor]["p95_ms"].append(decimal(run.row["p95_ms"]))
+    for results in sweep.values():
+        p95 = results["p95_ms"]
+        results.update(median_p95_ms=median(p95), spread_p95_ms=max(p95) - min(p95))
+    factor = lrt_winner(sweep, lrt_tie_choice)
+
+    e05 = Decimal("0.7") * (2 * climbs["worker-none"]["rate_rps"] + climbs["worker-weak"]["rate_rps"])
+    return {
+        "git_commit": records.commit,
+        "rr_capacity": {mix: climbs[f"pool-{mix}"] for mix in ("light", "e04")},
+        "cost_units": {cls: {"units": costs[cls], "light": climbs["cost-light"], "class": climbs[f"cost-{cls}"]}
+                       for cls in CLASSES},
+        "concurrent_capacity": {"units": int(round_half_up(units)), "run": exemplar.name,
+                                "last_below_knee": climbs["knee"], "knee_runs": knee_runs,
+                                "idle_run": idle.name, "idle_p95_ms": idle_p95},
+        "reference_latency": reference,
+        "lrt": {"factor": float(factor), "lrt_decay_factor": 0.2, "confound": factor != "0.2",
+                "offered_rps": sweep_rate, "pool_capacity_runs": climbs["pool-e04"]["runs"],
+                "owner_tie_choice": lrt_tie_choice, "factors": sweep},
+        "e05": {"offered_rps": int(round_half_up(e05, "1E+1")),
+                "unweakened": climbs["worker-none"], "weak": climbs["worker-weak"]},
+    }
+
+
+def saturation_options(items):
+    options = {}
+    for item in items:
+        name, _, decision = item.partition("=")
+        if not name or decision not in ("saturated", "unsaturated") or name in options:
+            raise ValueError("use --saturation CLIMB=saturated|unsaturated once per climb")
+        options[name] = decision
+    return options
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    stage = commands.add_parser("run")
+    stage.add_argument("stage", choices=(*STAGES, "all"))
+    stage.add_argument("--dry-run", action="store_true")
+    report = commands.add_parser("values")
+    report.add_argument("--lrt-tie-choice", choices=("0.1", "0.5"))
+    for command in (stage, report):
+        command.add_argument("--prefix", default="pb24", type=identifier)
+        command.add_argument("--saturation", action="append", default=[], metavar="CLIMB=DECISION")
+    single = commands.add_parser("climb")
+    single.add_argument("name", type=identifier)
+    single.add_argument("--mix", required=True, choices=(*CLASSES, "e04"))
+    single.add_argument("--target", required=True, choices=TARGETS)
+    single.add_argument("--weak", required=True, choices=("none", "a"))
+    single.add_argument("--vus", required=True, type=int)
+    single.add_argument("--proxy-config", required=True)
+    single.add_argument("--dry-run", action="store_true")
+    limits = single.add_mutually_exclusive_group()
+    limits.add_argument("--idle-run", type=identifier)
+    limits.add_argument("--idle-p95", nargs=3, metavar=("LIGHT", "CPU", "IO"))
+    args = parser.parse_args()
+    records = Records(ROOT)
+    try:
+        if args.command == "climb":
+            if args.vus <= 0:
+                raise ValueError("--vus must be positive")
+            idle = None
+            if args.idle_p95 is not None:
+                idle = dict(zip(CLASSES, map(decimal, args.idle_p95)))
+            if not args.dry_run:
+                records.commit = clean_commit(ROOT)
+                if args.idle_run:
+                    source = records.read(args.idle_run)
+                    source.require_successes()
+                    idle = {cls: source.class_stat(cls, "p95_ms") for cls in CLASSES}
+            climb(records, args.name, args.mix, args.target, args.weak, args.vus,
+                  args.proxy_config, idle, args.dry_run)
+        else:
+            judgments = saturation_options(args.saturation)
+            validate_judgments(args.prefix, judgments)
+            if args.command == "run":
+                run_stage(records, args.stage, args.prefix, judgments, args.dry_run)
+            else:
+                print(json.dumps(values(records, args.prefix, judgments, args.lrt_tie_choice), indent=2, default=float))
+    except (OSError, ValueError, InvalidOperation, KeyError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"pb24: {error}\n")
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

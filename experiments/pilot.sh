@@ -45,11 +45,11 @@ case $WEAK in
     *) fail 2 'WEAK must be none or a' ;;
 esac
 case $MIX in
-    light) ;;
+    light|cpu|io) ;;
     e04)
         [[ ${SEED-1} =~ $decimal_seed ]] || fail 2 'SEED must be 0 or a positive decimal integer without leading zeros for MIX=e04'
         ;;
-    *) fail 2 'MIX must be light or e04' ;;
+    *) fail 2 'MIX must be light, e04, cpu or io' ;;
 esac
 export POLICY=${POLICY:-rr} SEED=${SEED:-1}
 
@@ -85,7 +85,7 @@ compose=(docker compose -f "$root/deploy/compose.yaml")
 compose+=(--project-name cloudadapt)
 lab_started=no
 summary_writable=no
-run_pid= tee_pid= sampler_pid= phases_pid=
+run_pid= tee_pid= sampler_pid= phases_pid= awake_pid=
 phases_launching=no phases_failed=no events_captured=no
 fault_plan=$lock/fault-plan.json
 phase_journal=$lock/phases.jsonl
@@ -162,6 +162,10 @@ cleanup() {
         isolated "${compose[@]}" --profile pilot down --remove-orphans ||
             printf '%s\n' 'Could not remove the pilot containers' >&2
     fi
+    if [[ -n $awake_pid ]]; then
+        kill -TERM "$awake_pid" 2>/dev/null || :
+        wait "$awake_pid" 2>/dev/null || :
+    fi
     rm -f "$runrecord" "$lock/k6-output" "$lock/inspect-error" "$fault_plan" "$phase_journal" "$phases_ready"
     rmdir "$lock"
 }
@@ -178,6 +182,17 @@ check_folder
 identity=$("$runrecord" identity "$root" "$PROXY_CONFIG" "$WORKER_CONFIG") || fail 2 'Invalid run config'
 "$runrecord" fault-plan "$root" "$PROXY_CONFIG" "$DURATION" "$FAULTS" > "$fault_plan" || fail 2 'Invalid fault plan'
 read -r git_commit config_hash <<< "$identity"
+
+monitoring=$(isolated docker ps --filter label=com.docker.compose.project=cloudadapt \
+    --format '{{.Label "com.docker.compose.service"}}') || fail 2 'Could not determine whether Prometheus or Grafana is running'
+while IFS= read -r service; do
+    case $service in
+        prometheus|grafana) fail 2 "Stop the lab's $service container before starting a pilot" ;;
+    esac
+done <<< "$monitoring"
+command -v caffeinate >/dev/null || fail 2 'caffeinate is required to run a pilot'
+"$runrecord" exec caffeinate -is -w "$$" </dev/null >/dev/null &
+awake_pid=$!
 
 services=(proxy worker1 worker2 worker3)
 lab_started=yes
@@ -234,6 +249,11 @@ if [[ $wait_again == yes ]]; then
     # A trap can make wait return before Compose has exited.
     k6_exit_code=0
     wait "$run_pid" || k6_exit_code=$?
+fi
+ended_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+if ! kill -0 "$awake_pid" 2>/dev/null; then
+    printf '%s\n' 'caffeinate exited before the pilot finished' >&2
+    logs_failed=yes
 fi
 run_pid=
 run_exit_status=${signal_status:-$k6_exit_code}
@@ -311,8 +331,8 @@ rate=${RATE#"${RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"min_success":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
-        "$name" "$started_at" "$git_commit" "$config_hash" "$scenario" \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "ended_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"min_success":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+        "$name" "$started_at" "$ended_at" "$git_commit" "$config_hash" "$scenario" \
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
         "$rate" "$WARMUP" "$DURATION" "$vus" "$MIN_SUCCESS" "$TARGET" "$WEAK" "$MIX" \
         "$(json_string "$FAULTS")" "$(json_string "$PROXY_CONFIG")" "$(json_string "$WORKER_CONFIG")" \
