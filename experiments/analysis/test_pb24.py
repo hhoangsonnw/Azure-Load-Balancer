@@ -491,8 +491,8 @@ class PB24Tests(unittest.TestCase):
         records = self.campaign()
         path = records.results / "case-knee-100-r2" / "checks.json"
         original = path.read_text()
-        for field, value in (("count", "3500"), ("mean_ms", "0")):
-            with self.subTest(field=field):
+        for field, value in (("count", "3500"), ("mean_ms", "0"), ("count", True), ("mean_ms", False)):
+            with self.subTest(field=field, value=value):
                 checks = json.loads(original)
                 checks["class_latency"]["light"][field] = value
                 path.write_text(json.dumps(checks))
@@ -687,6 +687,20 @@ class PB24Tests(unittest.TestCase):
             pb24.values(records, "case", {})
         with self.assertRaisesRegex(ValueError, "case-pool-e04: .*generator limited"):
             pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_rejects_cpu_evidence_too_large_for_a_float(self):
+        records = self.campaign()
+        name = "case-pool-e04-800"
+        path = records.results / name / "checks.json"
+        original = path.read_text()
+        for field, value in (("worker_cpu_cores", {"worker2": 10**309}),
+                             ("generator_cpu_peak_pct", 10**309), ("generator_cpu_limit_pct", 10**309)):
+            with self.subTest(field=field):
+                checks = json.loads(original)
+                checks[field] = value
+                path.write_text(json.dumps(checks))
+                with self.assertRaisesRegex(ValueError, f"{name}: malformed CPU telemetry"):
+                    pb24.pool_e04(records, "case-pool-e04", {})
 
     def test_knee_saturation_uses_only_the_lowest_failing_step(self):
         coarse = {"valid": False, "invalid_reason": "system entered sleep", "peak": 161,
@@ -902,23 +916,21 @@ class PB24Tests(unittest.TestCase):
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):
                 pb24.values(records, "case", {}, stage_prefixes={"lrt": prefix})
 
-    def test_lrt_pool_prefix_cannot_restore_the_superseded_rate(self):
+    def test_lrt_sweep_rate_and_evidence_follow_selected_pool_climb(self):
         records = self.campaign(pool_e04=4000)
-        # A different pool climb is usable, but cannot amend the sweep's fixed offered rate.
         records.outcome = lambda _, env: {"successes": 9000} if int(env["RATE"]) > 8000 else {}
         with contextlib.redirect_stdout(io.StringIO()):
             pb24.climb(records, "larger-pool-e04", "e04", "pool", "none", 50, pb24.CONFIG)
-        for name, env in pb24.fixed_stage("lrt", "pb24v200", 2000):
+        for name, env in pb24.fixed_stage("lrt", "larger", 2000):
             records.write(name, env, attempts=120000, successes=120000, class_latency=latencies(8, count=40000))
 
-        with (patch.object(pb24, "Records", return_value=records), patch("sys.argv", [
-            "pb24.py", "values", "--prefix", "case", "--climb-prefix", "pool-e04=larger",
-            "--stage-prefix", "lrt=pb24v200",
-        ]), contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()),
-              self.assertRaises(SystemExit, msg="prefix overrides accepted the superseded 2,000 req/s sweep") as error):
-            pb24.main()
-        self.assertEqual(error.exception.code, 1)
-        self.assertEqual(output.getvalue(), "")
+        names = pb24.climb_names("case", ["pool-e04=larger"])
+        result = pb24.values(records, "case", {}, names=names, stage_prefixes={"lrt": "larger"})
+        self.assertEqual(result["rr_capacity"]["e04"]["rate_rps"], 8000)
+        self.assertEqual(result["lrt"]["offered_rps"], 2000)
+        self.assertEqual(result["lrt"]["pool_capacity_runs"], ["larger-pool-e04-8000"])
+        with self.assertRaisesRegex(ValueError, r"case-lrt-.*: recorded load differs"):
+            pb24.values(records, "case", {}, names=names)
 
     def test_values_rejects_changed_config_content_at_same_paths(self):
         name = "case-reference-cpu"

@@ -3,6 +3,7 @@ import argparse
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -56,7 +57,10 @@ def decimal(value):
 
 
 def is_cpu_number(value):
-    return type(value) in (Decimal, int) and Decimal(value).is_finite()
+    try:
+        return type(value) in (Decimal, int) and math.isfinite(value)
+    except (OverflowError, ValueError):
+        return False
 
 
 def round_half_up(value, unit="1"):
@@ -159,8 +163,11 @@ class Run:
         stats = self.checks.get("class_latency", {}).get(cls)
         if not isinstance(stats, dict) or field not in stats:
             raise ValueError(f"{self.name}: missing {cls} {field}")
+        value = stats[field]
+        if type(value) not in (Decimal, int):
+            raise ValueError(f"{self.name}: invalid {cls} {field}, expected a JSON number")
         try:
-            return decimal(stats[field])
+            return decimal(value)
         except (ValueError, InvalidOperation) as error:
             raise ValueError(f"{self.name}: invalid {cls} {field}") from error
 
@@ -194,13 +201,20 @@ class Run:
         return idle_p95
 
     def generator_evidence(self):
+        peak = self.checks.get("generator_cpu_peak_pct", "unavailable")
+        limit = self.checks.get("generator_cpu_limit_pct", "unavailable")
+        workers = self.checks.get("worker_cpu_cores", {})
+        cores = workers.values() if isinstance(workers, dict) else ()
+        if any(isinstance(value, (Decimal, int, float)) and not is_cpu_number(value)
+               for value in (peak, limit, *cores)):
+            raise ValueError(f"{self.name}: malformed CPU telemetry, expected finite numbers")
         return {
             "run_id": self.name,
             "invalid_reason": self.invalid_reason,
-            "generator_cpu_peak_pct": self.checks.get("generator_cpu_peak_pct", "unavailable"),
-            "generator_cpu_limit_pct": self.checks.get("generator_cpu_limit_pct", "unavailable"),
+            "generator_cpu_peak_pct": peak,
+            "generator_cpu_limit_pct": limit,
             "dropped": self.row["dropped"] if isinstance(self.row["dropped"], int) else "unavailable",
-            "worker_cpu_cores": self.checks.get("worker_cpu_cores", {}),
+            "worker_cpu_cores": workers,
         }
 
 
@@ -463,7 +477,10 @@ def e05_saturated(sample, worker_limit):
 
 def usable_climb(name, replay, judgments, *, pool=False, worker_limit=None):
     rate, passing, end = replay
-    failed = [run.generator_evidence() for run, passed, _ in end if not passed]
+    try:
+        failed = [run.generator_evidence() for run, passed, _ in end if not passed]
+    except ValueError as error:
+        raise ValueError(f"{name}: {rate} requests/s is a lower bound. {error}") from error
     evidence = json.dumps(failed, default=float)
     over_limit = any(
         isinstance(sample["generator_cpu_peak_pct"], (Decimal, int))
@@ -609,7 +626,8 @@ def cpu_measurement(records, run, rate, core_limit):
     samples = [workers.get(worker, {}) for worker in ("worker1", "worker2", "worker3")]
     cores = [sample.get("cpu_cores") if isinstance(sample, dict) else None for sample in samples]
     if not all(is_cpu_number(value) and value >= 0 for value in cores):
-        raise ValueError(f"missing CPU readings or invalid values: {cores}")
+        raise ValueError(f"missing CPU readings or invalid values: {cores}. "
+                         f"Cannot check whether worker1 is above {core_limit} cores.")
     throttled = samples[0].get("throttled_periods")
     if type(throttled) is not int or throttled != 0:
         raise ValueError("worker1 was throttled or its throttled-period count is missing")
