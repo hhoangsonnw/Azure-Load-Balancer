@@ -1,0 +1,17 @@
+proxy-1  | 2026-12-07T17:33:47.863324680Z 2026/12/07 17:33:47 policy=rr seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-07T17:33:47.866667096Z 2026/12/07 17:33:47 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-07T17:33:49.871680625Z {"event":"readiness_changed","time":"2026-12-07T17:33:49.871450166Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2007,"backend":"worker1"}
+proxy-1  | 2026-12-07T17:33:49.871705333Z 2026/12/07 17:33:49 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:33:49.871835083Z {"event":"readiness_changed","time":"2026-12-07T17:33:49.871756958Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2008,"backend":"worker3"}
+proxy-1  | 2026-12-07T17:33:49.871840500Z 2026/12/07 17:33:49 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:33:49.871874666Z 2026/12/07 17:33:49 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:33:51.872708667Z {"event":"readiness_changed","time":"2026-12-07T17:33:51.87259075Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4008,"backend":"worker2"}
+proxy-1  | 2026-12-07T17:33:51.872748459Z 2026/12/07 17:33:51 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:33:52.872681501Z 2026/12/07 17:33:52 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T17:34:20.587936000Z 2026/12/07 17:34:20 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-07T17:34:21.869323167Z 2026/12/07 17:34:21 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-07T17:34:23.875562293Z 2026/12/07 17:34:23 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-07T17:34:36.661082341Z 2026/12/07 17:34:36 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:34:38.869472675Z 2026/12/07 17:34:38 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T17:34:42.662384260Z 2026/12/07 17:34:42 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:34:44.868944678Z 2026/12/07 17:34:44 backend "worker1" CPU metrics read failed
