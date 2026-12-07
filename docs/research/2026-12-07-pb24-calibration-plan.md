@@ -17,7 +17,8 @@ Values from earlier work are marked with their source. A run name is used once; 
 
 ## 2. Pool capacity, Round Robin ([owner] both mixes)
 - Three equal workers through the proxy; `light` climb, then `e04` climb.
-- Climb rule (existing `climb.sh`): start 100 requests/s, step 100; a step passes when the run is valid, has at least 10,000 successes and at least 99% success.
+- A step passes when the run is valid, has at least 10,000 successes and at least 99% success.
+- [owner, EV-191] PB-24 climbs (all sections) go coarse then fine: 100, then +1000 until a step fails; then from the last passing rate in steps of 100, stopping below the coarse rate that failed. The final step, for every refusal and knee rule, is the lowest failing rate. Skipped rates are not tested.
 - [owner] A failing step gets two more runs; two failures of the three end the climb. AC-52 (PB-54) is unchanged.
 - Capacity = highest passing rate. `light` serves E01 to E03; `e04` serves E04.
 - [owner, EV-188] A pool climb is only a lower bound, and is not used, if the generator's CPU was over 80% in its final step. Otherwise a proxy-limited rate counts as pool capacity.
@@ -27,11 +28,12 @@ Values from earlier work are marked with their source. A run name is used once; 
 - One worker, direct (as PB-47), same climb rule, one climb each for `light`, `cpu`, `io`.
 - Cost = light rate / class rate, rounded to an integer; [P] minimum 1, half rounds up.
 - [P] If a climb ends because the generator reached its limit (k6 CPU above 80%, or drops with the worker's CPU not saturated), the rate is only a lower bound: stop and ask the owner.
+- [owner, EV-191] Drops raise that question only if a failing run of the final step did not fail on latency, or dropped more than 1%.
 
 ## 4. Concurrent capacity ([owner] 2x idle P95)
 - [P] One worker, direct, E04 mix. Idle P95 per class: 20 requests/s, 10,000 successes.
-- [P] Climb from 100 requests/s in steps of 100. The knee is the first step where any class's P95 exceeds twice its idle P95 in two of three runs. Per class, because the overall P95 of this mix is set by the I/O requests and would hide CPU queueing.
-- [P] Capacity units = sum over classes of (achieved rate × mean latency in seconds × cost) at the last step below the knee (Little's law), rounded to an integer.
+- [P] Climb with the section 2 steps. The knee is the first step where any class's P95 exceeds twice its idle P95 in two of three runs. Per class, because the overall P95 of this mix is set by the I/O requests and would hide CPU queueing.
+- [P] Capacity units = sum over classes of (achieved rate × mean latency in seconds × cost) at the last step below the knee (Little's law), rounded to an integer. [owner, EV-191] With several passing runs at that step, compute each and take the mean before rounding.
 
 ## 5. Reference latencies ([owner] median, 10,000)
 - Per class, 20 requests/s through the proxy, three equal workers, 10,000 successes.
@@ -47,6 +49,9 @@ Values from earlier work are marked with their source. A run name is used once; 
 - Load = 0.7 × (2 × unweakened rate + weak rate), rounded to the nearest 10 requests/s [P].
 - [owner] Latency is also recorded per request class; all-request P95 stays primary.
 
+## Reruns
+- [owner, EV-191] The idle, reference or sweep stage may each be rerun alone under a new name; a new idle run still requires a new knee climb.
+
 ## 8. Freeze (after PB-56)
 - [P] One primary file for all seven policies (`halb` values, `passive_health`, `lrt_decay`).
 - [P] If the sweep picks a factor other than 0.2, `lrt-decay` gets its own file and hash (one field, `lrt_ewma_alpha`, serves both). This is an exception to "one frozen config_hash" (NFR-04).
@@ -54,4 +59,4 @@ Values from earlier work are marked with their source. A run name is used once; 
 - `config_hash` covers the proxy and worker config files only; the evidence entry also records `git_commit` and the weak-worker overlay.
 
 ## Cost
-Rough, not measured: 5 to 8 hours of unattended lab time, mostly climbs, which can be split by step.
+Rough, not measured. The first estimate (5 to 8 hours) assumed too little: PB-54's three-worker climb alone took 131 runs in steps of 100 (EV-150). Coarse-then-fine climbs (EV-191) cut the run count; the new total is not estimated until the first climb has run.
