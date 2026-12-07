@@ -18,6 +18,8 @@ Values from earlier work are marked with their source. A run name is used once; 
 - Climb rule (existing `climb.sh`): start 100 requests/s, step 100; a step passes when the run is valid, has at least 10,000 successes and at least 99% success.
 - [owner] A failing step gets two more runs; two failures of the three end the climb. AC-52 (PB-54) is unchanged.
 - Capacity = highest passing rate. `light` serves E01 to E03; `e04` serves E04.
+- [owner, EV-188] A pool climb is only a lower bound, and is not used, if the generator's CPU was over 80% in its final step. Otherwise a proxy-limited rate counts as pool capacity.
+- [owner, EV-188] Any climb (all sections) is refused if its final step holds a run invalid for a reason other than load; it is rerun under a new name. Load reasons are: dropped share, fewer than 10,000 successes (k6 exit 99) and generator CPU.
 
 ## 3. Cost units ([owner] per-class one-worker capacity)
 - One worker, direct (as PB-47), same climb rule, one climb each for `light`, `cpu`, `io`.
