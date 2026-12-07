@@ -25,12 +25,14 @@ FACTORS = ("0.1", "0.2", "0.5")
 TARGETS = {"pool": "http://proxy:8080", "worker1": "http://worker1:8080"}
 CLIMBS = {
     "pool": [("pool-light", "light", "pool", "none"), ("pool-e04", "e04", "pool", "none")],
-    "cost": [(f"cost-{cls}", cls, "worker1", "none") for cls in CLASSES],
     "one-worker": [("worker-none", "e04", "worker1", "none"), ("worker-weak", "e04", "worker1", "a")],
     "knee": [("knee", "e04", "worker1", "none")],
 }
-STAGES = ("pool", "cost", "one-worker", "idle", "knee", "reference", "lrt")
+STAGES = ("pool", "one-worker", "idle", "knee", "reference", "lrt")
 FIXED_STAGES = ("idle", "reference", "lrt")
+CPU_SECONDS = 120
+CPU_COST_RATE = 150
+CPU_CHECK_RATE = 1000
 ATTEMPT_LINE = re.compile(r"run_id=([a-z0-9-]+) rate=([0-9]+) duration=([0-9]+s) (PASS|FAIL)(?: .*)?")
 # The load-only invalid reasons from internal/runrecord/record.go.
 LOAD_REASON = re.compile(
@@ -53,6 +55,10 @@ def decimal(value):
     return result
 
 
+def is_cpu_number(value):
+    return type(value) in (Decimal, int) and Decimal(value).is_finite()
+
+
 def round_half_up(value, unit="1"):
     return decimal(value).quantize(Decimal(unit), rounding=ROUND_HALF_UP)
 
@@ -62,8 +68,8 @@ def duration(rate):
     return 10 * ((max(60, (10500 + rate - 1) // rate) + 9) // 10)
 
 
-def attempts_for(name, rate):
-    first = f"{name}-{rate}"
+def attempts_for(name, step):
+    first = f"{name}-{step}"
     return (first, f"{first}-r2", f"{first}-r3")
 
 
@@ -446,7 +452,16 @@ def needs_saturation_decision(run, knee):
     )
 
 
-def usable_climb(name, replay, judgments, *, pool=False):
+def e05_saturated(sample, worker_limit):
+    workers = sample["worker_cpu_cores"]
+    worker = workers.get("worker1") if isinstance(workers, dict) else None
+    peak, limit = sample["generator_cpu_peak_pct"], sample["generator_cpu_limit_pct"]
+    return all(is_cpu_number(value) for value in (worker, peak, limit)) and (
+        worker >= Decimal("0.95") * worker_limit and 0 <= peak <= limit
+    )
+
+
+def usable_climb(name, replay, judgments, *, pool=False, worker_limit=None):
     rate, passing, end = replay
     failed = [run.generator_evidence() for run, passed, _ in end if not passed]
     evidence = json.dumps(failed, default=float)
@@ -456,8 +471,14 @@ def usable_climb(name, replay, judgments, *, pool=False):
         and sample["generator_cpu_peak_pct"] > sample["generator_cpu_limit_pct"]
         for sample in failed
     )
-    dropped = not pool and any(needs_saturation_decision(run, knee) for run, passed, knee in end if not passed)
-    decision = None if pool else judgments.get(name)
+    if worker_limit is not None and not all(e05_saturated(sample, worker_limit) for sample in failed):
+        raise ValueError(f"{name}: {rate} requests/s is a lower bound; each final-step failure needs "
+                         f"worker1 CPU >= {Decimal('0.95') * worker_limit} cores and generator CPU within its limit. "
+                         f"No E05 load derived. {evidence}")
+    dropped = not pool and worker_limit is None and any(
+        needs_saturation_decision(run, knee) for run, passed, knee in end if not passed
+    )
+    decision = None if pool or worker_limit is not None else judgments.get(name)
     if over_limit or (dropped and decision == "unsaturated"):
         raise ValueError(f"{name}: {rate} requests/s is a lower bound; generator limited. {evidence}")
     if dropped and decision is None:
@@ -473,7 +494,7 @@ def usable_climb(name, replay, judgments, *, pool=False):
 
 def pool_e04(records, name, judgments):
     rate = usable_climb(name, replay_climb(records, name, "e04", "pool", "none"), judgments, pool=True)
-    return rate["rate_rps"] // 2
+    return rate["rate_rps"] // 4
 
 
 def fixed_stage(stage, prefix, sweep_rate=None):
@@ -490,7 +511,7 @@ def fixed_stage(stage, prefix, sweep_rate=None):
             random.Random(seed).shuffle(order)
             for factor in order:
                 name = f"{prefix}-lrt-a{factor[-1]}-s{seed}"
-                yield name, pilot_env(name, sweep_rate, 60, "e04", "pool", "none", 50,
+                yield name, pilot_env(name, sweep_rate, 60, "e04", "pool", "none", 200,
                                       f"config/pb24/proxy-lrt-{factor}.json", seed, "lrt")
 
 
@@ -545,7 +566,7 @@ def run_stage(records, stage, prefix, judgments, dry_run, names=None, *, stage_p
             pool_name = names["pool-e04"]
             rate = "$LRT_RATE" if dry_run else pool_e04(records, pool_name, judgments)
             if dry_run:
-                print(f"# LRT_RATE is half the verified sustainable rate from {pool_name}.")
+                print(f"# LRT_RATE is one quarter of the verified sustainable rate from {pool_name} (rounded down).")
             elif rate * 60 < 10000:
                 raise ValueError(f"LRT cannot offer 10000 requests at {rate} requests/s in the approved 60s")
         for name, env in fixed_stage(stage, prefixes[stage], rate):
@@ -570,6 +591,114 @@ def lrt_winner(sweep, choice):
     return winners[0] if len(winners) == 1 else "0.2"
 
 
+def cpu_measurement(records, run, rate, core_limit):
+    if not run.valid:
+        raise ValueError(f"invalid: {run.invalid_reason}")
+    successes, attempts = run.row["successes"], run.row["attempts"]
+    if not isinstance(successes, int) or not isinstance(attempts, int) or successes != attempts:
+        raise ValueError(f"failed requests or missing counts: {successes} successes / {attempts} attempts")
+    expected = rate * CPU_SECONDS
+    if successes < 10000 or abs(successes - expected) * 100 > expected:
+        raise ValueError(f"{successes} successes; need at least 10000 and within 1% of {expected}")
+    try:
+        workers = json.loads((records.results / run.name / "workers.json").read_text(), parse_float=Decimal)
+    except FileNotFoundError:
+        workers = {}
+    if not isinstance(workers, dict):
+        raise ValueError("missing CPU readings")
+    samples = [workers.get(worker, {}) for worker in ("worker1", "worker2", "worker3")]
+    cores = [sample.get("cpu_cores") if isinstance(sample, dict) else None for sample in samples]
+    if not all(is_cpu_number(value) and value >= 0 for value in cores):
+        raise ValueError(f"missing CPU readings or invalid values: {cores}")
+    throttled = samples[0].get("throttled_periods")
+    if type(throttled) is not int or throttled != 0:
+        raise ValueError("worker1 was throttled or its throttled-period count is missing")
+    worker, idle2, idle3 = map(Decimal, cores)
+    background = (idle2 + idle3) / 2
+    if worker > core_limit:
+        raise ValueError(f"worker1 used {worker} cores, above {core_limit}")
+    if worker == 0 or worker < 5 * background:
+        raise ValueError(f"worker1 signal missing or below 5 times background: {worker} versus {background}")
+    net = worker - background
+    return {"run_id": run.name, "successes": successes, "background_cores": background,
+            "net_worker1_cores": net, "cpu_seconds_per_request": net * CPU_SECONDS / successes}
+
+
+def cpu_block_run(records, run_ids, scenario, mix, block, rate, limit, config_hashes):
+    env = pilot_env(scenario, rate, CPU_SECONDS, mix, "worker1", "none", 50, CONFIG, block)
+    rejected = []
+    attempts = attempts_for(scenario, f"b{block}")
+    for name in attempts:
+        if name not in run_ids:
+            failure = f"missing {name}"
+            break
+        run = records.read(name, env, config_hashes=config_hashes)
+        try:
+            sample = cpu_measurement(records, run, rate, limit)
+        except ValueError as error:
+            rejected.append({"run_id": name, "reason": str(error)})
+        else:
+            if rejected:
+                sample["rejected"] = rejected
+            return sample, None
+    else:
+        failure = "third rejection"
+    details = "; ".join(f"{run['run_id']} {run['reason']}" for run in rejected)
+    return None, f"{attempts[0]}: {failure}; stage yields no value for this block" + (f"; {details}" if details else "")
+
+
+def cpu_ratio(numerator, denominator):
+    # Both measurements use 120 seconds. Cancel duration and divide only once.
+    return (numerator["net_worker1_cores"] * denominator["successes"]
+            / (denominator["net_worker1_cores"] * numerator["successes"]))
+
+
+def cpu_cost_values(records, prefix, config_hashes):
+    run_ids = {row["run_id"] for row in records.rows()}
+    measured = {cls: [] for cls in CLASSES}
+    for block in range(1, 6):
+        for cls in CLASSES:
+            run, problem = cpu_block_run(records, run_ids, f"{prefix}-cpucost-{cls}", cls, block,
+                                         CPU_COST_RATE, Decimal("0.7"), config_hashes)
+            if problem:
+                raise ValueError(problem)
+            measured[cls].append(run)
+    costs = {}
+    for cls, runs in measured.items():
+        ratios = [cpu_ratio(run, light) for run, light in zip(runs, measured["light"])]
+        costs[cls] = {"units": max(1, int(round_half_up(median(ratios)))), "runs": runs,
+                      "block_ratios": ratios, "min_ratio": min(ratios), "max_ratio": max(ratios)}
+
+    rate_check = None
+    if any(name.startswith(f"{prefix}-cpurate-") for name in run_ids):
+        rate_check = {"offered_rps": CPU_CHECK_RATE, "blocks": [], "incomplete": []}
+        for block in range(1, 4):
+            runs = {}
+            for mix in ("light", "io", "e04"):
+                try:
+                    run, problem = cpu_block_run(records, run_ids, f"{prefix}-cpurate-{mix}", mix, block,
+                                                 CPU_CHECK_RATE, Decimal("0.85"), config_hashes)
+                except (OSError, ValueError) as error:
+                    run, problem = None, str(error)
+                if problem:
+                    rate_check["incomplete"].append(problem)
+                else:
+                    runs[mix] = run
+            result = {"block": block, "runs": runs}
+            if len(runs) == 3:
+                light, io, mixed = (runs[mix] for mix in ("light", "io", "e04"))
+                result.update(
+                    cpu_150_to_light_1000=cpu_ratio(measured["cpu"][block - 1], light),
+                    io_to_light_1000=cpu_ratio(io, light),
+                    implied_cpu_seconds_per_request=(
+                        mixed["net_worker1_cores"] - 700 * light["cpu_seconds_per_request"]
+                        - 100 * io["cpu_seconds_per_request"]
+                    ) / 200,
+                )
+            rate_check["blocks"].append(result)
+    return costs, rate_check
+
+
 def values(records, prefix, judgments, lrt_tie_choice=None, names=None, *, stage_prefixes=None):
     names = names if names is not None else climb_names(prefix)
     prefixes = dict.fromkeys(FIXED_STAGES, prefix) | (stage_prefixes or {})
@@ -584,7 +713,8 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None, *, stage
             try:
                 replay = replay_climb(records, name, mix, target, weak, idle_p95 if stage == "knee" else None,
                                       idle_name=idle.name if stage == "knee" else None, config_hashes=config_hashes)
-                climbs[suffix] = usable_climb(name, replay, judgments, pool=target == "pool")
+                worker_limit = (Decimal("0.5") if weak == "a" else Decimal("1.0")) if stage == "one-worker" else None
+                climbs[suffix] = usable_climb(name, replay, judgments, pool=target == "pool", worker_limit=worker_limit)
             except ValueError as error:
                 diagnostics.append(str(error))
                 continue
@@ -597,22 +727,28 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None, *, stage
     knee_runs = [run.name for run, _, knee in end if knee]
     if len(knee_runs) < 2:
         raise ValueError(f"{names['knee']}: terminal step did not exceed twice idle P95 in two valid runs")
-    costs = {
-        cls: max(1, int(round_half_up(Decimal(climbs["cost-light"]["rate_rps"]) / climbs[f"cost-{cls}"]["rate_rps"])))
-        for cls in CLASSES
-    }
+    costs, rate_check = cpu_cost_values(records, prefixes.get("cpucost", prefix), config_hashes)
     seconds = duration(climbs["knee"]["rate_rps"])
-    units = mean(sum(run.class_stat(cls, "count") / seconds * run.class_stat(cls, "mean_ms") / 1000
-                     * costs[cls] for cls in CLASSES) for run in passing)
+
+    def capacity(cost_units):
+        total = mean(sum(run.class_stat(cls, "count") * run.class_stat(cls, "mean_ms") * cost_units[cls]
+                         for cls in CLASSES) for run in passing)
+        return int(round_half_up(total / (1000 * seconds)))
 
     reference = {}
     for name, env in fixed_stage("reference", prefixes["reference"]):
         run = records.read(name, env, config_hashes=config_hashes)
         run.require_successes("reference")
         cls = env["MIX"]
-        reference[cls] = {"ms": float(round_half_up(run.class_stat(cls, "p50_ms"), "0.1")), "run": name}
+        reference[cls] = {"ms": round_half_up(run.class_stat(cls, "p50_ms"), "0.1"), "run": name}
+    shared_reference = round_half_up(sum(reference[cls]["ms"] * weight for cls, weight in zip(
+        CLASSES, (Decimal("0.7"), Decimal("0.2"), Decimal("0.1"))
+    )), "0.1")
+    for item in reference.values():
+        item["ms"] = float(item["ms"])
+    flat_costs = dict.fromkeys(CLASSES, 10)
 
-    sweep_rate = climbs["pool-e04"]["rate_rps"] // 2
+    sweep_rate = climbs["pool-e04"]["rate_rps"] // 4
     sweep = {factor: {"runs": [], "p95_ms": []} for factor in FACTORS}
     for name, env in fixed_stage("lrt", prefixes["lrt"], sweep_rate):
         run = records.read(name, env, config_hashes=config_hashes)
@@ -629,12 +765,17 @@ def values(records, prefix, judgments, lrt_tie_choice=None, names=None, *, stage
     return {
         "git_commit": records.commit,
         "rr_capacity": {mix: climbs[f"pool-{mix}"] for mix in ("light", "e04")},
-        "cost_units": {cls: {"units": costs[cls], "light": climbs["cost-light"], "class": climbs[f"cost-{cls}"]}
-                       for cls in CLASSES},
-        "concurrent_capacity": {"units": int(round_half_up(units)), "runs": [run.name for run in passing],
+        "cost_units": costs,
+        "cost_scope": "CPU demand per request at 150 requests/s, relative to light. At higher load, "
+                      "light and io cost less CPU per request, increasing the relative cost of cpu.",
+        **({"cpu_rate_check": rate_check} if rate_check is not None else {}),
+        "concurrent_capacity": {"units": capacity({cls: cost["units"] for cls, cost in costs.items()}),
+                                "runs": [run.name for run in passing],
                                 "last_below_knee": climbs["knee"], "knee_runs": knee_runs,
                                 "idle_run": idle.name, "idle_p95_ms": idle_p95},
         "reference_latency": reference,
+        "ignore_request_class": {"cost_units": flat_costs, "capacity_units": capacity(flat_costs),
+                                 "reference_latency_ms": dict.fromkeys(CLASSES, float(shared_reference))},
         "lrt": {"factor": float(factor), "lrt_decay_factor": 0.2, "confound": factor != "0.2",
                 "offered_rps": sweep_rate, "pool_capacity_runs": climbs["pool-e04"]["runs"],
                 "owner_tie_choice": lrt_tie_choice, "factors": sweep},
@@ -664,9 +805,9 @@ def main():
     for command in (stage, report):
         command.add_argument("--prefix", default="pb24", type=identifier)
         command.add_argument("--climb-prefix", action="append", default=[], metavar="CLIMB=PREFIX",
-                             help="use a different prefix for one climb suffix, e.g. cost-cpu=pb24-retry")
+                             help="use a different prefix for one climb suffix, e.g. knee=pb24-retry")
         command.add_argument("--stage-prefix", action="append", default=[], metavar="STAGE=PREFIX",
-                             help="use a different prefix for idle, reference or lrt")
+                             help="use a different prefix for idle, reference, lrt or (values only) cpucost")
         command.add_argument("--saturation", action="append", default=[], metavar="CLIMB=DECISION")
     single = commands.add_parser("climb")
     single.add_argument("name", type=identifier)
@@ -697,7 +838,8 @@ def main():
                   args.proxy_config, idle, args.dry_run, idle_name=args.idle_run)
         else:
             names = climb_names(args.prefix, args.climb_prefix)
-            stage_prefixes = prefix_overrides(args.stage_prefix, FIXED_STAGES, "stage")
+            prefix_stages = (*FIXED_STAGES, "cpucost") if args.command == "values" else FIXED_STAGES
+            stage_prefixes = prefix_overrides(args.stage_prefix, prefix_stages, "stage")
             judgments = saturation_options(args.saturation)
             unknown = set(judgments) - set(names.values())
             if unknown:
