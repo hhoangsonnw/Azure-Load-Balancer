@@ -16,8 +16,8 @@ const (
 	halbCPUFreshness   = 6 * time.Second
 )
 
-// HALB compares two uniformly sampled backends and falls back to Least Requests
-// when either candidate lacks fresh CPU data.
+// HALB compares two uniformly sampled backends by default and falls back to
+// Least Requests when a candidate lacks fresh CPU data.
 type HALB struct {
 	registry  *Registry
 	config    HALBConfig
@@ -73,25 +73,84 @@ func NewHALB(registry *Registry, seed uint64, config HALBConfig) *HALB {
 
 func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
 	eligible = p.admit(eligible)
-	switch len(eligible) {
-	case 0:
+	if len(eligible) == 0 {
 		return nil, ErrNoEligible
-	case 1:
+	}
+	if p.config.ScoreAllWorkers {
+		if best := p.pickAll(class, eligible); best != nil {
+			return best, nil
+		}
+		return p.pickFallback(class, eligible)
+	}
+	if len(eligible) == 1 {
 		return eligible[0], nil
 	}
 	first, second := p.sampler.draw(eligible)
 	cpuA, ageA, hasCPUA := p.registry.CPU(first.Name)
 	cpuB, ageB, hasCPUB := p.registry.CPU(second.Name)
 	if !hasCPUA || !hasCPUB || ageA > halbCPUFreshness || ageB > halbCPUFreshness {
-		p.fallbacks.Add(1)
-		return p.fallback.Pick(class, eligible)
+		return p.pickFallback(class, eligible)
 	}
 	// Rescaling the weights can change the score order through rounding.
-	a, b := p.scoreCandidates(class, first, second, halbClassWeights(class), cpuA, cpuB, true)
+	a, b := p.scoreCandidates(class, first, second, p.pickWeights(class), cpuA, cpuB, true)
 	if b < a {
 		return second, nil
 	}
 	return first, nil
+}
+
+func (p *HALB) pickFallback(class Class, eligible []*Backend) (*Backend, error) {
+	p.fallbacks.Add(1)
+	return p.fallback.Pick(class, eligible)
+}
+
+// pickAll returns nil if an admitted backend lacks a fresh CPU reading.
+func (p *HALB) pickAll(class Class, eligible []*Backend) *Backend {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	w := p.pickWeights(class)
+	useErrors := p.config.ErrorAwareness
+	samples := make([]struct{ cpu, estimate float64 }, len(eligible))
+	for i, backend := range eligible {
+		cpu, age, ok := p.registry.CPU(backend.Name)
+		if !ok || age > halbCPUFreshness {
+			return nil
+		}
+		samples[i].cpu = cpu
+		if useErrors {
+			samples[i].estimate, useErrors = p.errorEstimate(backend, now)
+		}
+	}
+	if !useErrors {
+		w.error = 0
+	}
+	degraded := p.degraded && useErrors
+
+	var best *Backend
+	var lowest float64
+	tied := 0
+	for i, backend := range eligible {
+		cpu, estimate := samples[i].cpu, samples[i].estimate
+		score := p.score(class, backend, w, cpu, estimate, now)
+		if degraded {
+			score *= 1 + 2*halbErrorTerm(estimate)
+		}
+		if best == nil || score < lowest {
+			best, lowest, tied = backend, score, 1
+		} else if score == lowest {
+			// Replace the current winner with probability 1/tied.
+			tied++
+			p.sampler.mu.Lock()
+			replace := p.sampler.rng.IntN(tied) == 0
+			p.sampler.mu.Unlock()
+			if replace {
+				best = backend
+			}
+		}
+	}
+	return best
 }
 
 // StartSlowStart restarts the admission ramp for a rejoining backend.
@@ -156,13 +215,20 @@ func (p *HALB) Observe(class Class, backend *Backend, latency time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	key := latencyKey{class, backend}
+	key := latencyKey{p.latencyClass(class), backend}
 	now := p.now()
 	sample := float64(latency) / float64(time.Millisecond)
 	if old, ok := p.latencyEstimate(key, now); ok {
 		sample = halbEWMA(sample, old)
 	}
 	p.latencies[key] = halbLatencySample{sample, now}
+}
+
+func (p *HALB) latencyClass(class Class) Class {
+	if p.config.IgnoreRequestClass {
+		return ClassLight
+	}
+	return class
 }
 
 func (p *HALB) ObserveOutcome(outcome Outcome) {
@@ -272,9 +338,20 @@ func halbClassWeights(class Class) halbWeights {
 	}
 }
 
+func (p *HALB) pickWeights(class Class) halbWeights {
+	if p.config.FixedWeights || p.config.IgnoreRequestClass {
+		w := halbWeights{cpu: 0.85 / 3, latency: 1.0 / 3, active: 0.25}
+		if p.config.ErrorAwareness {
+			w.error = 0.40 / 3
+		}
+		return w
+	}
+	return halbClassWeights(class)
+}
+
 func (p *HALB) weights(class Class) halbWeights {
-	w := halbClassWeights(class)
-	if !p.config.ErrorAwareness {
+	w := p.pickWeights(class)
+	if !p.config.ErrorAwareness && w.error != 0 {
 		remaining := 1 - w.error
 		w = halbWeights{cpu: w.cpu / remaining, latency: w.latency / remaining, active: w.active / remaining}
 	}
@@ -304,8 +381,9 @@ func (p *HALB) scoreCandidates(class Class, a, b *Backend, w halbWeights, cpuA, 
 	return scoreA, scoreB
 }
 
-// score uses the weights shared by both candidates while p.mu is held.
+// score uses the weights shared by all candidates while p.mu is held.
 func (p *HALB) score(class Class, backend *Backend, w halbWeights, cpu, estimate float64, now time.Time) float64 {
+	class = p.latencyClass(class)
 	latency := 0.5
 	if sample, ok := p.latencyEstimate(latencyKey{class, backend}, now); ok {
 		latency = halbFraction(sample / p.config.ReferenceLatencyMS.forClass(class))
