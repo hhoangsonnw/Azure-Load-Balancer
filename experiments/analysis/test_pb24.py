@@ -248,6 +248,25 @@ class PB24Tests(unittest.TestCase):
                 self.assertIn(f"{name}: {reason}", str(error))
                 self.assertTrue((records.results / name / "checks.json").is_file())
 
+    def test_non_load_invalid_final_step_refused_for_every_climb_family(self):
+        cases = (
+            ("pool", "light", "pool", "none", 50),
+            ("cost", "cpu", "worker1", "none", 200),
+            ("one-worker", "e04", "worker1", "a", 200),
+            ("knee", "e04", "worker1", "none", 200),
+        )
+        for label, mix, target, weak, vus in cases:
+            with self.subTest(climb=label):
+                reason = "system entered sleep at 2026-11-30T09:40:23Z"
+                records = self.lab(lambda _, env: {"valid": False, "invalid_reason": reason}
+                                   if env["RATE"] == "200" else {})
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(
+                        ValueError, "rerun under a new name"):
+                    pb24.climb(records, f"{label}-case", mix, target, weak, vus, pb24.CONFIG)
+                self.assertTrue((records.results / f"{label}-case-200" / "checks.json").is_file())
+                self.assertTrue((records.results / f"{label}-case-climb.log").read_text().endswith(
+                    "sustainable_rate=unavailable\n"))
+
     def test_values_can_use_a_single_renamed_climb(self):
         records = self.campaign()
         with contextlib.redirect_stdout(io.StringIO()):
@@ -287,6 +306,32 @@ class PB24Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "case-lrt-a1-s1: need a valid run"):
             pb24.values(records, "case", {})
         self.assertTrue(path.is_file())
+
+    def test_invalid_fixed_runs_never_contribute_to_derived_values(self):
+        for name in ("case-idle", "case-reference-cpu", "case-lrt-a1-s1"):
+            with self.subTest(run=name):
+                records = self.campaign()
+                folder = records.results / name
+                checks_path = folder / "checks.json"
+                checks = json.loads(checks_path.read_text())
+                checks["run_valid"] = False
+                checks_path.write_text(json.dumps(checks))
+                rows_path = records.results / "runs.csv"
+                with rows_path.open(newline="") as source:
+                    rows = list(csv.DictReader(source))
+                    fields = rows[0].keys()
+                for row in rows:
+                    if row["run_id"] == name:
+                        row["run_valid"] = "false"
+                with rows_path.open("w", newline="") as destination:
+                    writer = csv.DictWriter(destination, fields)
+                    writer.writeheader()
+                    writer.writerows(rows)
+                with self.assertRaisesRegex(ValueError, f"{name}: need a valid run"):
+                    pb24.values(records, "case", {})
+                self.assertTrue(checks_path.is_file())
+                self.assertEqual(next(row for row in pb24.read_runs(rows_path)
+                                      if row["run_id"] == name)["run_valid"], "false")
 
     def test_dry_run_prints_stages_without_running_and_refuses_existing(self):
         records = self.lab(lambda *_: {})
