@@ -58,6 +58,9 @@ type HALBConfig struct {
 	CostUnits          ClassValues[int]     `json:"cost_units"`
 	ErrorAwareness     bool                 `json:"error_awareness"`
 	SlowStartMS        int                  `json:"slow_start_ms"`
+	FixedWeights       bool                 `json:"fixed_weights,omitempty"`
+	IgnoreRequestClass bool                 `json:"ignore_request_class,omitempty"`
+	ScoreAllWorkers    bool                 `json:"score_all_workers,omitempty"`
 }
 
 type LRTDecayConfig struct {
@@ -299,13 +302,23 @@ func LoadConfig(r io.Reader) (Config, error) {
 func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 	enabled := true
 	slowStart := defaultHALBSlowStartMS
+	var fixedWeights, ignoreRequestClass, scoreAllWorkers bool
 	fields := &struct {
 		ReferenceLatencyMS ClassValues[float64] `json:"reference_latency_ms"`
 		CapacityUnits      int                  `json:"capacity_units"`
 		CostUnits          json.RawMessage      `json:"cost_units"`
 		ErrorAwareness     *bool                `json:"error_awareness"`
 		SlowStartMS        *int                 `json:"slow_start_ms"`
-	}{ErrorAwareness: &enabled, SlowStartMS: &slowStart}
+		FixedWeights       *bool                `json:"fixed_weights"`
+		IgnoreRequestClass *bool                `json:"ignore_request_class"`
+		ScoreAllWorkers    *bool                `json:"score_all_workers"`
+	}{
+		ErrorAwareness:     &enabled,
+		SlowStartMS:        &slowStart,
+		FixedWeights:       &fixedWeights,
+		IgnoreRequestClass: &ignoreRequestClass,
+		ScoreAllWorkers:    &scoreAllWorkers,
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&fields); err != nil {
@@ -319,6 +332,16 @@ func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 	}
 	if fields.ErrorAwareness == nil {
 		return nil, errors.New("error_awareness must be a boolean")
+	}
+	switch {
+	case fields.FixedWeights == nil:
+		return nil, errors.New("fixed_weights must be a boolean")
+	case fields.IgnoreRequestClass == nil:
+		return nil, errors.New("ignore_request_class must be a boolean")
+	case fields.ScoreAllWorkers == nil:
+		return nil, errors.New("score_all_workers must be a boolean")
+	case fixedWeights && (ignoreRequestClass || scoreAllWorkers), ignoreRequestClass && scoreAllWorkers:
+		return nil, errors.New("at most one of fixed_weights, ignore_request_class, and score_all_workers may be true")
 	}
 	if fields.SlowStartMS == nil || *fields.SlowStartMS <= 0 {
 		return nil, errors.New("slow_start_ms must be a positive integer")
@@ -341,11 +364,23 @@ func loadHALBConfig(raw json.RawMessage) (*HALBConfig, error) {
 			return nil, fmt.Errorf("cost_units.%s must be a positive integer", class)
 		}
 	}
+	if ignoreRequestClass {
+		if cost.Light != cost.CPU || cost.Light != cost.IO {
+			return nil, errors.New("ignore_request_class requires equal cost_units for all classes")
+		}
+		ref := fields.ReferenceLatencyMS
+		if ref.Light != ref.CPU || ref.Light != ref.IO {
+			return nil, errors.New("ignore_request_class requires equal reference_latency_ms for all classes")
+		}
+	}
 	return &HALBConfig{
 		ReferenceLatencyMS: fields.ReferenceLatencyMS,
 		CapacityUnits:      fields.CapacityUnits,
 		CostUnits:          cost,
 		ErrorAwareness:     *fields.ErrorAwareness,
 		SlowStartMS:        *fields.SlowStartMS,
+		FixedWeights:       fixedWeights,
+		IgnoreRequestClass: ignoreRequestClass,
+		ScoreAllWorkers:    scoreAllWorkers,
 	}, nil
 }
