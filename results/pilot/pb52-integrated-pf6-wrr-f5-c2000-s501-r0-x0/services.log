@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-07T08:04:51.761953636Z 2026/12/07 08:04:51 policy=wrr seed=501 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-07T08:04:51.766410428Z 2026/12/07 08:04:51 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-07T08:04:51.766426220Z 2026/12/07 08:04:51 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-07T08:04:51.766427636Z 2026/12/07 08:04:51 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T08:04:53.766215845Z 2026/12/07 08:04:53 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-07T08:04:53.766332220Z 2026/12/07 08:04:53 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-07T08:04:53.766408095Z 2026/12/07 08:04:53 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T08:04:55.776580013Z {"event":"readiness_changed","time":"2026-12-07T08:04:55.775994971Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4014,"backend":"worker3"}
+proxy-1  | 2026-12-07T08:04:55.776641971Z 2026/12/07 08:04:55 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T08:04:55.777000096Z {"event":"readiness_changed","time":"2026-12-07T08:04:55.776839388Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4015,"backend":"worker1"}
+proxy-1  | 2026-12-07T08:04:55.777010513Z 2026/12/07 08:04:55 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T08:04:55.777329721Z {"event":"readiness_changed","time":"2026-12-07T08:04:55.77717643Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4015,"backend":"worker2"}
+proxy-1  | 2026-12-07T08:04:55.777345763Z 2026/12/07 08:04:55 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T08:05:27.766752625Z 2026/12/07 08:05:27 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-07T08:05:27.766843958Z 2026/12/07 08:05:27 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-07T08:05:27.766941000Z 2026/12/07 08:05:27 backend "worker3" readiness recovering -> healthy

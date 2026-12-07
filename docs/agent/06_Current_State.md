@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-07 (PB-51 done, `lrt-decay` included, EV-175 and EV-176; PB-50 done and cleaned up, EV-166, EV-172; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
+**Last updated:** 2026-12-07 (PB-52 stage 4 ran, `NOT PASSED`, blocked on OQ-118, EV-181; PB-51 done, `lrt-decay` included, EV-175 and EV-176; PB-50 done and cleaned up, EV-166, EV-172; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-51 is done on `pb-51-latency-baseline` (EV-176; `lrt-decay` included beside `lrt`, EV-175) and awaits the owner's review and merge. Next ready: PB-52 (stage 4, AC-49 and AC-55; depends on PB-23, PB-50 and PB-51, all done); it has no tier yet, so ask the owner for one first (see `routing.md`). Run `lrt-decay` with passive health on there (note in `11_System_Notes.md`). Push or merge only on the owner's word.
+**Next ready item:** none until the owner answers OQ-118. PB-52 is `blocked` on branch `pb-52-integrated-validation` (EV-181): code, tests and the 45-run stage are done; `lrt` and `lrt-decay` read `not shown`. PB-24 depends on PB-52. PB-51 was merged and pushed (EV-177). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -51,3 +51,4 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 | OQ-106 | At 1050 requests/s with 50 VUs every benchmark run dropped requests and two of the first six exceeded 1% (EV-143). Do evaluation runs keep 50 VUs, and what host conditions are required before a run? | PB-24 | None; ask | open |
 | OQ-108 | One burst of dropped requests ends a capacity climb (`pb54-two-4200`, EV-150). Should PB-24's capacity climbs confirm a failing step before ending, and by what written rule? | PB-24 | None; ask | open |
 | OQ-110 | A run that overlaps a Mac sleep can be recorded valid (EV-161). Should the run record detect host sleep and invalidate the run, and by what written rule? | PB-24 | None; ask. Until then keep the lid open and check `pmset -g log` | open |
+| OQ-118 | Stage 4 is `NOT PASSED` only because `lrt` PF2 and `lrt-decay` PF3a and PF3b2 were not exposed (no rejection test fired). Does `f5-c2000` with passive health on enter the freeze for all seven policies with these marked not shown, is something rerun, or something else? | PB-52, PB-24 | None; ask (EV-181) | open |
