@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-12-07 (PB-52 done, `f5-c2000` enters the freeze with three cases `not shown`, EV-181 to EV-183; PB-51 done, `lrt-decay` included, EV-175 and EV-176; PB-50 done and cleaned up, EV-166, EV-172; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-52 is done on `pb-52-integrated-validation` (EV-183) and awaits the owner's review and merge. Next ready: PB-24 (pilot calibration and freeze, AC-27); `routing.md` does not name it, so it is normal tier by default; ask the owner whether to raise it, and the open questions marked PB-24 below need answers. Freeze inputs from PB-52: passive health on with `f5-c2000` (EV-182). Push or merge only on the owner's word.
+**Next ready item:** PB-52 is done (EV-183), merged and pushed (EV-184). Next ready: PB-24 (pilot calibration and freeze, AC-27); `routing.md` does not name it, so it is normal tier by default; ask the owner whether to raise it, and the open questions marked PB-24 below need answers. Freeze inputs from PB-52: passive health on with `f5-c2000` (EV-182). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
