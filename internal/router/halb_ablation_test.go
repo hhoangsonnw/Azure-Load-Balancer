@@ -223,14 +223,15 @@ func TestHALBScoreAllWorkersSelection(t *testing.T) {
 				want, fallbacks := pool[0], uint64(0)
 				if tc.fallback {
 					want, fallbacks = pool[2], 1
+					control := NewHALB(p.registry, 42, testHALBConfig)
+					for _, picker := range []*HALB{control, p} {
+						if got := pickHALBAblation(t, picker, ClassLight, pool[2:]); got != want || picker.Fallbacks() != 0 {
+							t.Fatalf("single worker with score_all_workers=%t: picked %s with %d fallbacks, want %s with zero", picker.config.ScoreAllWorkers, got.Name, picker.Fallbacks(), want.Name)
+						}
+					}
 				}
 				if got := pickHALBAblation(t, p, ClassLight, pool); got != want || p.Fallbacks() != fallbacks {
 					t.Fatalf("picked %s with %d fallbacks, want %s with %d", got.Name, p.Fallbacks(), want.Name, fallbacks)
-				}
-				if tc.fallback {
-					if got := pickHALBAblation(t, p, ClassLight, pool[2:]); got != want || p.Fallbacks() != 2 {
-						t.Fatalf("single stale or missing worker picked %s with %d fallbacks, want %s with 2", got.Name, p.Fallbacks(), want.Name)
-					}
 				}
 			})
 		})

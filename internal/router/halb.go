@@ -76,14 +76,14 @@ func (p *HALB) Pick(class Class, eligible []*Backend) (*Backend, error) {
 	if len(eligible) == 0 {
 		return nil, ErrNoEligible
 	}
+	if len(eligible) == 1 {
+		return eligible[0], nil
+	}
 	if p.config.ScoreAllWorkers {
 		if best := p.pickAll(class, eligible); best != nil {
 			return best, nil
 		}
 		return p.pickFallback(class, eligible)
-	}
-	if len(eligible) == 1 {
-		return eligible[0], nil
 	}
 	first, second := p.sampler.draw(eligible)
 	cpuA, ageA, hasCPUA := p.registry.CPU(first.Name)
