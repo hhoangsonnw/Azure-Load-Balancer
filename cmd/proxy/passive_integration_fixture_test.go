@@ -159,6 +159,7 @@ type integrationProxy struct {
 	server   *httptest.Server
 	client   *http.Client
 	halb     *integrationHALB
+	halbCPU  []float64
 	file     string
 	started  time.Time
 	stop     func()
@@ -275,8 +276,26 @@ type integrationReply struct {
 	err     error
 }
 
+func (p *integrationProxy) enableHALBScoring(t *testing.T, cpu ...float64) {
+	t.Helper()
+	if p.halb == nil {
+		return
+	}
+	p.halbCPU = cpu
+	t.Cleanup(func() {
+		if got := p.halb.Fallbacks(); got != 0 {
+			t.Errorf("HALB fell back to Least Requests %d times, want 0", got)
+		}
+	})
+}
+
 func (p *integrationProxy) request(t *testing.T) integrationReply {
 	t.Helper()
+	// Readiness and recovery waits can advance past HALB's CPU freshness limit.
+	now := time.Now()
+	for i, cpu := range p.halbCPU {
+		p.registry.SetCPU(p.workers[i].name, cpu, now)
+	}
 	id := strconv.FormatUint(p.nextID.Add(1), 10)
 	ctx, cancel := context.WithTimeout(t.Context(), readinessProbeInterval)
 	defer cancel()

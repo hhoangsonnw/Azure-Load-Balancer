@@ -67,9 +67,14 @@ def read_attempt(run, folder):
     valid = checks.get("run_valid") is True
     event_file = (folder / "events.jsonl").is_file()
     env_file = folder / "env.json"
-    env = json.loads(env_file.read_text()) if env_file.is_file() else {}
-    if not isinstance(env, dict):
-        raise ValueError(f"{run['id']} env.json must be an object")
+    try:
+        env = json.loads(env_file.read_text()) if env_file.is_file() else {}
+        if not isinstance(env, dict):
+            raise ValueError("env.json must be an object")
+    except (OSError, ValueError) as exc:
+        if valid:
+            raise ValueError(f"{run['id']} has invalid env.json: {exc}") from exc
+        env = {}
     if valid:
         pb50.validate_run_env(run, env)
         load = env["load"]
@@ -78,14 +83,16 @@ def read_attempt(run, folder):
                       for key, value in expected.items() if load.get(key) != value]
         if mismatches:
             raise ValueError(f"run {run['id']} env.json load mismatch: " + "; ".join(mismatches))
+        for key in ("git_commit", "config_hash"):
+            value = env.get(key)
+            if value is None:
+                raise ValueError(f"{run['id']} env.json missing {key}")
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{run['id']} env.json has invalid {key}")
 
     evidence = {"run_id": run["id"], "folder": recorded, "valid": valid, "event_file": event_file,
                 "exposed": None, "ejections": None, "git_commit": env.get("git_commit"),
                 "config_hash": env.get("config_hash"), "rejections": []}
-    for key in ("git_commit", "config_hash"):
-        value = evidence[key]
-        if value is not None and (not isinstance(value, str) or not value):
-            raise ValueError(f"{run['id']} has invalid {key}")
     if not event_file or not env_file.is_file() or not checks_file.is_file() or not (folder / "summary.json").is_file():
         return evidence, None
 
@@ -97,8 +104,10 @@ def read_attempt(run, folder):
             return evidence, None
         evidence["exposed"] = pb50.exposed(run, events)
         metrics = pb50.metrics_for(run, data, {})
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ValueError(f"{run['id']} has invalid run data: {exc}") from exc
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        if valid:
+            raise ValueError(f"{run['id']} has invalid run data: {exc}") from exc
+        return evidence, None
     evidence.update(attempts=metrics["attempts"], successes=metrics["successes"])
     return evidence, {"run": run, "events": events}
 
@@ -141,7 +150,7 @@ def compare_hashes(policies):
         for scenario in data["scenarios"].values():
             paths = (data["proxy_config"], scenario["worker_config"])
             hashes = observed[paths].setdefault(policy, set())
-            hashes.update(row["config_hash"] for row in scenario["attempts"] if row["config_hash"])
+            hashes.update(row["config_hash"] for row in scenario["attempts"] if row["valid"])
 
     groups = defaultdict(dict)
     mismatches = []
@@ -203,9 +212,8 @@ def score_stage(stage, root, results, prefix="pb52"):
                 rows_by_id[command["id"]] = evidence
                 if evidence["folder"] and not evidence["event_file"]:
                     missing_events.append(command["id"])
-                if evidence["git_commit"]:
+                if evidence["valid"]:
                     commits.add(evidence["git_commit"])
-                if evidence["config_hash"]:
                     hashes.add(evidence["config_hash"])
                 if record is not None:
                     records.append(record)
@@ -240,12 +248,16 @@ def score_stage(stage, root, results, prefix="pb52"):
     commits = sorted(commits)
     warning = (pb50.provenance_warning(commits) if commits
                else "Warning: no git_commit values were recorded for this stage")
+    commit_mismatch = ("PB-52 requires exactly one git_commit across valid attempts"
+                       if len(commits) != 1 else None)
     comparison = compare_hashes(policies)
-    passed = not comparison["mismatches"] and all(p["verdict"] == "pass" for p in policies.values())
+    passed = (not commit_mismatch and not comparison["mismatches"]
+              and all(p["verdict"] == "pass" for p in policies.values()))
     overall = "PASS" if passed else NOT_PASSED
     result = {"stage": stage, "prefix": prefix, "setting": SETTING, "overall": overall,
               "policies": policies, "pf6_ejections": pf6_ejections, "git_commits": commits,
-              "git_commit_warning": warning, "config_hash_comparison": comparison,
+              "git_commit_warning": warning, "git_commit_mismatch": commit_mismatch,
+              "config_hash_comparison": comparison,
               "runs_without_events": sorted(missing_events), "runs_without_events_count": len(missing_events),
               "all_run_folders_have_events": not missing_events}
 
@@ -260,6 +272,8 @@ def score_stage(stage, root, results, prefix="pb52"):
     print(f"Run folders without events.jsonl: {len(missing_events)}")
     if warning:
         print(warning)
+    if commit_mismatch:
+        print(commit_mismatch)
     for mismatch in comparison["mismatches"]:
         print(mismatch)
     print(overall)
@@ -269,6 +283,8 @@ def score_stage(stage, root, results, prefix="pb52"):
 def markdown(result):
     comparison = result["config_hash_comparison"]
     lines = [f"# PB-52 {result['stage']} score", "", result["overall"], ""]
+    if result["git_commit_mismatch"]:
+        lines += [result["git_commit_mismatch"], ""]
     for mismatch in comparison["mismatches"]:
         lines += [mismatch, ""]
     lines += ["## Policy verdicts", "",

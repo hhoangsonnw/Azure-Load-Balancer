@@ -250,9 +250,17 @@ func integrationBelowDeadline(t *testing.T, policy string, awareness bool) {
 func integrationEjection(t *testing.T, policy string, awareness bool, fault integrationBehavior, status int, cause string) {
 	workers := integrationWorkers(t, 3)
 	a, b, c := workers[0], workers[1], workers[2]
-	a.behavior.Store(&fault)
 	p := newIntegrationProxy(t, policy, workers, true, awareness)
 	p.ready(t, a.name, b.name, c.name)
+	if p.halb != nil && cause == "upstream_status" {
+		// Give the target a latency sample and enough CPU headroom to keep
+		// receiving requests as its error estimate rises.
+		p.enableHALBScoring(t, 0, 1, 1)
+		if hits := integrationSuccesses(t, p, len(workers), a.name, b.name, c.name); hits[a.name] == 0 {
+			t.Fatalf("HALB warmup did not reach %s: %v", a.name, hits)
+		}
+	}
+	a.behavior.Store(&fault)
 	integrationStrike(t, p, a.name, b.name, c.name, status, fault.stall)
 	ejections := integrationEvents(p.events(t), router.PassiveEjected)
 	if len(ejections) != 1 || ejections[0].Backend != a.name || ejections[0].Failures != integrationThreshold ||
@@ -420,6 +428,9 @@ func integrationSlowStart(t *testing.T, policy, recovery string) {
 	a, b := workers[0], workers[1]
 	synctest.Test(t, func(t *testing.T) {
 		p := newIntegrationProxy(t, policy, workers, true, true)
+		// The returning worker has CPU headroom so it wins after admission
+		// resumes, even when a successful probe leaves a nonzero error EWMA.
+		p.enableHALBScoring(t, 0, 1)
 		defer p.registry.Reserve(b.name)()
 		synctest.Wait() // Start all readiness tickers at the same fake instant.
 		advance := func(d time.Duration) {

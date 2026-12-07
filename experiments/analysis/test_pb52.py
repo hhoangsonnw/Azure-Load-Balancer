@@ -152,6 +152,35 @@ class PB52ScoreTests(unittest.TestCase):
                 self.assertIn(reason, score_file.with_suffix(".md").read_text())
                 self.assertIn(reason, stdout.getvalue())
 
+    def test_mixed_valid_commits_block_overall_pass(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as stdout:
+            results = Path(directory)
+            for index, run in enumerate(pb52.plan("integrated")):
+                write_run(results, run, commit="other-commit" if index == 0 else "pilot-commit")
+            result = pb52.score_stage("integrated", pb50.ROOT, results)
+            self.assertEqual(result["overall"], pb52.NOT_PASSED)
+            self.assertEqual({p["verdict"] for p in result["policies"].values()}, {"pass"})
+            self.assertEqual(stdout.getvalue().splitlines()[-1], pb52.NOT_PASSED)
+            score_file = results / "pb52-integrated-score.json"
+            reason = json.loads(score_file.read_text())["git_commit_mismatch"]
+            self.assertIn("exactly one git_commit", reason)
+            self.assertIn(reason, score_file.with_suffix(".md").read_text())
+            self.assertIn(reason, stdout.getvalue())
+            self.assertIn("multiple git_commit values", result["git_commit_warning"])
+
+    def test_valid_attempt_requires_both_provenance_fields(self):
+        for field in ("git_commit", "config_hash"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                results = Path(directory)
+                run = pb52.plan("integrated")[0]
+                env_file = write_run(results, run) / "env.json"
+                env = json.loads(env_file.read_text())
+                del env[field]
+                env_file.write_text(json.dumps(env))
+                with self.assertRaisesRegex(ValueError, f"{run['id']}.*missing {field}"):
+                    pb52.score_stage("integrated", pb50.ROOT, results)
+                self.assertFalse(list(results.glob("*-score.*")))
+
     def test_each_rejection_is_attributed_to_its_own_policy_and_event(self):
         cases = {
             "X-1": ("rr", "pf6", [event("ejected", 10)]),
@@ -252,6 +281,51 @@ class PB52ScoreTests(unittest.TestCase):
 
 
 class PB52RunnerTests(unittest.TestCase):
+    def test_interrupted_attempt_is_retried_resumed_and_reported(self):
+        for name, data in (("summary.json", ""), ("events.jsonl", '{"event":'), ("env.json", "{")):
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as directory:
+                results = Path(directory)
+                first, *remaining = pb52.plan("integrated")
+                retry = pb52.attempt(first, "r1", "x0")
+                for run in remaining:
+                    write_run(results, run)
+
+                def execute(command, _):
+                    if command == first:
+                        folder = write_run(results, command, valid=False, commit="pilot-commit-dirty")
+                        env_file = folder / "env.json"
+                        env = json.loads(env_file.read_text())
+                        env["config_hash"] = "edited-config"
+                        env_file.write_text(json.dumps(env))
+                        (folder / name).write_text(data)
+                    else:
+                        write_run(results, command)
+
+                with (patch.object(pb50, "execute", side_effect=execute) as calls,
+                      patch.object(pb50, "host_ready", return_value=(True, "ready")),
+                      contextlib.redirect_stdout(io.StringIO())):
+                    pb52.run_stage("integrated", pb50.ROOT, results)
+                    pb52.run_stage("integrated", pb50.ROOT, results)
+                    folder = results / first["id"]
+                    (folder / "checks.json").write_text('{"run_valid":true}')
+                    with self.assertRaisesRegex(ValueError, first["id"]):
+                        pb52.score_stage("integrated", pb50.ROOT, results)
+                    self.assertFalse(list(results.glob("*-score.*")))
+                    (folder / "checks.json").write_text('{"run_valid":false}')
+                    result = pb52.score_stage("integrated", pb50.ROOT, results)
+
+                self.assertEqual([call.args[0] for call in calls.call_args_list], [first, retry])
+                self.assertEqual(result["overall"], "PASS")
+                self.assertEqual(result["git_commits"], ["pilot-commit"])
+                policy = result["policies"][first["policy"]]
+                self.assertNotIn("edited-config", policy["config_hashes"])
+                bad, good = policy["scenarios"][first["scenario"]]["attempts"]
+                self.assertEqual((bad["run_id"], bad["valid"]), (first["id"], False))
+                self.assertEqual((good["run_id"], good["valid"]), (retry["id"], True))
+                if name != "env.json":
+                    self.assertEqual(bad["git_commit"], "pilot-commit-dirty")
+                    self.assertEqual(bad["config_hash"], "edited-config")
+
     def test_host_gate_retry_exposure_repeat_and_resume(self):
         first, following = pb52.plan("integrated")[:2]
         with tempfile.TemporaryDirectory() as directory:

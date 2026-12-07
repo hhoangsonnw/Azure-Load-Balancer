@@ -277,7 +277,7 @@ python3 experiments/analysis/pb52.py score integrated
 ```
 
 Keep the host on AC power and its 1-minute load below 6. Make no commits
-during the stage. The scorer expects one recorded `git_commit`. The runner
+during the stage. The runner
 retries an invalid attempt once and stops for an owner decision if the retry
 is invalid. An unexposed run is repeated once. If exposure is still insufficient,
 the runner records it and continues.
@@ -285,6 +285,9 @@ the runner records it and continues.
 The JSON and Markdown scores record per-policy verdicts, run IDs, X-1 through
 X-4 evidence, event files and configuration provenance. If any policy fails or
 has incomplete evidence, the results go to the owner and the freeze waits.
-The scorer rejects valid runs unless `load.target` is `http://proxy:8080` and
-`load.weak` is `none`, and it reports `NOT PASSED` if any proxy and worker config
-pair has multiple recorded hashes.
+The runner and scorer retain invalid attempts even with unreadable run data,
+require `git_commit` and `config_hash` on every valid attempt, and the scorer
+requires exactly one commit across valid attempts and consistent hashes per
+proxy and worker config pair for an overall `PASS`.
+The scorer also requires `load.target` to be `http://proxy:8080` and `load.weak`
+to be `none` on valid attempts.
