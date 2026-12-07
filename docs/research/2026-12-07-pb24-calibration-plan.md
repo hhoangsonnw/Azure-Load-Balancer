@@ -1,7 +1,7 @@
 # PB-24 calibration plan (AC-27, NFR-01 to NFR-04)
 
 Written before any PB-24 run. Rules marked **[owner]** were picked on 2026-12-07 (EV-186).
-Rules marked **[P]** are the agent's proposals and need approval before the first run.
+Rules marked **[P]** were proposed by the agent and approved by the owner on 2026-12-07 (EV-187).
 Values from earlier work are marked with their source. A run name is used once; every run is kept.
 
 ## 1. Conditions for every run
