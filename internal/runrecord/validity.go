@@ -22,12 +22,12 @@ func checkSleep(startedAt, endedAt string) error {
 	if err != nil {
 		return fmt.Errorf("sleep check unavailable: could not read pmset -g log: %w", err)
 	}
-	return checkSleepLog(bytes.NewReader(log), start, end)
+	return checkSleepLog(bytes.NewReader(log), start, time.Now())
 }
 
 func checkSleepLog(log io.Reader, start, end time.Time) error {
 	lines := bufio.NewScanner(log)
-	var sawRecord bool
+	var sawRecord, coversStart bool
 	for lines.Scan() {
 		line := lines.Text()
 		// The other lines in pmset output are headings and multiline event details.
@@ -43,8 +43,17 @@ func checkSleepLog(log io.Reader, start, end time.Time) error {
 			return fmt.Errorf("sleep check unavailable: malformed pmset timestamp: %w", err)
 		}
 		sawRecord = true
-		if fields[3] == "Sleep" && !stamp.Before(start) && !stamp.After(end) {
-			return fmt.Errorf("system entered sleep at %s", stamp.UTC().Format(time.RFC3339))
+		coversStart = coversStart || !stamp.After(start)
+		if !stamp.Before(start) && !stamp.After(end) {
+			switch fields[3] {
+			case "Sleep":
+				return fmt.Errorf("system entered sleep at %s", stamp.UTC().Format(time.RFC3339))
+			case "DarkWake", "Wake":
+				if fields[3] == "Wake" && fields[4] == "Requests" {
+					continue
+				}
+				return fmt.Errorf("system woke from sleep at %s (%s)", stamp.UTC().Format(time.RFC3339), fields[3])
+			}
 		}
 	}
 	if err := lines.Err(); err != nil {
@@ -52,6 +61,9 @@ func checkSleepLog(log io.Reader, start, end time.Time) error {
 	}
 	if !sawRecord {
 		return fmt.Errorf("sleep check unavailable: no dated pmset records")
+	}
+	if !coversStart {
+		return fmt.Errorf("sleep check unavailable: pmset history does not cover run start")
 	}
 	return nil
 }
@@ -91,13 +103,13 @@ func checkSampleTimes(dir string, sampleCount int) error {
 func checkSampleGaps(start, end time.Time, samples []time.Time) error {
 	previous := start
 	var longest time.Duration
-	for _, stamp := range samples {
+	for i, stamp := range samples {
+		if i > 0 && stamp.Before(samples[i-1]) {
+			return fmt.Errorf("generator CPU gap unavailable: sample timestamps went backwards")
+		}
 		// The sampler and phase recorder observe the k6 marker independently.
 		if stamp.Before(start) || stamp.After(end) {
 			continue
-		}
-		if stamp.Before(previous) {
-			return fmt.Errorf("generator CPU gap unavailable: sample timestamps went backwards")
 		}
 		longest = max(longest, stamp.Sub(previous))
 		previous = stamp

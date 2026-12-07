@@ -139,6 +139,8 @@ func TestPilotScript(t *testing.T) {
 		{name: "grafana-running", env: "MONITORING=grafana", diagnostic: "Stop the lab's grafana", exit: 2},
 		{name: "monitoring-unknown", env: "MONITORING=error", diagnostic: "Could not determine whether", exit: 2},
 		{name: "foreign-prometheus-running", env: "FOREIGN_PROMETHEUS=1", diagnostic: "prometheus", exit: 2},
+		{name: "foreign-grafana-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/grafana:latest", diagnostic: "grafana/grafana", exit: 2},
+		{name: "foreign-k6-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/k6:latest"},
 		{name: "unreadable-pmset", env: "PMSET_FAIL=1", exit: 1},
 		{name: "sleep-warmup", env: "POWER_EVENT=17:00:15", exit: 1},
 		{name: "sleep-last-second", env: "POWER_EVENT=17:01:30", exit: 1},
@@ -350,7 +352,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				if !os.IsNotExist(err) {
 					t.Fatalf("validation reached lab setup or curl: %s (%v)", calls, err)
 				}
-				if strings.Contains(tc.env, "MONITORING=") || tc.name == "foreign-prometheus-running" {
+				if strings.Contains(tc.env, "MONITORING=") || strings.HasPrefix(tc.env, "FOREIGN_") {
 					monitor, err := os.ReadFile(log + ".monitor")
 					if err != nil || string(monitor) != "ps\n" {
 						t.Fatalf("expected exactly one read-only monitoring check: %q (%v)", monitor, err)
@@ -871,14 +873,12 @@ terminal_signals() {
 }
 case "$1" in
     ps)
-        if [[ -n ${FOREIGN_PROMETHEUS:-} && " $* " != *" label=com.docker.compose.project=cloudadapt "* ]]; then
-            printf 'prom/prometheus:v3.16.0\n'
-            exit
-        fi
-        [[ $2 == --filter && $3 == label=com.docker.compose.project=cloudadapt && $4 == --format ]]
+        [[ $2 == --format && $3 == *'{{.Image}}'* && $# == 3 ]]
         printf 'ps\n' >> "$CALL_LOG.monitor"
+        if [[ -n ${FOREIGN_PROMETHEUS:-} ]]; then printf 'prom/prometheus:v3.16.0\n'; fi
+        if [[ -n ${FOREIGN_IMAGE:-} ]]; then printf '%s\n' "$FOREIGN_IMAGE"; fi
         case ${MONITORING:-} in
-            prometheus|grafana) printf '%s\n' "$MONITORING" ;;
+            prometheus|grafana) printf 'custom-image %s\n' "$MONITORING" ;;
             error) exit 76 ;;
         esac
         ;;

@@ -183,12 +183,15 @@ identity=$("$runrecord" identity "$root" "$PROXY_CONFIG" "$WORKER_CONFIG") || fa
 "$runrecord" fault-plan "$root" "$PROXY_CONFIG" "$DURATION" "$FAULTS" > "$fault_plan" || fail 2 'Invalid fault plan'
 read -r git_commit config_hash <<< "$identity"
 
-monitoring=$(isolated docker ps --filter label=com.docker.compose.project=cloudadapt \
-    --format '{{.Label "com.docker.compose.service"}}') || fail 2 'Could not determine whether Prometheus or Grafana is running'
-while IFS= read -r service; do
+monitoring=$(isolated docker ps --format '{{.Image}}{{if eq (.Label "com.docker.compose.project") "cloudadapt"}} {{.Label "com.docker.compose.service"}}{{end}}') ||
+    fail 2 'Could not determine whether Prometheus or Grafana is running'
+while read -r image service; do
     case $service in
         prometheus|grafana) fail 2 "Stop the lab's $service container before starting a pilot" ;;
     esac
+    if [[ ${image%%@*} =~ (^|/)(prom/prometheus|grafana/grafana)(:[^/]+)?$ ]]; then
+        fail 2 "Stop the running $image container before starting a pilot"
+    fi
 done <<< "$monitoring"
 command -v caffeinate >/dev/null || fail 2 'caffeinate is required to run a pilot'
 "$runrecord" exec caffeinate -is -w "$$" </dev/null >/dev/null &

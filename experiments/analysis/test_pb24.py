@@ -28,6 +28,13 @@ def config_digest(proxy, worker):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def init_identity_repo(root):
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                    "commit", "--allow-empty", "-qm", "initial"], cwd=root, check=True)
+
+
 class FakeLab(pb24.Records):
     def __init__(self, root, outcome):
         super().__init__(root)
@@ -44,6 +51,9 @@ class FakeLab(pb24.Records):
             file.write_text(json.dumps(value))
         return json.loads(file.read_text())
 
+    def current_config_hash(self, paths):
+        return config_digest(*(self.config(path) for path in paths))
+
     def write(self, name, env, *, valid=True, attempts=10500, successes=10500, dropped=0,
               peak=160, p95=2, class_latency=None, commit="abc", invalid_reason="invalid test run", console=None):
         folder = self.results / name
@@ -59,8 +69,7 @@ class FakeLab(pb24.Records):
             "worker_cpu_cores": {"worker1": 0.5, "worker2": 0.2, "worker3": 0.2},
         }
         (folder / "checks.json").write_text(json.dumps(checks))
-        if console is not None:
-            (folder / "k6.log").write_text(console)
+        (folder / "k6.log").write_text("measure_start\n" if console is None else console)
         row = dict.fromkeys(HEADER, "not_applicable")
         row.update(run_id=name, git_commit=commit, config_hash=config_hash, run_valid=str(valid).lower(), offered_rps=env["RATE"],
                    scenario=env["SCENARIO"], attempts=attempts, successes=successes, dropped=dropped, p95_ms=p95,
@@ -244,7 +253,7 @@ class PB24Tests(unittest.TestCase):
                 return {"class_latency": latencies(20 if rate == 100 else 21, mean=11)}
             if scenario in capacities:
                 if rate > capacities[scenario]:
-                    return {"successes": 9000, **terminal.get(scenario, {})}
+                    return {"successes": 9000, **terminal.get(name, terminal.get(scenario, {}))}
                 if name == "case-cost-cpu-200":
                     return {"valid": False, "successes": 50000}  # Two valid retries decide this rate.
             return {}
@@ -256,7 +265,8 @@ class PB24Tests(unittest.TestCase):
             for suffix, mix, target, weak in group:
                 with contextlib.redirect_stdout(io.StringIO()):
                     pb24.climb(records, f"case-{suffix}", mix, target, weak, 50 if target == "pool" else 200,
-                               pb24.CONFIG, dict.fromkeys(pb24.CLASSES, Decimal(10)) if stage == "knee" else None)
+                               pb24.CONFIG, dict.fromkeys(pb24.CLASSES, Decimal(10)) if stage == "knee" else None,
+                               idle_name=idle_name if stage == "knee" else None)
         for name, env in pb24.fixed_stage("reference", "case"):
             records.write(name, env, class_latency=latencies(8, count=10500),
                           commit="different" if other_commit and env["MIX"] == "cpu" else "abc")
@@ -363,6 +373,7 @@ class PB24Tests(unittest.TestCase):
 
     def test_values_can_use_a_single_renamed_climb(self):
         records = self.campaign()
+        init_identity_repo(records.root)
         with contextlib.redirect_stdout(io.StringIO()):
             records.outcome = lambda _, env: {"successes": 9000 if int(env["RATE"]) > 100 else 10500}
             pb24.climb(records, "retry-cost-cpu", "cpu", "worker1", "none", 200, pb24.CONFIG)
@@ -413,6 +424,7 @@ class PB24Tests(unittest.TestCase):
                 "--vus", "200", "--proxy-config", pb24.CONFIG, "--idle-run", "other-idle",
             ]):
                 self.assertEqual(pb24.main(), 0)
+                self.assertIn("idle_run=other-idle\n", (records.results / "retry-knee-climb.log").read_text())
             with patch("sys.argv", ["pb24.py", "values", "--prefix", "case", "--climb-prefix", "knee=retry"]):
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
@@ -459,6 +471,43 @@ class PB24Tests(unittest.TestCase):
                     self.fail(f"same config paths and commit abc with altered {changed} content still produced "
                               f"{values['reference_latency']['cpu']}")
 
+    def test_values_checks_current_config_with_runrecord_identity(self):
+        records = self.campaign()
+        init_identity_repo(records.root)
+        reader = pb24.Records(records.root)
+        self.assertEqual(pb24.values(reader, "case", {})["lrt"]["factor"], 0.2)
+        # All recorded hashes still agree for these paths, but the current file changed.
+        (reader.root / pb24.CONFIG).write_text('{"lrt_ewma_alpha": 0.5}')
+        with self.assertRaisesRegex(ValueError, r"case-idle: recorded config_hash differs from current config"):
+            pb24.values(reader, "case", {})
+
+    def test_values_refuses_host_errors_in_the_terminal_step(self):
+        records = self.campaign(terminal={
+            "case-pool-light-700-r2": {"successes": 10500},
+            "pool-e04": {"valid": False, "invalid_reason": "k6 exit code 99"},
+        })
+        for name, phrase in (("case-pool-light-700-r2", "No route to host"),
+                             ("case-pool-e04-500-r3", "no such host")):
+            (records.results / name / "k6.log").write_text(f"measure_start\nRequest Failed: {phrase}\n")
+        with self.assertRaises(ValueError) as refused:
+            pb24.values(records, "case", {})
+        self.assertIn("case-pool-light-700-r2: host network error (No route to host)", str(refused.exception))
+        self.assertIn("case-pool-e04-500-r3: host network error (no such host)", str(refused.exception))
+
+    def test_fixed_stages_refuse_low_success_share(self):
+        for stage in ("idle", "reference", "lrt"):
+            with self.subTest(stage=stage):
+                records = self.lab(lambda *_: {"attempts": 11000, "successes": 10889,
+                                               "class_latency": latencies(8, count=10889)})
+                with (patch.object(pb24, "clean_commit", return_value="abc"),
+                      patch.object(pb24, "pool_e04", return_value=200),
+                      self.assertRaisesRegex(ValueError, "need at least 99% success")):
+                    pb24.run_stage(records, stage, "case", {}, False)
+                self.assertEqual(len(records.calls), 1)
+                name, _ = records.calls[0]
+                self.update_row(records, name, successes=10890)
+                records.read(name).require_successes(stage)
+
     def test_values_enforces_sample_and_class_evidence(self):
         for name, successes, class_data, diagnostic in (
             ("case-idle", 9999, latencies(10), "at least 10000 successes"),
@@ -466,6 +515,8 @@ class PB24Tests(unittest.TestCase):
             ("case-reference-cpu", 10500, latencies(8, count=9999), "fewer than 10000 class successes"),
             ("case-lrt-a1-s1", 9999, latencies(8), "at least 10000 successes"),
             ("case-lrt-a1-s1", 10800, {"light": {"count": 8400}, "cpu": {"count": 2400}}, "missing io"),
+            ("case-lrt-a1-s1", 10800, latencies(8), "at least 99% success"),
+            ("case-lrt-a1-s1", 12000, latencies(8) | {"io": {"count": 0}}, "no successful io requests"),
         ):
             with self.subTest(name=name, successes=successes, diagnostic=diagnostic):
                 records = self.campaign()
