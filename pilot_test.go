@@ -148,6 +148,8 @@ func TestPilotScript(t *testing.T) {
 		{name: "bitnami-prometheus-running", env: "FOREIGN_IMAGE=registry.example:5000/bitnami/prometheus:latest@sha256:abcdef", diagnostic: "bitnami/prometheus", exit: 2},
 		{name: "ubuntu-grafana-running", env: "FOREIGN_IMAGE=ubuntu/grafana:latest", diagnostic: "ubuntu/grafana", exit: 2},
 		{name: "foreign-k6-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/k6:latest"},
+		{name: "foreign-loki-running", env: "FOREIGN_IMAGE=grafana/loki"},
+		{name: "foreign-pushgateway-running", env: "FOREIGN_IMAGE=prom/pushgateway"},
 		{name: "foreign-quay-prometheus-running", env: "FOREIGN_IMAGE=quay.io/prometheus/prometheus:v3.16.0", diagnostic: "quay.io/prometheus/prometheus", exit: 2},
 		{name: "foreign-node-exporter-running", env: "FOREIGN_IMAGE=prom/node-exporter:latest"},
 		{name: "unreadable-pmset", env: "PMSET_FAIL=1", exit: 1},

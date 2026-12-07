@@ -165,6 +165,27 @@ class PB24Tests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     pb24.climb(records, "case", "io", "worker1", "a", 200, pb24.CONFIG)
 
+    def test_coarse_then_fine_capacity_boundaries(self):
+        for capacity in (0, 100, 1000, 1100, 2000, 13000):
+            with self.subTest(capacity=capacity):
+                records = self.lab(lambda _, env: {"successes": 10500 if int(env["RATE"]) <= capacity else 9000})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    pb24.climb(records, "boundary", "light", "pool", "none", 50, pb24.CONFIG)
+                names = [name for name, _ in records.calls]
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual(pb24.replay_climb(records, "boundary", "light", "pool", "none")[0], capacity)
+
+    def test_transient_failure_at_coarse_step_retries_then_continues(self):
+        records = self.lab(lambda name, env: {"successes":
+                           9000 if name == "transient-1100" or int(env["RATE"]) > 2000 else 10500})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "transient", "light", "pool", "none", 50, pb24.CONFIG)
+        names = [name for name, _ in records.calls]
+        self.assertEqual(names[:5], ["transient-100", "transient-1100", "transient-1100-r2",
+                                    "transient-1100-r3", "transient-2100"])
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(pb24.replay_climb(records, "transient", "light", "pool", "none")[0], 2000)
+
     def test_all_fine_steps_pass_below_failed_coarse_rate(self):
         records = self.lab(lambda _, env: {"successes": 9000 if env["RATE"] == "2100" else 10500})
         with contextlib.redirect_stdout(io.StringIO()):
@@ -183,6 +204,18 @@ class PB24Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incomplete climb"):
                     pb24.replay_climb(records, "ceiling", "light", "pool", "none")
 
+        lines = original.splitlines()
+        first_coarse = next(i for i, line in enumerate(lines) if line.startswith("run_id=ceiling-1100 "))
+        next_coarse = next(i for i, line in enumerate(lines) if line.startswith("run_id=ceiling-2100 "))
+        lines[first_coarse], lines[next_coarse] = lines[next_coarse], lines[first_coarse]
+        log.write_text("\n".join(lines) + "\n")
+        with self.assertRaises(ValueError):
+            pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+
+        log.write_text(original.replace("sustainable_rate=", "run_id=ceiling-2000 rate=2000 duration=60s PASS criteria met\nsustainable_rate="))
+        with self.assertRaises(ValueError):
+            pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+
     def test_knee_at_equal_above_and_missing(self):
         for p95 in (20, 20.01, None):
             with self.subTest(p95=p95):
@@ -198,6 +231,18 @@ class PB24Tests(unittest.TestCase):
                         pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, limits)
                         rate, _, _ = pb24.replay_climb(records, "knee", "e04", "worker1", "none", limits)
                         self.assertEqual(rate, 100 if p95 == 20 else 0)
+
+    def test_knee_found_in_fine_phase(self):
+        limits = dict.fromkeys(pb24.CLASSES, Decimal("10"))
+        records = self.lab(lambda _, env: {"class_latency": latencies(
+            20 if int(env["RATE"]) <= 200 else 21)})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "fine-knee", "e04", "worker1", "none", 200, pb24.CONFIG, limits)
+        self.assertEqual([int(env["RATE"]) for _, env in records.calls],
+                         [100, 1100, 1100, 1100, 200, 300, 300, 300])
+        rate, _, final = pb24.replay_climb(records, "fine-knee", "e04", "worker1", "none", limits)
+        self.assertEqual(rate, 200)
+        self.assertEqual([run.name for run, _, _ in final], list(pb24.attempts_for("fine-knee", 300)))
 
     def test_interrupted_climb_keeps_archive_and_rejects_replay(self):
         for status in (130, -9):
@@ -232,46 +277,52 @@ class PB24Tests(unittest.TestCase):
                 self.assertEqual((lab.results / "interrupted-1100" / "k6.log").read_text(), "measure_start\n")
 
     def test_process_group_sigint_waits_for_pilot_cleanup(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            init_identity_repo(root)
-            results = root / pb24.RESULTS
-            results.mkdir(parents=True)
-            pilot = root / "pilot.py"
-            pilot.write_text(
-                "from pathlib import Path\n"
-                "import os, signal, sys, time\n"
-                "results = Path(os.environ['RESULTS'])\n"
-                "lock = results / '.pilot-lock'\n"
-                "def cleanup(*_):\n"
-                "    time.sleep(0.6)\n"
-                "    (results / 'runs.csv').write_text('run_id\\n' + sys.argv[1] + '\\n')\n"
-                "    lock.rmdir()\n"
-                "    sys.exit(0)\n"
-                "signal.signal(signal.SIGINT, cleanup)\n"
-                "lock.mkdir()\n"
-                "time.sleep(12)\n"
-            )
-            driver = (
-                f"import sys; sys.path.insert(0, {str(Path(pb24.__file__).parent)!r}); "
-                f"import pb24; from pathlib import Path; pb24.ROOT = Path({str(root)!r}); "
-                "pb24.host_ready = lambda: (True, 'ready'); sys.exit(pb24.main())"
-            )
-            with subprocess.Popen(
-                [sys.executable, "-c", driver, "run", "idle", "--prefix", "signal"],
-                cwd=root, env=dict(os.environ, PILOT_COMMAND=shlex.join([sys.executable, str(pilot)])),
-                start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            ) as child:
-                lock = results / ".pilot-lock"
-                deadline = time.monotonic() + 5
-                while not lock.exists() and child.poll() is None and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertTrue(lock.exists(), "pilot did not create its lock before SIGINT")
-                os.killpg(child.pid, signal.SIGINT)
-                output, _ = child.communicate(timeout=8)
-                self.assertEqual(child.returncode, 130, output)
-            self.assertEqual((results / "runs.csv").read_text(), "run_id\nsignal-idle\n")
-            self.assertFalse(lock.exists())
+        cases = (("process-group", signal.SIGINT, 130), ("driver-only", signal.SIGTERM, 143))
+        for delivery, signum, expected in cases:
+            with self.subTest(delivery=delivery), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                init_identity_repo(root)
+                results = root / pb24.RESULTS
+                results.mkdir(parents=True)
+                pilot = root / "pilot.py"
+                pilot.write_text(
+                    "from pathlib import Path\n"
+                    "import os, signal, sys, time\n"
+                    "results = Path(os.environ['RESULTS'])\n"
+                    "lock = results / '.pilot-lock'\n"
+                    "def cleanup(*_):\n"
+                    "    time.sleep(0.6)\n"
+                    "    (results / 'runs.csv').write_text('run_id\\n' + sys.argv[1] + '\\n')\n"
+                    "    lock.rmdir()\n"
+                    "    sys.exit(0)\n"
+                    "signal.signal(signal.SIGINT, cleanup)\n"
+                    "signal.signal(signal.SIGTERM, cleanup)\n"
+                    "lock.mkdir()\n"
+                    "time.sleep(12)\n"
+                )
+                driver = (
+                    f"import sys; sys.path.insert(0, {str(Path(pb24.__file__).parent)!r}); "
+                    f"import pb24; from pathlib import Path; pb24.ROOT = Path({str(root)!r}); "
+                    "pb24.host_ready = lambda: (True, 'ready'); sys.exit(pb24.main())"
+                )
+                with subprocess.Popen(
+                    [sys.executable, "-c", driver, "run", "idle", "--prefix", "signal"],
+                    cwd=root, env=dict(os.environ, PILOT_COMMAND=shlex.join([sys.executable, str(pilot)])),
+                    start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                ) as child:
+                    lock = results / ".pilot-lock"
+                    deadline = time.monotonic() + 5
+                    while not lock.exists() and child.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(lock.exists(), "pilot did not create its lock before signal")
+                    if delivery == "process-group":
+                        os.killpg(child.pid, signum)
+                    else:
+                        child.send_signal(signum)
+                    output, _ = child.communicate(timeout=8)
+                    self.assertEqual(child.returncode, expected, output)
+                self.assertEqual((results / "runs.csv").read_text(), "run_id\nsignal-idle\n")
+                self.assertFalse(lock.exists())
 
     def test_hand_edited_sustainable_rate_or_verdict_is_refused(self):
         records = self.lab(lambda _, env: {"successes": 10500 if env["RATE"] == "100" else 9000})
