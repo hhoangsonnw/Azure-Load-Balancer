@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-12-07 (PB-52 done, `f5-c2000` enters the freeze with three cases `not shown`, EV-181 to EV-183; PB-51 done, `lrt-decay` included, EV-175 and EV-176; PB-50 done and cleaned up, EV-166, EV-172; PB-54 done and merged, EV-149 to EV-153; PB-49 done and merged, EV-146 to EV-148; normal-tier writer is `gpt-6-luna`, EV-135)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-24 is `doing` on branch `pb-24-calibrate-freeze` (risky tier, EV-185); its questions are answered (EV-186) and its calibration plan is `docs/research/2026-12-07-pb24-calibration-plan.md`. PB-56 (HALB ablation switches) must be done before the PB-24 freeze. Push or merge only on the owner's word.
+**Next ready item:** PB-24 is `doing` on branch `pb-24-calibrate-freeze` (risky tier, EV-185). The calibration tooling passed review (EV-192) and a real smoke test (EV-193); next is the calibration campaign, run by the owner with the command in `experiments/README.md` (PB-24 section), prefix `pb24`; no commit while it runs. Plan: `docs/research/2026-12-07-pb24-calibration-plan.md`. PB-56 (HALB ablation switches) must be done before the PB-24 freeze. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
