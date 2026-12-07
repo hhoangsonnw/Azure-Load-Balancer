@@ -371,6 +371,19 @@ class PB24Tests(unittest.TestCase):
                 self.assertTrue((records.results / f"{label}-case-climb.log").read_text().endswith(
                     "sustainable_rate=unavailable\n"))
 
+    def test_values_accepts_runs_appended_after_campaign_outputs(self):
+        records = self.campaign()
+        init_identity_repo(records.root)
+        row = dict.fromkeys(HEADER, "not_applicable")
+        row.update(run_id="appended-after-campaign", git_commit="abc", run_valid="false")
+        with (records.results / "runs.csv").open("a", newline="") as stream:
+            csv.DictWriter(stream, fieldnames=HEADER).writerow(row)
+        (records.results / "appended-after-campaign").mkdir()
+
+        values = pb24.values(records, "case", {})
+
+        self.assertEqual(values["lrt"]["factor"], 0.2)
+
     def test_values_can_use_a_single_renamed_climb(self):
         records = self.campaign()
         init_identity_repo(records.root)

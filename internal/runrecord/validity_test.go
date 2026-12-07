@@ -33,6 +33,7 @@ func TestSleepLogPowerEvents(t *testing.T) {
 		{"wake-from-sleep", "2026-11-30 16:40:15 +0700 Wake from Deep Idle", true},
 		{"wake-request", "2026-11-30 16:40:15 +0700 Wake Requests [process=dasd request=SleepService]", false},
 		{"assertion", "2026-11-30 16:40:15 +0700 Assertions PID 1 created PreventSystemSleep", false},
+		{"assertion-mentions-wake", "2026-11-30 16:40:15 +0700 Assertions PID 1 created WakePreventSystemSleep", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log := "2026-11-30 16:39:59 +0700 Assertions PID 1 released BackgroundTask\n" + tc.log
