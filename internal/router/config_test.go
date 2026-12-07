@@ -3,10 +3,13 @@ package router
 import (
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/runrecord"
 )
 
 const routerConfig = `{
@@ -19,6 +22,94 @@ const routerConfig = `{
 	"server":{"read_header_timeout_ms":5000,"read_timeout_ms":10000,"write_timeout_ms":30000,"idle_timeout_ms":60000,"max_request_bytes":1048576},
 	"transport":{"dial_timeout_ms":1000,"response_header_timeout_ms":10000,"idle_conn_timeout_ms":30000,"max_idle_conns_per_host":100}
 }`
+
+var halbAblationSwitches = [...]string{"fixed_weights", "ignore_request_class", "score_all_workers"}
+
+func halbAblationJSON(fields string) string {
+	return `{"halb":{"reference_latency_ms":{"light":10,"cpu":10,"io":10},"capacity_units":4,` +
+		`"cost_units":{"light":1,"cpu":1,"io":1}` + fields + `},` + routerConfig[1:]
+}
+
+func loadHALBAblation(t *testing.T, input string) HALBConfig {
+	t.Helper()
+	cfg, err := LoadConfig(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *cfg.HALB
+}
+
+func TestLoadConfigHALBAblationBooleans(t *testing.T) {
+	for _, key := range halbAblationSwitches {
+		for _, value := range []string{"true", "false", "null", "0", `"true"`, "{}", "[]"} {
+			t.Run(key+"="+value, func(t *testing.T) {
+				_, err := LoadConfig(strings.NewReader(halbAblationJSON(`,"` + key + `":` + value)))
+				valid := value == "true" || value == "false"
+				if (err == nil) != valid || (!valid && !strings.Contains(err.Error(), key)) {
+					t.Fatalf("error = %v, want valid = %t with field %q", err, valid, key)
+				}
+			})
+		}
+	}
+	for _, tc := range []struct{ name, fields, message string }{
+		{"unknown", `,"fixed_weight":true`, `unknown field "fixed_weight"`},
+		{"repeated", `,"score_all_workers":true,"SCORE_ALL_WORKERS":false`, "repeated JSON key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := LoadConfig(strings.NewReader(halbAblationJSON(tc.fields))); err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("error = %v, want %q", err, tc.message)
+			}
+		})
+	}
+}
+
+func TestLoadConfigHALBAblationConstraints(t *testing.T) {
+	for _, tc := range []struct{ name, input, message string }{
+		{"fixed and ignore", halbAblationJSON(`,"fixed_weights":true,"ignore_request_class":true`), "at most one"},
+		{"fixed and score all", halbAblationJSON(`,"fixed_weights":true,"score_all_workers":true`), "at most one"},
+		{"ignore and score all", halbAblationJSON(`,"ignore_request_class":true,"score_all_workers":true`), "at most one"},
+		{"unequal costs", strings.Replace(halbAblationJSON(`,"ignore_request_class":true`), `"cpu":1,`, `"cpu":2,`, 1), "cost_units"},
+		{"unequal references", strings.Replace(halbAblationJSON(`,"ignore_request_class":true`), `"io":10`, `"io":20`, 1), "reference_latency_ms"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := LoadConfig(strings.NewReader(tc.input)); err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("error = %v, want %q", err, tc.message)
+			}
+		})
+	}
+}
+
+func TestHALBAblationConfigHash(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const proxy, worker = "config/proxy.json", "config/worker.json"
+	if err := os.WriteFile(filepath.Join(root, worker), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hash := func(t *testing.T, fields string) string {
+		t.Helper()
+		input := halbAblationJSON(fields)
+		loadHALBAblation(t, input)
+		if err := os.WriteFile(filepath.Join(root, proxy), []byte(input), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := runrecord.ConfigHash(root, proxy, worker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	control := hash(t, "")
+	for _, key := range halbAblationSwitches {
+		t.Run(key, func(t *testing.T) {
+			if got := hash(t, `,"`+key+`":true`); got == control {
+				t.Fatalf("config_hash with %s enabled equals the control: %s", key, got)
+			}
+		})
+	}
+}
 
 func TestLoadConfigHALB(t *testing.T) {
 	const refs = `"reference_latency_ms":{"light":0.5,"cpu":2.25,"io":3}`
@@ -38,14 +129,25 @@ func TestLoadConfigHALB(t *testing.T) {
 	})
 	t.Run("defaults", func(t *testing.T) {
 		cfg, err := load("{" + refs + "," + capacity + "}")
-		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{1, 4, 2}, true, 30000}
+		want := HALBConfig{
+			ReferenceLatencyMS: ClassValues[float64]{0.5, 2.25, 3},
+			CapacityUnits:      5,
+			CostUnits:          ClassValues[int]{1, 4, 2},
+			ErrorAwareness:     true,
+			SlowStartMS:        30000,
+		}
 		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
 			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
 		}
 	})
 	t.Run("full", func(t *testing.T) {
 		cfg, err := load(full)
-		want := HALBConfig{ClassValues[float64]{0.5, 2.25, 3}, 5, ClassValues[int]{3, 7, 11}, false, 30000}
+		want := HALBConfig{
+			ReferenceLatencyMS: ClassValues[float64]{0.5, 2.25, 3},
+			CapacityUnits:      5,
+			CostUnits:          ClassValues[int]{3, 7, 11},
+			SlowStartMS:        30000,
+		}
 		if err != nil || cfg.HALB == nil || *cfg.HALB != want {
 			t.Fatalf("HALB = %+v, error = %v, want %+v", cfg.HALB, err, want)
 		}
