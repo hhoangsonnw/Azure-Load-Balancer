@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-08 (PB-57 interactive lab done, EV-209 to EV-211; PB-24 accepted by the owner with preliminary decisions, EV-207)
+**Last updated:** 2026-12-08 (PB-24 amendment: second capacity attempt accepted and one new freeze, EV-219, EV-220; waiting for the owner's review and merge)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** none starts without the owner. PB-24 amendment on branch `pb-24-amendment`: runs done (EV-217): E04 pool 4,800 (testbed limit, E04 load 2,400); capacity **no accepted value**. Owner to decide capacity; the alpha 0.2 freeze waits for that decision. PB-25 is **not started**. Push or merge only on the owner's word.
+**Next ready item:** none starts without the owner. PB-24 amendment on branch `pb-24-amendment` is complete and waits for the owner's review and merge: concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). PB-25 is **not started**. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -14,12 +14,12 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`, `analysis/` (incl. `pb50.py`, `pb51.py`); procedure in `experiments/README.md`.
 - ADR-11 (passive health) and the PB-50 pilot plan in `docs/research/`.
 - Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
-- Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
+- Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`, amended values and current hashes in `2026-12-08-pb24-amendment-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
 - Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
 
 ## Warnings
 - Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
-- Lab HALB values (`config/proxy.compose.json`) are provisional; evaluation runs use `config/frozen/` (EV-198, EV-201), set with `PROXY_CONFIG`. Pilot load rate: 2050 requests/s (EV-151). Frozen concurrent capacity 7 is not accepted as a saturation reference, and plain `lrt` alpha 0.1 is due to become 0.2 (EV-207).
+- Lab HALB values (`config/proxy.compose.json`) are provisional; evaluation runs use `config/frozen/` (EV-198, EV-201, EV-220), set with `PROXY_CONFIG`. Pilot load rate: 2050 requests/s (EV-151). Capacity 29 comes from a second attempt written after the first gave no value; report both (EV-217, EV-219; limits in `11_System_Notes.md`). `lrt` and `lrt-decay` share a `config_hash`: group runs by policy too.
 - Existing runs are learning, verification or pilot data, never evaluation results.
 - A run name is used once; uncommitted changes under code, config, deploy or experiments make a run invalid.
 - The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
@@ -44,4 +44,3 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
 | OQ-99 | A worker that is down when the proxy starts and first becomes ready later is treated as the startup join and joins at full weight; only a later recovery ramps. Should it ramp? | PB-28 | Keep: startup join at full weight (EV-133) | open |
-| OQ-127 | Concurrent capacity: the amendment gave no accepted value (EV-217); frozen files still hold 7, which the owner has not accepted (EV-207). What next: a second written amendment with fresh runs, or keep 7 as a declared limit? Cost units and the alpha sweep were accepted with limits (EV-207). | PB-25 | Keep the frozen values (EV-197, EV-198) | open |
