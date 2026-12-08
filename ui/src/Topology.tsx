@@ -42,16 +42,10 @@ const branches = [
   "M0 150 H140",
   "M0 150 H30 Q62 150 62 182 V218 Q62 250 94 250 H140",
 ];
-const downBranches = [
-  "M230 0 V7 Q230 26 211 26 H70 Q50 26 50 46 V60",
-  "M230 0 V7 Q230 26 211 26 H172 Q150 26 150 48 V60",
-  "M230 0 V7 Q230 26 243 26 Q250 26 250 46 V60",
-];
 
-function Routes({ paths, dots, down = false }: { paths: string[]; dots: number[]; down?: boolean }) {
-  return <svg className={down ? "routes routes-down" : "routes routes-across"}
-    viewBox={down ? "0 0 300 60" : "0 0 140 300"} preserveAspectRatio="none" aria-hidden="true">
-    {paths.map((path, index) => <g key={path}>
+function Routes({ dots }: { dots: number[] }) {
+  return <svg className="routes" viewBox="0 0 140 300" preserveAspectRatio="none" aria-hidden="true">
+    {branches.map((path, index) => <g key={path}>
       <path className="route-line" d={path} />
       {Array.from({ length: dots[index] ?? 0 }, (_, dot) => <circle className="route-dot" key={dot} r="3">
         <animateMotion path={path} dur=".62s" begin={String(dot * 0.055) + "s"} />
@@ -98,8 +92,7 @@ export function Topology({ lab, dots, selection, select, lastRead }: {
         <span className="node-title">Proxy</span>
         <span className="muted">{value(lab?.proxy.process, processLabels)}</span>
       </button>
-      <Routes key={"across" + lab?.read_at} paths={branches} dots={metrics ? dots : []} />
-      <Routes key={"down" + lab?.read_at} paths={downBranches} dots={metrics ? dots : []} down />
+      <Routes key={lab?.read_at} dots={metrics ? dots : []} />
       <div className="workers">
         {workerNames.map((name) => {
           const worker = lab?.workers.find((item) => item.name === name);

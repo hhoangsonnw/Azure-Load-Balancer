@@ -108,7 +108,7 @@ legend { padding: 0; font-weight: 650; }
 .control-bar legend { margin-bottom: var(--s2); font-size: var(--sm); }
 .method-options {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(7, auto);
   gap: var(--s1);
 }
 .method-options button { padding-inline: var(--s1); }
@@ -193,7 +193,6 @@ main > button { margin-bottom: var(--s3); }
 }
 .inlet { height: 1px; background: var(--line); }
 .routes { width: 100%; height: 100%; min-height: 0; align-self: stretch; overflow: visible; }
-.routes-down { display: none; }
 .route-line { fill: none; stroke: var(--line); vector-effect: non-scaling-stroke; }
 .route-dot { fill: var(--cyan); opacity: 0; pointer-events: none; }
 .workers { display: grid; grid-auto-rows: 1fr; align-self: stretch; }
@@ -242,8 +241,8 @@ meter::-moz-meter-bar { background: var(--cyan); }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s2) var(--s3);
-  padding: var(--s3) 0;
-  border-block: 1px solid var(--line);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
 }
 .stats dt, .explain dd { font-size: var(--sm); color: var(--muted); }
 .stats dd { font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -309,24 +308,14 @@ dialog::backdrop { background: rgb(5 9 16 / 80%); }
   .brand { gap: var(--s2); }
   .brand-mark { flex: 0 0 1.8rem; width: 1.8rem; }
   .brand h1 { white-space: nowrap; }
-  .method-options button { font-size: var(--sm); }
+  .method-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .network {
     min-height: 0;
     grid-template-columns: minmax(0, 1fr) minmax(1rem, .3fr) minmax(0, 1fr);
+    row-gap: var(--s3);
   }
-  .routes-across { display: none; }
-  .routes-down { display: block; grid-column: 1 / -1; height: 3.25rem; }
-  .workers {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .worker-node {
-    justify-content: flex-start;
-    margin: 0 var(--s1);
-    padding: var(--s2);
-  }
-  .worker-heading, .worker-eligibility { flex-wrap: wrap; }
-  .worker-heading { gap: var(--s1); }
+  .routes, .motion-key { display: none; }
+  .workers { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

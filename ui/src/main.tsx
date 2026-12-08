@@ -204,15 +204,17 @@ function App() {
   const pending = operation && (operation.after == null
     ? operation.restart ? "Restarting " + operation.restart + ". Replies pause during the restart." : "Sending change…"
     : "Change accepted. Waiting for the lab to show it.");
-  const status = [pending, lab?.busy && "Lab busy · " + lab.busy, reading.error].filter(Boolean).join(" ") || note;
   const actionDisabled = lab == null || !lab.ownership.held || !!lab.busy || operation !== null;
   const observedRestarts = [lab?.proxy.process === "restarting" && "the proxy",
     ...(lab?.workers ?? []).filter(({ process }) => process === "restarting").map(({ name }) => workerLabel(name))].filter(Boolean);
+  const activity = observedRestarts.length > 0
+    ? "Restarting " + observedRestarts.join(", ") + ". Replies may pause."
+    : pending || (lab?.busy && "Lab busy · " + lab.busy);
+  const status = [activity, reading.error].filter(Boolean).join(" ") || note;
 
   const feedback = <>
     <div role="status">
       {status && <p className="feedback">{status}</p>}
-      {observedRestarts.length > 0 && <p className="feedback">Restarting {observedRestarts.join(", ")}. Replies may pause.</p>}
       {operation?.command.path === "/api/reset" && <ul className="reset-steps">
         {resetStages(lab).map(([stage, observed]) => <li key={stage}>{stage} · {observed ? "Observed" : "Waiting"}</li>)}
       </ul>}
