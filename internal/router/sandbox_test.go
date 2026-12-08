@@ -1,0 +1,438 @@
+package router
+
+import (
+	"math"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSandboxMatchesDirectPolicies(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []string{"rr", "wrr", "lr", "lrt", "lrt-decay", "p2c", "halb"} {
+		for _, scenario := range []string{"equal", "unequal", "busy", "recovery", "mixed"} {
+			t.Run(policy+"/"+scenario, func(t *testing.T) {
+				t.Parallel()
+				for _, seed := range []uint64{1, 2, 3} {
+					actions := sandboxRandomActions(seed)
+					got := sandboxExplore(t, policy, scenario, actions)
+					picks, workers, elapsed := sandboxDirectReplay(t, policy, scenario, actions)
+					for i, entry := range got.History {
+						if entry.Step != i+1 || entry.Picked != picks[i] {
+							t.Fatalf("seed %d step %d: got %+v, want pick %q", seed, i+1, entry, picks[i])
+						}
+					}
+					if got.Workers != workers || got.ClockS != elapsed {
+						t.Fatalf("seed %d final view = %+v at %d s, want %+v at %d s", seed, got.Workers, got.ClockS, workers, elapsed)
+					}
+					again := sandboxExplore(t, policy, scenario, actions)
+					if !reflect.DeepEqual(got, again) {
+						t.Fatalf("seed %d replay changed", seed)
+					}
+					prefix := sandboxExplore(t, policy, scenario, actions[:100])
+					if !reflect.DeepEqual(prefix.History, got.History[:100]) {
+						t.Fatalf("seed %d history changed after later actions", seed)
+					}
+				}
+			})
+		}
+	}
+}
+
+func sandboxRandomActions(seed uint64) []SandboxAction {
+	rng := rand.New(rand.NewPCG(seed, seed))
+	actions := make([]SandboxAction, 200)
+	for i := range actions {
+		worker := "worker" + strconv.Itoa(rng.IntN(3)+1)
+		class := []Class{ClassLight, ClassCPU, ClassIO}[rng.IntN(3)]
+		candidates := []SandboxAction{
+			{Type: "next", Class: class}, {Type: "next", Class: class}, {Type: "next", Class: class},
+			{Type: "finish", Worker: worker}, {Type: "fail", Worker: worker}, {Type: "advance"},
+			{Type: "speed", Worker: worker, Value: []string{"normal", "slow"}[rng.IntN(2)]},
+			{Type: "cpu", Worker: worker, Value: []string{"low", "high", "none"}[rng.IntN(3)]},
+			{Type: "member", Worker: worker, Value: []string{"in", "out"}[rng.IntN(2)]},
+		}
+		actions[i] = candidates[rng.IntN(len(candidates))]
+	}
+	return actions
+}
+
+// Build and drive the public policies without the explorer's replay or explanation code.
+func sandboxDirectReplay(t *testing.T, method, scenario string, actions []SandboxAction) ([]string, [3]SandboxWorker, int) {
+	t.Helper()
+	var workers [3]SandboxWorker
+	var backends []*Backend
+	for i := range workers {
+		weight := 1
+		if scenario == "unequal" && i == 0 {
+			weight = 3
+		}
+		name := "worker" + strconv.Itoa(i+1)
+		backends = append(backends, &Backend{Name: name, Weight: weight})
+		workers[i] = SandboxWorker{Name: name, Weight: weight, Speed: "normal", CPU: "low", Member: true}
+	}
+	reg := NewRegistry(backends)
+	for _, b := range backends {
+		if err := reg.SetEligible(b.Name, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var clock time.Time
+	var policy Policy
+	switch method {
+	case "rr":
+		policy = &RoundRobin{}
+	case "wrr":
+		policy = &SmoothWRR{}
+	case "lr":
+		policy = NewLeastRequests(reg)
+	case "lrt":
+		policy = NewLeastResponseTime(reg, .2)
+	case "lrt-decay":
+		p := NewLRTDecay(reg, .2, 10*time.Second)
+		p.now = func() time.Time { return clock }
+		policy = p
+	case "p2c":
+		policy = NewPowerOfTwoChoices(reg, 1)
+	case "halb":
+		p := NewHALB(reg, 1, HALBConfig{
+			ReferenceLatencyMS: ClassValues[float64]{2, 7, 25}, CapacityUnits: 17,
+			CostUnits: ClassValues[int]{1, 4, 2}, ErrorAwareness: true,
+		})
+		p.now = func() time.Time { return clock }
+		p.intervalEnd = clock.Add(5 * time.Second)
+		policy = p
+	default:
+		t.Fatalf("No direct driver for %q", method)
+	}
+
+	type pending struct {
+		class Class
+		done  func()
+	}
+	var queued [3][]pending
+	costs := map[Class]int{ClassLight: 1, ClassCPU: 4, ClassIO: 2}
+	latencies := map[Class]time.Duration{ClassLight: 2 * time.Millisecond, ClassCPU: 7 * time.Millisecond, ClassIO: 25 * time.Millisecond}
+	reserve := func(i int, class Class) {
+		var done func()
+		if method == "halb" {
+			done = reg.ReserveUnits(backends[i].Name, costs[class])
+		} else {
+			done = reg.Reserve(backends[i].Name)
+		}
+		queued[i] = append(queued[i], pending{class, done})
+	}
+	switch scenario {
+	case "unequal":
+		workers[1].CPU, workers[2].CPU = "high", "high"
+	case "busy":
+		workers[0].CPU = "high"
+		for range 4 {
+			reserve(0, ClassCPU)
+		}
+	case "mixed":
+		workers[0].CPU, workers[1].Speed = "high", "slow"
+		for range 4 {
+			reserve(2, ClassCPU)
+		}
+	}
+	if scenario == "mixed" || scenario == "recovery" {
+		if observer, ok := policy.(LatencyObserver); ok {
+			for i, b := range backends {
+				for class, d := range latencies {
+					if i == 1 {
+						d *= 10
+					}
+					observer.Observe(class, b, d)
+				}
+			}
+		}
+	}
+
+	picks := make([]string, len(actions))
+	for step, a := range actions {
+		i := slices.IndexFunc(backends, func(b *Backend) bool { return b.Name == a.Worker })
+		switch a.Type {
+		case "next":
+			for j, w := range workers {
+				if w.CPU == "none" {
+					delete(reg.cpu, w.Name)
+				} else {
+					reg.SetCPU(w.Name, map[string]float64{"low": .2, "high": .9}[workers[j].CPU], time.Now())
+				}
+			}
+			b, err := policy.Pick(a.Class, reg.Eligible())
+			if err == ErrNoEligible {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			picks[step] = b.Name
+			reserve(slices.Index(backends, b), a.Class)
+		case "advance":
+			clock = clock.Add(6 * time.Second)
+		case "finish", "fail":
+			if len(queued[i]) == 0 {
+				continue
+			}
+			req := queued[i][0]
+			queued[i] = queued[i][1:]
+			req.done()
+			result := OutcomeBackendFailure
+			if a.Type == "finish" {
+				result = OutcomeSuccess
+				if o, ok := policy.(LatencyObserver); ok {
+					d := latencies[req.class]
+					if workers[i].Speed == "slow" {
+						d *= 10
+					}
+					o.Observe(req.class, backends[i], d)
+				}
+			}
+			if o, ok := policy.(OutcomeObserver); ok {
+				o.ObserveOutcome(Outcome{req.class, backends[i], result})
+			}
+		case "speed":
+			workers[i].Speed = a.Value
+		case "cpu":
+			workers[i].CPU = a.Value
+		case "member":
+			member := a.Value == "in"
+			if o, ok := policy.(SlowStarter); ok && member && !workers[i].Member {
+				o.StartSlowStart(backends[i])
+			}
+			workers[i].Member = member
+			if err := reg.SetEligible(a.Worker, member); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i, w := range workers {
+		workers[i].InFlight, workers[i].Units = reg.Active(w.Name), reg.ActiveUnits(w.Name)
+	}
+	return picks, workers, int(clock.Sub(time.Time{}) / time.Second)
+}
+
+func sandboxExplore(t *testing.T, policy, scenario string, actions []SandboxAction) SandboxView {
+	t.Helper()
+	view, err := Explore(policy, scenario, actions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return view
+}
+
+func sandboxCells(t *testing.T, entry SandboxHistoryItem, label string) [3]string {
+	t.Helper()
+	for _, row := range entry.Rows {
+		if row.Label == label {
+			return row.Cells
+		}
+	}
+	t.Fatalf("No %q row in %+v", label, entry)
+	return [3]string{}
+}
+
+func TestSandboxDecisionTime(t *testing.T) {
+	t.Parallel()
+	next := SandboxAction{Type: "next", Class: ClassCPU}
+	actions := []SandboxAction{
+		next, {Type: "speed", Worker: "worker1", Value: "slow"},
+		{Type: "finish", Worker: "worker1"}, next,
+	}
+	view := sandboxExplore(t, "lrt", "recovery", actions)
+	first, update, last := view.History[0], view.History[2], view.History[3]
+	if first.Picked != "worker1" || sandboxCells(t, first, "In flight") != [3]string{"0", "0", "0"} ||
+		sandboxCells(t, first, "Average") != [3]string{"7 ms", "70 ms", "7 ms"} ||
+		!strings.Contains(strings.Join(first.Notes, " "), "wins the tie") {
+		t.Fatalf("initial decision = %+v", first)
+	}
+	if update.Kind != "update" || update.Class != ClassCPU || !strings.Contains(update.Summary, "7 ms to 19.6 ms") {
+		t.Fatalf("finish = %+v", update)
+	}
+	if sandboxCells(t, last, "Average")[0] != "19.6 ms" || last.Picked != "worker3" {
+		t.Fatalf("decision after finish = %+v", last)
+	}
+	wrr := sandboxExplore(t, "wrr", "unequal", []SandboxAction{next, next}).History
+	if sandboxCells(t, wrr[0], "Weight") != [3]string{"3", "1", "1"} ||
+		sandboxCells(t, wrr[0], "Score before") != [3]string{"0", "0", "0"} ||
+		sandboxCells(t, wrr[0], "Score after") != [3]string{"-2", "1", "1"} ||
+		sandboxCells(t, wrr[1], "Score before") != [3]string{"-2", "1", "1"} ||
+		wrr[0].Picked != "worker1" || wrr[1].Picked != "worker2" {
+		t.Fatalf("SWRR score progression = %+v", wrr)
+	}
+}
+
+func TestSandboxHALBExplanations(t *testing.T) {
+	t.Parallel()
+	next := SandboxAction{Type: "next", Class: ClassLight}
+	advance := SandboxAction{Type: "advance"}
+	set := func(worker, membership string) SandboxAction {
+		return SandboxAction{Type: "member", Worker: worker, Value: membership}
+	}
+	t.Run("missing CPU and one worker", func(t *testing.T) {
+		view := sandboxExplore(t, "halb", "equal", []SandboxAction{
+			{Type: "cpu", Worker: "worker1", Value: "none"},
+			{Type: "cpu", Worker: "worker2", Value: "none"},
+			{Type: "cpu", Worker: "worker3", Value: "none"},
+			next, set("worker1", "out"), set("worker2", "out"), next,
+		})
+		fallback, single := view.History[3], view.History[6]
+		if fallback.Picked != "worker1" || !strings.Contains(fallback.Summary, "Fallback: Least Requests") ||
+			len(fallback.Sampled) != 2 || sandboxCells(t, fallback, "In flight") != [3]string{"0", "0", "0"} {
+			t.Fatalf("fallback = %+v", fallback)
+		}
+		if single.Picked != "worker3" || !reflect.DeepEqual(single.Sampled, []string{"worker3"}) ||
+			!strings.Contains(single.Summary, "only admitted worker") {
+			t.Fatalf("single = %+v", single)
+		}
+	})
+	t.Run("slow start", func(t *testing.T) {
+		view := sandboxExplore(t, "halb", "equal", []SandboxAction{
+			set("worker1", "out"), set("worker3", "out"), set("worker1", "in"), next,
+			advance, advance, advance, advance, advance, next,
+		})
+		ramp, recovered := view.History[3], view.History[9]
+		if ramp.Picked != "worker2" || slices.Contains(ramp.Sampled, "worker1") ||
+			!strings.Contains(strings.Join(ramp.Notes, " "), "Slow start: Worker 1 was skipped at a 0% ramp.") {
+			t.Fatalf("slow start = %+v", ramp)
+		}
+		if !slices.Contains(recovered.Sampled, "worker1") || strings.Contains(strings.Join(recovered.Notes, " "), "Slow start") {
+			t.Fatalf("recovered = %+v", recovered)
+		}
+	})
+	t.Run("points and degraded mode", func(t *testing.T) {
+		fail := SandboxAction{Type: "fail", Worker: "worker1"}
+		view := sandboxExplore(t, "halb", "busy", []SandboxAction{
+			set("worker3", "out"), fail, advance, fail, advance, next,
+			{Type: "finish", Worker: "worker2"}, next, advance, advance, next,
+		})
+		omitted, scored, expired := view.History[5], view.History[7], view.History[10]
+		if !strings.Contains(strings.Join(omitted.Notes, " "), "Error term omitted: worker2") ||
+			sandboxCells(t, omitted, "Error weight") != [3]string{"0", "0", ""} ||
+			sandboxCells(t, omitted, "Active work raw") != [3]string{"8 units", "0 units", ""} {
+			t.Fatalf("missing outcome explanation = %+v", omitted)
+		}
+		gotFloat := func(entry SandboxHistoryItem, label string, i int) float64 {
+			t.Helper()
+			value, err := strconv.ParseFloat(sandboxCells(t, entry, label)[i], 64)
+			if err != nil {
+				t.Fatalf("%s: %v", label, err)
+			}
+			return value
+		}
+		for i := range 2 {
+			var points float64
+			for _, label := range []string{"CPU", "Latency", "Active work", "Error"} {
+				point := gotFloat(scored, label+" points", i)
+				if norm, weight := gotFloat(scored, label+" normalized", i), gotFloat(scored, label+" weight", i); math.Abs(point-norm*weight) > 1e-12 {
+					t.Fatalf("worker %d %s points = %g, want %g", i, label, point, norm*weight)
+				}
+				points += point
+			}
+			multiplier := gotFloat(scored, "Degraded multiplier", i)
+			if total := gotFloat(scored, "Total score", i); math.Abs(points*multiplier-total) > 1e-12 {
+				t.Fatalf("worker %d total = %g, want %g", i, total, points*multiplier)
+			}
+			if (i == 0 && multiplier <= 1) || (i == 1 && multiplier != 1) {
+				t.Fatalf("worker %d degraded multiplier = %g", i, multiplier)
+			}
+		}
+		if scored.Picked != "worker2" || gotFloat(scored, "Total score", 1) >= gotFloat(scored, "Total score", 0) ||
+			!strings.Contains(strings.Join(scored.Notes, " "), "Degraded mode is on") {
+			t.Fatalf("scored entry = %+v", scored)
+		}
+		for _, row := range expired.Rows {
+			if row.Label == "Degraded multiplier" {
+				t.Fatalf("expired error still has a multiplier: %+v", expired)
+			}
+		}
+		if sandboxCells(t, expired, "Error weight") != [3]string{"0", "0", ""} {
+			t.Fatalf("expired error still carries weight: %+v", expired)
+		}
+	})
+}
+
+func TestSandboxTiesAndEligibility(t *testing.T) {
+	t.Parallel()
+	next := SandboxAction{Type: "next", Class: ClassLight}
+	for _, policy := range []string{"rr", "wrr", "lr", "lrt", "lrt-decay", "p2c", "halb"} {
+		t.Run(policy, func(t *testing.T) {
+			view := sandboxExplore(t, policy, "equal", []SandboxAction{
+				next,
+				{Type: "member", Worker: "worker1", Value: "out"},
+				{Type: "member", Worker: "worker2", Value: "out"},
+				{Type: "member", Worker: "worker3", Value: "out"},
+				next, {Type: "finish", Worker: "worker3"}, {Type: "fail", Worker: "worker3"},
+			})
+			first, allOut := view.History[0], view.History[4]
+			if allOut.Kind != "decision" || allOut.Picked != "" || allOut.Summary != "No workers are eligible." {
+				t.Fatalf("no eligible worker = %+v", allOut)
+			}
+			switch policy {
+			case "rr":
+				if first.Picked != "worker1" || sandboxCells(t, first, "Rotation position") != [3]string{"1", "2", "3"} {
+					t.Fatalf("rotation = %+v", first)
+				}
+			case "lr":
+				if first.Picked != "worker1" || !strings.Contains(strings.Join(first.Notes, " "), "wins the tie") {
+					t.Fatalf("LR tie = %+v", first)
+				}
+			case "p2c", "halb":
+				if len(first.Sampled) != 2 || first.Picked != first.Sampled[0] ||
+					!strings.Contains(first.Summary+strings.Join(first.Notes, " "), "wins the tie") {
+					t.Fatalf("sampled tie = %+v", first)
+				}
+			case "lrt", "lrt-decay":
+				if first.Picked != "worker1" || sandboxCells(t, first, "Average") != [3]string{"Unmeasured", "Unmeasured", "Unmeasured"} {
+					t.Fatalf("unmeasured decision = %+v", first)
+				}
+				explored := sandboxExplore(t, policy, "equal", []SandboxAction{next, {Type: "finish", Worker: "worker1"}, next})
+				if entry := explored.History[2]; entry.Picked != "worker2" || sandboxCells(t, entry, "Average")[0] != "2 ms" {
+					t.Fatalf("sampled worker preceded unsampled worker: %+v", entry)
+				}
+			}
+		})
+	}
+}
+
+func TestSandboxLRTDecayExpiryBoundary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		time time.Duration
+		avg  string
+	}{
+		{"exactly ten seconds", 10 * time.Second, "2 ms"},
+		{"past ten seconds", 10*time.Second + time.Nanosecond, "Expired"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := newSandbox("lrt-decay", "recovery")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.now = s.now.Add(tc.time)
+			entry := SandboxHistoryItem{}
+			if err := s.pick(ClassLight, &entry); err != nil {
+				t.Fatal(err)
+			}
+			if sandboxCells(t, entry, "Average")[0] != tc.avg || sandboxCells(t, entry, "Sample age")[0] != tc.time.String() ||
+				strings.Contains(strings.Join(entry.Notes, " "), "sample expired") != (tc.avg == "Expired") {
+				t.Fatalf("expiry decision = %+v", entry)
+			}
+		})
+	}
+	view := sandboxExplore(t, "lrt-decay", "recovery", []SandboxAction{
+		{Type: "next", Class: ClassLight},
+		{Type: "speed", Worker: "worker1", Value: "slow"}, {Type: "advance"}, {Type: "advance"},
+		{Type: "finish", Worker: "worker1"},
+	})
+	if got := view.History[4]; !strings.Contains(got.Summary, "Expired to 20 ms") || len(got.Notes) != 1 {
+		t.Fatalf("expired finish = %+v", got)
+	}
+}

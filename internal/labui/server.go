@@ -253,6 +253,9 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.EscapedPath() {
+	case "/api/sandbox":
+		postSandbox(w, r)
+		return
 	case "/api/retry", "/api/reset", "/api/traffic", "/api/proxy", "/api/worker", "/api/fault", "/api/capacity":
 	default:
 		replyError(w, http.StatusNotFound, "Unknown operation.")
