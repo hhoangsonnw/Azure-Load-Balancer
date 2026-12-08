@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Explorer } from "./Explorer";
 import { Explain, Inspector, methods } from "./Inspector";
 import { canSubmit, observes, resetStages, restarting, routeSample, send, stateAfterReply, workerLabel } from "./lab";
 import type { Command, Lab, Policy } from "./lab";
@@ -8,6 +9,7 @@ import type { Selection } from "./Topology";
 
 type Reading = { lab: Lab | null; sequence: number; dots: number[]; lastRead: string | null; error: string };
 type Operation = { command: Command; restart: string; after: number | null; note: string };
+const tabs = ["Live Lab", "Algorithm Explorer"] as const;
 
 function Reset({ disabled, submit }: { disabled: boolean; submit: (command: Command) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -49,7 +51,12 @@ function Reset({ disabled, submit }: { disabled: boolean; submit: (command: Comm
   </>;
 }
 
-function Header({ lab, reset }: { lab: Lab | null; reset?: React.ReactNode }) {
+function Header({ lab, reset, tab, selectTab }: {
+  lab: Lab | null;
+  reset?: React.ReactNode;
+  tab: number;
+  selectTab: (tab: number) => void;
+}) {
   return <header className="masthead">
     <div className="brand">
       <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -57,10 +64,30 @@ function Header({ lab, reset }: { lab: Lab | null; reset?: React.ReactNode }) {
       </svg>
       <div><h1>CloudAdapt <span>Lab</span></h1><p>Local demo, not an evaluation</p></div>
     </div>
-    <div className="masthead-actions">
+    <div className="masthead-actions" hidden={tab !== 0}>
       <span className="lab-status"><span className={lab?.ownership.held ? "live-mark" : "idle-mark"} aria-hidden="true" />
         {lab?.ownership.held ? "Lab connected" : "Lab unavailable"}</span>
       {reset}
+    </div>
+    <div className="masthead-tabs actions" role="tablist" aria-label="Lab views">
+      {tabs.map((label, index) => <button key={label} type="button" role="tab"
+        id={"lab-tab-" + index} aria-controls={"lab-panel-" + index} aria-selected={index === tab}
+        tabIndex={index === tab ? 0 : -1} onClick={(event) => {
+          selectTab(index);
+          event.currentTarget.focus();
+        }} onKeyDown={(event) => {
+          let next: number;
+          switch (event.key) {
+            case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+            case "ArrowRight": next = (index + 1) % tabs.length; break;
+            case "Home": next = 0; break;
+            case "End": next = tabs.length - 1; break;
+            default: return;
+          }
+          event.preventDefault();
+          selectTab(next);
+          document.getElementById("lab-tab-" + next)?.focus();
+        }}>{label}</button>)}
     </div>
   </header>;
 }
@@ -129,6 +156,8 @@ function Footer({ lab }: { lab: Lab | null }) {
 }
 
 function App() {
+  const [tab, setTab] = useState(0);
+  const [explorerOpened, setExplorerOpened] = useState(false);
   const [reading, setReading] = useState<Reading>({ lab: null, sequence: 0, dots: [], lastRead: null, error: "" });
   const [selection, setSelection] = useState<Selection>("traffic");
   const [operation, setOperation] = useState<Operation | null>(null);
@@ -240,35 +269,39 @@ function App() {
       <button type="button" onClick={stopWaiting}>Stop waiting for observation</button>}
   </>;
 
-  if (lab && !lab.ownership.held) return <div className="shell">
-    <Header lab={lab} />
-    <main className="conflict">
-      <h2>The lab is unavailable</h2>
-      <p>{ownershipFix[lab.ownership.problem]}</p>
-      {lab.ownership.detail && <p className="muted">{lab.ownership.detail}</p>}
-      {feedback}
-      <button className="primary" type="button" disabled={operation !== null || !!lab.busy}
-        onClick={() => void submit({ path: "/api/retry", body: {} })}>Try again</button>
-      <button type="button" onClick={() => void submit(stopCommand)}>Stop traffic</button>
-    </main>
-  </div>;
-
   return <div className="shell">
-    <Header lab={lab} reset={<Reset disabled={actionDisabled} submit={submit} />} />
-    <main>
-      <ControlBar lab={lab} disabled={actionDisabled} submit={(command) => {
-        setSelection("proxy");
-        void submit(command);
+    <Header lab={lab} tab={tab} reset={(!lab || lab.ownership.held) && <Reset disabled={actionDisabled} submit={submit} />}
+      selectTab={(next) => {
+        setTab(next);
+        if (next === 1) setExplorerOpened(true);
       }} />
-      {feedback}
-      {lab?.reset_needed && !status && <p className="feedback muted">Lab settings differ from the defaults.</p>}
-      <div className="workbench">
-        <Topology lab={lab} dots={reading.dots} selection={selection} select={setSelection} lastRead={reading.lastRead} />
-        <Inspector lab={lab} selection={selection} disabled={actionDisabled} submit={submit}
-          stopTraffic={canSubmit(lab, operation !== null, stopCommand) ? () => void submit(stopCommand) : undefined} />
-      </div>
-      <Footer lab={lab} />
-    </main>
+    <div role="tabpanel" id="lab-panel-0" aria-labelledby="lab-tab-0" tabIndex={0} hidden={tab !== 0}>
+      {lab && !lab.ownership.held ? <main className="conflict">
+        <h2>The lab is unavailable</h2>
+        <p>{ownershipFix[lab.ownership.problem]}</p>
+        {lab.ownership.detail && <p className="muted">{lab.ownership.detail}</p>}
+        {feedback}
+        <button className="primary" type="button" disabled={operation !== null || !!lab.busy}
+          onClick={() => void submit({ path: "/api/retry", body: {} })}>Try again</button>
+        <button type="button" onClick={() => void submit(stopCommand)}>Stop traffic</button>
+      </main> : <main>
+        <ControlBar lab={lab} disabled={actionDisabled} submit={(command) => {
+          setSelection("proxy");
+          void submit(command);
+        }} />
+        {feedback}
+        {lab?.reset_needed && !status && <p className="feedback muted">Lab settings differ from the defaults.</p>}
+        <div className="workbench">
+          <Topology lab={lab} dots={reading.dots} selection={selection} select={setSelection} lastRead={reading.lastRead} />
+          <Inspector lab={lab} selection={selection} disabled={actionDisabled} submit={submit}
+            stopTraffic={canSubmit(lab, operation !== null, stopCommand) ? () => void submit(stopCommand) : undefined} />
+        </div>
+        <Footer lab={lab} />
+      </main>}
+    </div>
+    <div role="tabpanel" id="lab-panel-1" aria-labelledby="lab-tab-1" tabIndex={0} hidden={tab !== 1}>
+      {explorerOpened && <Explorer />}
+    </div>
   </div>;
 }
 
