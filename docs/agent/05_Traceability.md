@@ -8,7 +8,7 @@ here exists and that none is missing.
 ## A. Research questions → work
 | Source | Claim or question | AC | PB | Experiment | Evidence |
 |---|---|---|---|---|---|
-| H1 / RQ1 | HALB median paired P95 ≥ 10% below Least Requests under unequal capacity, ≥ 5 paired runs, success within 0.5 pp | AC-21, AC-27, AC-28, AC-29, AC-42 | PB-20, PB-24, PB-26, PB-27, PB-47 | E05 (local); E04 exploratory | EV-93, EV-94, EV-95 (weak-worker method only, partial), EV-124 (HALB policy built, no evaluation, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217 |
+| H1 / RQ1 | HALB median paired P95 ≥ 10% below Least Requests under unequal capacity, ≥ 5 paired runs, success within 0.5 pp | AC-21, AC-27, AC-28, AC-29, AC-42 | PB-20, PB-24, PB-26, PB-27, PB-47 | E05 (local); E04 exploratory | EV-93, EV-94, EV-95 (weak-worker method only, partial), EV-124 (HALB policy built, no evaluation, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217, EV-219 |
 | RQ2 | Which HALB components add value? | AC-28, AC-31, AC-50 | PB-29, PB-30 | E04, E05 ablations |  |
 | RQ3 | How long do detection and repair take? | AC-09, AC-30, AC-39, AC-40 | PB-11, PB-28, PB-42, PB-43 | E07 local + Azure, E08 | EV-41, EV-45, EV-46, EV-49 (local lab, partial) |
 | RQ4 | Trade-offs across ingress paths (A vs B in Phase 2) | AC-40 | PB-43 | E10 (A vs B), E01/E06/E07 on Azure | |
@@ -24,7 +24,7 @@ here exists and that none is missing.
 | NFR-01 | AC-13, AC-18, AC-28, AC-42, AC-47, AC-52 | PB-13, PB-17, PB-25, PB-26, PB-28, PB-29, PB-47, PB-50, PB-54 | EV-51, EV-88, EV-93, EV-95 (partial), EV-150, EV-151, EV-160, EV-166 |
 | NFR-02 | AC-16, AC-42, AC-47 | PB-16, PB-47, PB-50 | EV-80, EV-93, EV-95 (partial), EV-160, EV-166 |
 | NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42, AC-46 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47, PB-49 | EV-25, EV-88, EV-93, EV-95 (partial), EV-112, EV-144, EV-147 |
-| NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52, AC-56 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54, PB-55, PB-56 | EV-88, EV-93, EV-95 (partial), EV-137 (AC-56), EV-150, EV-151, EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-195 (PB-56 switches built, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217 |
+| NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52, AC-56 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54, PB-55, PB-56 | EV-88, EV-93, EV-95 (partial), EV-137 (AC-56), EV-150, EV-151, EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-195 (PB-56 switches built, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217, EV-219 |
 | NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58, EV-124, EV-144 (partial), EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183 |
 | NFR-06 | AC-01, AC-16, AC-42 | PB-01, PB-16, PB-47 | EV-18, EV-80, EV-93, EV-95 (partial) |
 | NFR-07 | AC-40 | PB-41, PB-43 | |
