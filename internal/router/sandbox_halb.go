@@ -60,15 +60,31 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 	cpuA, okA := s.cpuReading(a)
 	cpuB, okB := s.cpuReading(b)
 	if !okA || !okB {
+		var missing []string
 		for _, candidate := range []*Backend{a, b} {
 			if _, ok := s.cpuReading(candidate); !ok {
-				entry.Notes = append(entry.Notes, sandboxName(candidate)+" has no CPU reading.")
+				name := sandboxName(candidate)
+				missing = append(missing, name)
+				entry.Notes = append(entry.Notes, name+" has no CPU reading.")
 			}
 		}
 		fallback := LeastRequests{registry: p.registry, order: p.fallback.order, next: p.fallback.next}
 		picked, _ := fallback.Pick(class, admitted)
 		entry.row("In flight", admitted, s.active)
-		entry.Summary = "Fallback: Least Requests selects " + sandboxName(picked) + "."
+		reason := missing[0] + " was sampled but has no CPU reading"
+		if len(missing) == 2 {
+			reason = missing[0] + " and " + missing[1] + " were sampled but have no CPU readings"
+		}
+		name := sandboxName(picked)
+		entry.Summary = "Fallback: " + reason +
+			", so Least Requests chooses among every admitted worker, sampled or not. It picks " + name + "."
+		active := s.registry.Active(picked.Name)
+		for _, candidate := range admitted {
+			if candidate != picked && s.registry.Active(candidate.Name) == active {
+				entry.Notes = append(entry.Notes, name+" wins the tie in rotation order.")
+				break
+			}
+		}
 		return picked
 	}
 
