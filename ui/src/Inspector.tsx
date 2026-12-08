@@ -187,6 +187,8 @@ function WorkerDetails({ worker, name, disabled, submit }: {
   disabled: boolean;
   submit: Submit;
 }) {
+  const mode = worker?.fault_mode;
+  const slowDelay = mode === "slow" ? numberText(worker?.delay_ms, " ms") : mode == null ? "No data" : "Not used";
   return <>
     <Stats items={[
       ["Process", value(worker?.process, processLabels)],
@@ -201,7 +203,7 @@ function WorkerDetails({ worker, name, disabled, submit }: {
       ["Routed", numberText(worker?.routed)], ["Observed share", worker?.share == null ? "No data" : numberText(worker.share * 100, "%")],
       ["Average reply time", numberText(worker?.avg_ms, " ms")], ["Errors", numberText(worker?.errors)],
       ["Configured fault", value(worker?.fault_mode, faultLabels)],
-      ["Configured slow delay", numberText(worker?.delay_ms, " ms")],
+      ["Configured slow delay", slowDelay],
     ]} />
     <Explain title="About routing and reply numbers"
       what="Gets requests describes eligibility. Share is the worker’s portion of the requests actually routed in the displayed window."

@@ -188,8 +188,94 @@ func TestLabUITimelineSurvivesRestarts(t *testing.T) {
 	next := tr.observe(t.Context(), l, containers, monitor)
 	for _, observed := range []state{afterProxy, afterWorker, next} {
 		got := observed.Events
-		if len(got) != 4 || !slices.Equal(got[:3], before.Events) || got[3].Text != "worker1 ejection blocked" {
+		if len(got) != 4 || !slices.Equal(got[:3], before.Events) || got[3].Text != "worker1 was not set aside because the limit of set-aside workers was already reached" {
 			t.Fatalf("expected the previous events followed by one new proxy event, got %v", got)
+		}
+	}
+}
+
+func TestLabUICollapsesConsecutiveBlockedEjections(t *testing.T) {
+	f := newFakeLab(t)
+	l := &f.server.lab
+	if own := l.acquire(); !own.Held {
+		t.Fatal(own)
+	}
+	f.setContainer(t, "proxy", "running", frozenConfig("rr", true), "", 0)
+	containers, monitor, own := l.inspect(t.Context())
+	if !own.Held {
+		t.Fatal(own)
+	}
+	proxyLogs := filepath.Join(f.home, dockerName("proxy")+".logs")
+	first := `2026-12-08T10:00:01Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:01Z","seq":1}
+2026-12-08T10:00:02Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:02Z","seq":2}
+`
+	put(t, proxyLogs, first)
+	put(t, filepath.Join(f.home, dockerName("worker3")+".logs"), "2026-12-08T10:00:02Z readiness fault set=true\n")
+
+	var tr tracker
+	before := tr.observe(t.Context(), l, containers, monitor)
+	put(t, proxyLogs, first+`2026-12-08T10:00:03Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:03Z","seq":3}
+2026-12-08T10:00:04Z {"event":"readiness_changed","backend":"worker2","time":"2026-12-08T10:00:04Z","seq":4}
+2026-12-08T10:00:05Z {"event":"readiness_changed","backend":"worker2","time":"2026-12-08T10:00:05Z","seq":5}
+2026-12-08T10:00:06Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:06Z","seq":6}
+2026-12-08T10:00:07Z {"event":"ejection_blocked","backend":"worker2","time":"2026-12-08T10:00:07Z","seq":7}
+2026-12-08T10:00:08Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:08Z","seq":8}
+2026-12-08T10:00:09Z {"event":"outcome_ignored","backend":"worker3","time":"2026-12-08T10:00:09Z","seq":9}
+2026-12-08T10:00:10Z {"event":"ejection_blocked","backend":"worker3","time":"2026-12-08T10:00:10Z","seq":10}
+`)
+	after := tr.observe(t.Context(), l, containers, monitor)
+	const blocked = " was not set aside because the limit of set-aside workers was already reached"
+	timeline := func(events []event) []string {
+		var lines []string
+		for _, e := range events {
+			lines = append(lines, e.Time.Format(time.TimeOnly)+" "+e.Text)
+		}
+		return lines
+	}
+	want := []string{
+		"10:00:01 worker3" + blocked,
+		"10:00:02 Readiness fault set",
+		"10:00:04 worker2 readiness changed",
+		"10:00:05 worker2 readiness changed",
+		"10:00:06 worker3" + blocked,
+		"10:00:07 worker2" + blocked,
+		"10:00:08 worker3" + blocked,
+		"10:00:10 worker3" + blocked,
+	}
+	if got := timeline(after.Events); !slices.Equal(got, want) {
+		t.Fatalf("timeline = %q, want %q", got, want)
+	}
+	if got := timeline(before.Events); !slices.Equal(got, want[:2]) {
+		t.Fatalf("first timeline = %q, want %q", got, want[:2])
+	}
+}
+
+func TestLabUIBlockedEjectionRunSurvivesLateLogAndTimelineCap(t *testing.T) {
+	start := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	blocked := func(seq uint64) passiveEvent {
+		return passiveEvent{Event: "ejection_blocked", Backend: "worker3", Seq: seq, Time: start.Add(time.Duration(seq) * time.Second)}
+	}
+	var tr tracker
+	tr.trackPassive([]passiveEvent{blocked(1), blocked(3)})
+	tr.orderEvents()
+	if len(tr.events) != 2 {
+		t.Fatalf("expected two entries with a missing sequence, got %v", tr.events)
+	}
+	tr.trackPassive([]passiveEvent{blocked(2)})
+	tr.orderEvents()
+	if len(tr.events) != 1 || !tr.events[0].Time.Equal(blocked(1).Time) {
+		t.Fatalf("expected the late entry to join the run at its first time, got %v", tr.events)
+	}
+
+	for range maxRate {
+		tr.events = append(tr.events, event{Time: blocked(4).Time, Source: "worker1"})
+	}
+	tr.orderEvents()
+	tr.trackPassive([]passiveEvent{blocked(4)})
+	tr.orderEvents()
+	for _, e := range tr.events {
+		if e.Source == "proxy" {
+			t.Fatalf("continuation of a trimmed run reappeared: %v", e)
 		}
 	}
 }
