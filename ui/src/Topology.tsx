@@ -26,7 +26,7 @@ export function faultText(worker: Worker | undefined) {
   return worker.fault_active ? value(worker.fault_mode, faultLabels) : "None active";
 }
 
-function NodeIcon({ kind }: { kind: "traffic" | "proxy" | "worker" }) {
+export function NodeIcon({ kind }: { kind: "traffic" | "proxy" | "worker" }) {
   const lines = {
     traffic: "M2 12h4l3-7 4 14 3-7h6",
     proxy: "M3 12h7m0 0 6-7h5m-11 7 6 7h5",
@@ -120,7 +120,7 @@ export function Topology({ lab, dots, selection, select, lastRead }: {
       </div>
     </div>
     <p className="flow-key">
-      <span className="motion-key"><span className="live-mark" aria-hidden="true" />Dots sample increases in routed requests.</span>
+      <span className="motion-key"><span className="live-mark" aria-hidden="true" />Dots show aggregated traffic: how new assignments were split since the last reading. A dot is not one request, and the order is not shown.</span>
       <span>Bars show each worker’s observed share.</span>
     </p>
   </section>;

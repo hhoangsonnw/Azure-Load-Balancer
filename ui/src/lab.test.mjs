@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { canSubmit, observes, resetStages, restarting, routeSample, send, stateAfterReply } from "./lab.ts";
+import { changeSandbox, explore } from "./sandbox.ts";
 
 const worker = { name: "worker1", process: "running", capacity: "full", fault_mode: "none", fault_active: false, not_ready_set: false, routed: 4 };
 const lab = {
@@ -13,21 +14,84 @@ const lab = {
   reset_needed: false,
 };
 
-test("route dots use only fresh, positive, capped changes in known window counts", () => {
-  const next = {
-    ...lab, read_at: "2026-12-08T10:00:01Z",
-    workers: [{ ...worker, routed: 100 }, { name: "worker2", routed: 2 }, { name: "worker3", routed: 4 }],
-  };
-  assert.deepEqual(routeSample(lab, next), [5, 0, 0]);
-  assert.deepEqual(routeSample(lab, { ...next, workers: lab.workers }), [0, 0, 0]);
+const readingWith = (...counts) => ({
+  ...lab, read_at: "2026-12-08T10:00:01Z",
+  workers: lab.workers.map((item, index) => ({ ...item, new_routed: counts[index] })),
+});
+
+test("fresh assignments draw exact dots up to 15 regardless of rolling counts", () => {
+  assert.deepEqual(routeSample(lab, readingWith(11, 3, 0)), [11, 3, 0]);
+  assert.deepEqual(routeSample(lab, readingWith(12, 2, 1)), [12, 2, 1]);
+  assert.deepEqual(routeSample(lab, readingWith(0, 0, 0)), [0, 0, 0]);
+});
+
+test("higher volumes share 15 dots by largest remainder with one per active worker", () => {
+  assert.deepEqual(routeSample(lab, readingWith(100, 50, 0)), [10, 5, 0]);
+  assert.deepEqual(routeSample(lab, readingWith(11, 7, 6)), [7, 4, 4]);
+  assert.deepEqual(routeSample(lab, readingWith(1000, 1, 1)), [13, 1, 1]);
+  assert.deepEqual(routeSample(lab, readingWith(50, 50, 0)), [8, 7, 0]);
+});
+
+test("dots refuse counter resets, restarts, unreadable metrics and stale readings", () => {
+  const next = readingWith(11, 3, 1);
   const proxy = next.proxy;
   for (const update of [{ metrics_ok: false }, { metrics_ok: null }, { process: "restarting" },
     { policy: "halb" }, { passive: true }, { config: "frozen" }]) {
     assert.deepEqual(routeSample(lab, { ...next, proxy: { ...proxy, ...update } }), []);
   }
   assert.deepEqual(routeSample(null, next), []);
-  assert.deepEqual(routeSample(next, lab), []);
+  assert.deepEqual(routeSample(next, { ...next, read_at: lab.read_at }), []);
+  assert.deepEqual(routeSample(next, next), []);
   assert.deepEqual(routeSample(lab, { ...next, read_at: null }), []);
+  assert.deepEqual(routeSample(lab, readingWith(null, 3, 1)), []);
+  assert.deepEqual(routeSample(lab, readingWith(null, null, null)), []);
+  assert.deepEqual(routeSample({ ...lab, proxy: { ...proxy, metrics_ok: false } }, next), []);
+});
+
+test("explorer replays the same actions when changing method or scenario", () => {
+  const start = { policy: "rr", scenario: "equal", actions: [] };
+  const action = { type: "next", class: "cpu" };
+  const step = changeSandbox(start, action);
+  assert.deepEqual(step, { ...start, actions: [action] });
+  const switched = changeSandbox(step, { type: "policy", policy: "halb" });
+  assert.deepEqual(switched, { ...start, policy: "halb", actions: [action] });
+  assert.deepEqual(changeSandbox(switched, { type: "scenario", scenario: "busy" }),
+    { ...switched, scenario: "busy", actions: [action] });
+  assert.deepEqual(start.actions, []);
+});
+
+test("explorer caps the action list at 200 and reset clears it", () => {
+  const action = { type: "advance" };
+  let request = { policy: "halb", scenario: "mixed", actions: Array(199).fill(action) };
+  request = changeSandbox(request, action);
+  assert.equal(request.actions.length, 200);
+  assert.equal(changeSandbox(request, { type: "next", class: "light" }), request);
+  const reset = changeSandbox(request, { type: "reset" });
+  assert.deepEqual(reset, { policy: "halb", scenario: "mixed", actions: [] });
+  assert.deepEqual(changeSandbox(reset, action).actions, [action]);
+});
+
+test("explorer posts the complete replay and consumes the sandbox response", async (context) => {
+  const request = { policy: "rr", scenario: "busy", actions: [
+    { type: "next", class: "cpu" }, { type: "finish", worker: "worker1" },
+  ] };
+  const view = {
+    clock_s: 0,
+    workers: ["worker1", "worker2", "worker3"].map((name) => ({
+      name, weight: 1, in_flight: 0, units: 0, speed: "normal", cpu: "low", member: true,
+    })),
+    history: [{ step: 1, kind: "decision", class: "cpu", picked: "worker1", sampled: [],
+      summary: "Worker 1 is next in the rotation.", rows: [], notes: [] },
+    { step: 2, kind: "event", class: "", picked: "", sampled: [], summary: "Worker 1 finished.", rows: [], notes: [] }],
+  };
+  const { signal } = new AbortController();
+  const fetch = context.mock.method(globalThis, "fetch", async () => Response.json(view));
+  assert.deepEqual(await explore(request, signal), view);
+  assert.deepEqual(fetch.mock.calls[0].arguments, ["/api/sandbox", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
+  }]);
+  fetch.mock.mockImplementation(async () => Response.json({ error: "Invalid action" }, { status: 400 }));
+  await assert.rejects(explore(request, signal), { message: "Invalid action" });
 });
 
 test("changes require ownership, an idle helper and matching observed settings", () => {
