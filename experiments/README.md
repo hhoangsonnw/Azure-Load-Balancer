@@ -381,3 +381,23 @@ step below the knee, then rounds the result. The PB-56
 each class and a shared E04-weighted average of the rounded class reference
 latencies. If 0.1 and 0.5 tie for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
+
+### Frozen configurations
+
+Evaluation runs use these files in `config/frozen/`, each with `config/worker.json`.
+`TestFrozenConfig` fails if any of them changes. `pilot.sh` defaults to the lab
+config, which holds early guesses, so set `PROXY_CONFIG` for every evaluation run.
+
+| File | Use |
+| ---- | --- |
+| `proxy.json` | `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` with equal workers. |
+| `proxy-weak-a.json` | The same six policies with the weak worker (`WEAK=a`); adds `wrr` weights 8, 17, 17. |
+| `proxy-lrt-decay.json` | `lrt-decay`, with or without the weak worker. |
+| `proxy-passive-off.json`, `proxy-weak-a-passive-off.json`, `proxy-lrt-decay-passive-off.json` | Matched runs without passive health. |
+| `proxy-halb-fixed-weights.json`, `proxy-halb-ignore-class.json`, `proxy-halb-score-all.json` | HALB ablations. |
+| `proxy-halb-error-off.json`, `proxy-halb-error-off-passive-off.json` | HALB without error awareness, with and without passive health. |
+
+The measured values and their run IDs are in
+[`2026-12-08-pb24-values.json`](../docs/research/2026-12-08-pb24-values.json).
+The E04 load and VU number for evaluation are open questions (OQ-125, OQ-126).
+

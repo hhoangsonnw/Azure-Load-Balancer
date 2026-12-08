@@ -1,14 +1,15 @@
 # Overnight handoff, 2026-12-08
 
 Living document. Written while you were away; times are local (+07).
-**Last updated:** 05:35, all calibration runs finished; evidence being committed.
+**Last updated:** 07:16, PB-24 values frozen and verified; independent risk review running.
 
 ## Executive summary
 - **Calibration:** all runs finished 05:26. The campaign ended 03:18 (4 h 45 min); the `lrt` sweep
   passed on its third load setting (1,000 requests/s, 200 VUs, 15 of 15).
 - **Cost units measured:** `light` 1, `cpu` **14**, `io` **1** (provisional 1 / 4 / 2).
-- **PB-56 ablations:** defined (delegated by you), not yet implemented.
-- **PB-24 merge and push:** not done; only after its gates pass.
+- **PB-56 ablations:** done, independent review PASS.
+- **PB-24:** values frozen in `config/frozen/`; QA, adversarial tests and two fix rounds done; final
+  review running. **Merge and push not done yet.**
 - **Interactive UI:** not started. Design written; ten draft screens, never rendered.
 
 ## Your instruction for this shift (summary of your message, about 00:50)
@@ -25,7 +26,7 @@ ablations, and taking further bounded methodological decisions within that scope
 | Phase | State | What happens |
 |---|---|---|
 | A. Finish campaign | done | |
-| B. Complete PB-24 | running | CPU-cost runs done. Next: cost-analysis code, PB-56, derive values, freeze, QA, adversarial, review |
+| B. Complete PB-24 | review | Code, PB-56, values, freeze, QA, adversarial done. Review, then records |
 | C. Merge, push, clean up | waiting | Only if PB-24 passes its gates |
 | D. Interactive UI | waiting | After C. If PB-24 stays blocked: independent UI work only, no merge |
 
@@ -40,11 +41,11 @@ later sweep attempts and the pool side check are not in these counts.
 | Pool capacity `light` | 12,400 requests/s | Accepted by plan section 2; **workers only 0.13 core**, k6 reached 50 VUs |
 | Pool capacity `e04` | 4,000 requests/s | Accepted by plan section 2; k6 reached 50 VUs, workers 0.80 core. Side check at 200 VUs: **4,800** (changes no value) |
 | One worker, E04, full / weak (0.5 CPU) | 1,700 / 800 requests/s | Worker-limited (CPU 0.998 and 1.00 of limit): accepted |
-| **E05 offered load** | 0.7 x (2 x 1,700 + 800) = **2,940 requests/s** | To be confirmed by `pb24.py values` |
+| **E05 offered load** | 0.7 x (2 x 1,700 + 800) = **2,940 requests/s** | Confirmed |
 | Reference latency light / cpu / io | **1.4 / 5.5 / 23.8 ms** (provisional 2 / 7 / 25) | From 10,600 successes each |
 | **Cost units** light / cpu / io | **1 / 14 / 1** | 15 of 15 runs accepted first time; provisional 1 / 4 / 2 |
-| Concurrent capacity | about **7 units** (`values` will confirm) | provisional 17. **Read the knee limitation below** |
-| `lrt` factor | **0.1** (`values` to confirm) | Median p95 21.035 / 21.049 / 21.073 ms for 0.1 / 0.2 / 0.5: **not a real difference**, see below |
+| Concurrent capacity | **7 units** (confirmed) | provisional 17. **Read the knee limitation below** |
+| `lrt` factor | **0.1** (confirmed) | Median p95 21.035 / 21.049 / 21.073 ms for 0.1 / 0.2 / 0.5: **not a real difference**, see below |
 | One worker `light` / `cpu` / `io` climbs | 12,200 / 300 / 6,500 | **Not used for any value** (old cost method) |
 
 **Limitation:** 3 x 1,700 = 5,100 requests/s for single workers against 4,000 measured for the pool at
@@ -79,7 +80,7 @@ sweep cannot tell the factors apart. The rule is applied as written. Because `lr
 | D3 | Mac could sleep after the campaign | Leave; keep awake | `caffeinate -is` for 12 hours | No load | Yes |
 | D4 | Replace the cost method myself? | (superseded) | You approved CPU time per request | | |
 | D5 | UI if PB-24 stays blocked | Stop; continue; merge | Continue, no merge | Your blocker clause | Yes |
-| D6 | Cost-run rate | Same rate for all classes; same CPU use | Same rate, 150 requests/s | `light` cannot reach equal CPU use; half the passing `cpu` rate. Risk: CPU per request depends on rate, so a 1,500 requests/s check is reported | Yes, before freeze |
+| D6 | Cost-run rate | Same rate for all classes; same CPU use | Same rate, 150 requests/s | `light` cannot reach equal CPU use; half the passing `cpu` rate. Risk: CPU per request depends on rate, so a 1,000 requests/s check is reported | Yes, before freeze |
 | D7 | Background CPU | Separate idle runs; idle workers in the same run | `worker2` and `worker3` in the same run | Same window, probes and sampling, no extra runs | Yes |
 | D8 | Weight vector for the ablations | One class's profile; mix-weighted; plain mean | Plain mean | Favours no class; chosen before any HALB result | Yes, before evaluation |
 | D9 | One cost and reference for "no classes" | Plain mean; E04-mix weighted | E04-mix weighted | Keeps the same scale on the RQ2 workload with unchanged capacity | Yes, before evaluation |
@@ -89,7 +90,17 @@ sweep cannot tell the factors apart. The rule is applied as written. Because `lr
 | D13 | Ablation B scale | Mix-weighted cost; in-flight rescaling | All costs 10, capacity rescaled | Reviewer showed mix weighting would change how much in-flight work counts | Yes, before evaluation |
 | D14 | Sweep stopped: 50 VUs exhausted (generator CPU 28%) | Keep factor 0.2 unswept; lower the rate; raise VUs | Repeat all 15 runs at 200 VUs, rate unchanged | Offered load unchanged; a VU cap cuts the slow tail unequally between factors. **Changes a value you chose (50 VUs), sweep only** | Yes |
 | D16 | PB-56 branch while PB-24 is open | Same branch; own branch | `pb-56-halb-ablations` from `pb-24-calibrate-freeze`, merged back into it, not into `main` alone | One branch per item (OR-03); PB-24 depends on PB-56 | Yes |
-| D15 | `lrt` also failed at 200 VUs (p95 389 ms; Round Robin at the same load 21.6 ms, 0 drops) | Keep 0.2 unswept; drop the 99% rule; sweep at 25% load | Sweep at 1,000/s, and no further attempt: if it fails, 0.2 stays, "not calibrated" | The 50% load was a proposal, not your choice. Acceptance rules unchanged | Yes |
+| D15 | `lrt` also failed at 200 VUs (p95 389 ms; Round Robin at the same load 21.6 ms, 0 drops) | Keep 0.2 unswept; drop the 99% rule; sweep at 25% load | Sweep at 1,000/s, and no further attempt: if it fails, 0.2 stays, "not calibrated" | **Correction:** I first wrote that 50% was only a proposal; you had approved it with the plan (EV-187). This replaces your rule, under your delegation. Acceptance rules unchanged | Yes |
+| D17 | PB-56: with one eligible worker, `score_all_workers` counted a fallback the control never counts | Keep; fix | Fixed (c134a68) | An ablation must not change what the control measures | Yes |
+| D18 | Writing a switch as `false` changes `config_hash` | Treat as defect; accept | Accept; test expectation corrected | The hash covers file content by design (OR-09); the primary file omits the keys | Yes |
+| D19 | Adversarial test expected the sweep rate to stay fixed if another pool climb is chosen | Change code; correct the test | Corrected the test | The amendment says 25% of the pool capacity; the output names the climb used | Yes |
+| D20 | Remaining telemetry gaps found by QA | Fix all; fix the one that skips a check | Fixed the quoted CPU reading only | No rule bounds large latency numbers; the historical runner is evidence and the analysis rechecks it | Yes |
+| D21 | Pool capacities limited by the test setup | Call them capacities; withhold; label and ask | Labelled, asked as OQ-125 | You said not to treat generator-limited rates as worker capacities | Yes |
+| D22 | Review: two declared ablation files missing | Add; leave to PB-29 | Added | Must be frozen before evaluation (AC-27, AC-50) | Yes, before evaluation |
+| D23 | Review: weighted RR frozen without weights | Weight 1; CPU-limit ratio; measured rates | 8 / 17 / 17 from measured one-worker rates | Not invented, strengthens a baseline, no effect on H1 | Yes, before evaluation |
+
+**Frozen:** `config/frozen/` (eleven files; hashes in EV-198 and the entry for the additions). The lab config `config/proxy.compose.json`
+still holds the old provisional values: it was not part of the freeze and was not changed.
 
 ## Interactive UI
 - Design: `docs/superpowers/specs/2026-12-07-interactive-lab-ui-design.md` (untracked).
@@ -97,8 +108,11 @@ sweep cannot tell the factors apart. The rule is applied as written. Because `lr
 - Implementation, security controls, isolation, screenshots, run instructions: nothing exists yet.
 
 ## Engineering changes
-No product code or configuration changed yet. Added: two one-off run drivers in `docs/research/`.
-No Go tests or builds run yet.
+- `experiments/analysis/pb24.py`: CPU-time cost units, amended sweep, E05 acceptance rule, class-free
+  ablation values, strict telemetry types.
+- `internal/router`: three HALB ablation switches (PB-56).
+- `config/frozen/` and tests pinning their hashes.
+- Last full check at c712cf4: `make check` exit 0, `gofmt -l .` empty.
 
 ## Git and repository status
 - Branch `pb-24-calibrate-freeze`: all calibration data was taken at 3b067b7; evidence committed after.
@@ -138,7 +152,7 @@ CPU time per request at 150 requests/s, idle workers subtracted, 5 blocks:
 
 **Rate check at 1,000 requests/s (changes no value):** `light` costs 103 to 112 us, `io` 119 to 125 us.
 `cpu` relative to `light` is then 29.7 (CPU at 150/s over `light` at 1,000/s) or 22.7 (from the mixed
-runs). **So 14 describes low load; near operating load the real ratio is about 23 to 30.**
+runs). **So 14 describes low load; with 1,000 requests/s runs the ratio measured 22.4 to 32.1.**
 
 **Generator check:** more virtual users gave **more** drops (200 / 400 / 800 VUs: 5,443 / 12,028 /
 22,558; k6 CPU rose from 119% to 135% mean). The `light` limit is the load generator's processing,
@@ -157,12 +171,17 @@ changing it after seeing the data would be choosing the result.
 
 ## Owner review required
 Nothing blocking. Before any evaluation run, decide whether you accept:
-1. Concurrent capacity from a knee set by the noisiest, cheapest class (see knee limitation).
-2. Cost units that describe low load (`cpu` 14, about 23 to 30 near operating load).
+1. (OQ-127) Concurrent capacity from a knee set by the noisiest, cheapest class (see knee limitation).
+2. (OQ-127) Cost units that describe low load (`cpu` 14, 22.4 to 32.1 measured with 1,000 requests/s runs).
 3. 200 virtual users for the `lrt` sweep, and a pool `e04` capacity of 4,000 measured at 50 (4,800 at 200).
-4. `lrt` at 0.1 on a difference inside run-to-run noise, or keeping 0.2 instead.
+4. (OQ-127) `lrt` at 0.1 on a difference inside run-to-run noise, or keeping 0.2 instead.
+5. (OQ-127) The `lrt` sweep ran at 25% of the pool rate, not the 50% you approved (1,000 instead of
+   2,000 requests/s).
+6. (OQ-128) Weighted RR weights 8 / 17 / 17 and two error-off files, added after the review.
+7. **OQ-125 and OQ-126 block the evaluation design (PB-25):** pool capacities are limits of the test
+   setup, and plain `lrt` gave no valid run at the 2,000 requests/s an E04 comparison would use.
 
 ## Next steps
-1. Commit the calibration evidence.
-2. Build the analysis change and PB-56 (risky tier).
-3. Derive all values, freeze, verify, QA, review.
+1. Finish the PB-24 review and records.
+2. Merge into `main`, push, verify, clean up (only if the review passes).
+3. Interactive UI: backlog item, acceptance criteria, security review, build, screenshots.

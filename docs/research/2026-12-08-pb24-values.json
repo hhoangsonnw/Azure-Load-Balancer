@@ -1,0 +1,588 @@
+{
+  "git_commit": "3b067b797b8afe095da5856187565dd9677b66c9",
+  "rr_capacity": {
+    "light": {
+      "rate_rps": 12400,
+      "runs": [
+        "pb24-pool-light-12400"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-pool-light-12500",
+          "invalid_reason": "dropped share exceeds 1% (7800 dropped, 742201 attempts)",
+          "generator_cpu_peak_pct": 105.41,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 7800,
+          "worker_cpu_cores": {
+            "worker1": 0.13550960514577823,
+            "worker2": 0.1350105762571017,
+            "worker3": 0.13725618124509262
+          }
+        },
+        {
+          "run_id": "pb24-pool-light-12500-r2",
+          "invalid_reason": "dropped share exceeds 1% (7513 dropped, 742505 attempts)",
+          "generator_cpu_peak_pct": 105.82,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 7513,
+          "worker_cpu_cores": {
+            "worker1": 0.1363019031642963,
+            "worker2": 0.136319730861747,
+            "worker3": 0.12471897244404355
+          }
+        },
+        {
+          "run_id": "pb24-pool-light-12500-r3",
+          "invalid_reason": "dropped share exceeds 1% (7838 dropped, 742185 attempts)",
+          "generator_cpu_peak_pct": 104.25,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 7838,
+          "worker_cpu_cores": {
+            "worker1": 0.13708603459111288,
+            "worker2": 0.13618376768382937,
+            "worker3": 0.12584300960244338
+          }
+        }
+      ],
+      "owner_saturation_decision": null
+    },
+    "e04": {
+      "rate_rps": 4000,
+      "runs": [
+        "pb24-pool-e04-4000"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-pool-e04-4100",
+          "invalid_reason": "dropped share exceeds 1% (3814 dropped, 242187 attempts)",
+          "generator_cpu_peak_pct": 45.03,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 3814,
+          "worker_cpu_cores": {
+            "worker1": 0.805896723206562,
+            "worker2": 0.8007348557926254,
+            "worker3": 0.7982710970516071
+          }
+        },
+        {
+          "run_id": "pb24-pool-e04-4100-r2",
+          "invalid_reason": "dropped share exceeds 1% (9221 dropped, 236777 attempts)",
+          "generator_cpu_peak_pct": 99.64,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 9221,
+          "worker_cpu_cores": {
+            "worker1": 0.8066539151897963,
+            "worker2": 0.8058689605118453,
+            "worker3": 0.7999583832328809
+          }
+        },
+        {
+          "run_id": "pb24-pool-e04-4100-r3",
+          "invalid_reason": "dropped share exceeds 1% (4111 dropped, 241893 attempts)",
+          "generator_cpu_peak_pct": 49.88,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4111,
+          "worker_cpu_cores": {
+            "worker1": 0.8054387461577232,
+            "worker2": 0.8065058293287121,
+            "worker3": 0.8035206898874638
+          }
+        }
+      ],
+      "owner_saturation_decision": null
+    }
+  },
+  "cost_units": {
+    "light": {
+      "units": 1,
+      "runs": [
+        {
+          "run_id": "pb24-cpucost-light-b1",
+          "successes": 18001,
+          "background_cores": 0.0008360770122384335,
+          "net_worker1_cores": 0.035644204700713646,
+          "cpu_seconds_per_request": 0.0002376148305141735
+        },
+        {
+          "run_id": "pb24-cpucost-light-b2",
+          "successes": 18001,
+          "background_cores": 0.0009558355745303101,
+          "net_worker1_cores": 0.0361023910931055,
+          "cpu_seconds_per_request": 0.00024066923677421587
+        },
+        {
+          "run_id": "pb24-cpucost-light-b3",
+          "successes": 18001,
+          "background_cores": 0.0009427278104994374,
+          "net_worker1_cores": 0.035287405924887626,
+          "cpu_seconds_per_request": 0.0002352363041490203
+        },
+        {
+          "run_id": "pb24-cpucost-light-b4",
+          "successes": 18001,
+          "background_cores": 0.0009718153135265561,
+          "net_worker1_cores": 0.03495557422207515,
+          "cpu_seconds_per_request": 0.0002330242156907404
+        },
+        {
+          "run_id": "pb24-cpucost-light-b5",
+          "successes": 18001,
+          "background_cores": 0.0009010667874217946,
+          "net_worker1_cores": 0.038429792825350306,
+          "cpu_seconds_per_request": 0.0002561843863697593
+        }
+      ],
+      "block_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "min_ratio": 1.0,
+      "max_ratio": 1.0
+    },
+    "cpu": {
+      "units": 14,
+      "runs": [
+        {
+          "run_id": "pb24-cpucost-cpu-b1",
+          "successes": 18001,
+          "background_cores": 0.0003371073930857823,
+          "net_worker1_cores": 0.49113717649183836,
+          "cpu_seconds_per_request": 0.0032740659507261042
+        },
+        {
+          "run_id": "pb24-cpucost-cpu-b2",
+          "successes": 18001,
+          "background_cores": 0.0004562359878042512,
+          "net_worker1_cores": 0.4942942141941398,
+          "cpu_seconds_per_request": 0.0032951116995331804
+        },
+        {
+          "run_id": "pb24-cpucost-cpu-b3",
+          "successes": 18001,
+          "background_cores": 0.000468242652331282,
+          "net_worker1_cores": 0.493998827627932,
+          "cpu_seconds_per_request": 0.003293142565154816
+        },
+        {
+          "run_id": "pb24-cpucost-cpu-b4",
+          "successes": 18001,
+          "background_cores": 0.00045125132357889,
+          "net_worker1_cores": 0.49431456511514327,
+          "cpu_seconds_per_request": 0.0032952473648029104
+        },
+        {
+          "run_id": "pb24-cpucost-cpu-b5",
+          "successes": 18001,
+          "background_cores": 0.0004704246677434108,
+          "net_worker1_cores": 0.4937203407934997,
+          "cpu_seconds_per_request": 0.0032912860893961424
+        }
+      ],
+      "block_ratios": [
+        13.778878799952722,
+        13.691453646917463,
+        13.999295631972846,
+        14.141222855465886,
+        12.847332876273429
+      ],
+      "min_ratio": 12.847332876273429,
+      "max_ratio": 14.141222855465886
+    },
+    "io": {
+      "units": 1,
+      "runs": [
+        {
+          "run_id": "pb24-cpucost-io-b1",
+          "successes": 18001,
+          "background_cores": 0.0010000544828636193,
+          "net_worker1_cores": 0.04413436252432983,
+          "cpu_seconds_per_request": 0.000294212738343402
+        },
+        {
+          "run_id": "pb24-cpucost-io-b2",
+          "successes": 18001,
+          "background_cores": 0.0011090450002465527,
+          "net_worker1_cores": 0.04337120373741635,
+          "cpu_seconds_per_request": 0.0002891252957330127
+        },
+        {
+          "run_id": "pb24-cpucost-io-b3",
+          "successes": 18001,
+          "background_cores": 0.0007248689507656863,
+          "net_worker1_cores": 0.04344217994736523,
+          "cpu_seconds_per_request": 0.00028959844417998046
+        },
+        {
+          "run_id": "pb24-cpucost-io-b4",
+          "successes": 18001,
+          "background_cores": 0.000971617431988806,
+          "net_worker1_cores": 0.04198292227203523,
+          "cpu_seconds_per_request": 0.00027987060011356186
+        },
+        {
+          "run_id": "pb24-cpucost-io-b5",
+          "successes": 18001,
+          "background_cores": 0.0010129069185500603,
+          "net_worker1_cores": 0.04397698275882501,
+          "cpu_seconds_per_request": 0.00029316359819226714
+        }
+      ],
+      "block_ratios": [
+        1.2381918153288523,
+        1.2013388150819455,
+        1.2310958770909874,
+        1.2010365501454747,
+        1.1443460795816596
+      ],
+      "min_ratio": 1.1443460795816596,
+      "max_ratio": 1.2381918153288523
+    }
+  },
+  "cost_scope": "CPU demand per request at 150 requests/s, relative to light. At higher load, light and io cost less CPU per request, increasing the relative cost of cpu.",
+  "cpu_rate_check": {
+    "offered_rps": 1000,
+    "blocks": [
+      {
+        "block": 1,
+        "runs": {
+          "light": {
+            "run_id": "pb24-cpurate-light-b1",
+            "successes": 119998,
+            "background_cores": 0.0007776207586554854,
+            "net_worker1_cores": 0.11213912764822681,
+            "cpu_seconds_per_request": 0.0001121409966648379
+          },
+          "io": {
+            "run_id": "pb24-cpurate-io-b1",
+            "successes": 119980,
+            "background_cores": 0.0008961390509532459,
+            "net_worker1_cores": 0.1254063151674425,
+            "cpu_seconds_per_request": 0.00012542721970405983
+          },
+          "e04": {
+            "run_id": "pb24-cpurate-e04-b1",
+            "successes": 120000,
+            "background_cores": 0.00029639601145884026,
+            "net_worker1_cores": 0.5924063713899316,
+            "cpu_seconds_per_request": 0.0005924063713899316
+          }
+        },
+        "cpu_150_to_light_1000": 29.195976922797374,
+        "io_to_light_1000": 1.1184778398120645,
+        "implied_cpu_seconds_per_request": 0.002506824758770695
+      },
+      {
+        "block": 2,
+        "runs": {
+          "light": {
+            "run_id": "pb24-cpurate-light-b2",
+            "successes": 120002,
+            "background_cores": 0.0007985700300373925,
+            "net_worker1_cores": 0.10255199173014641,
+            "cpu_seconds_per_request": 0.00010255028255877043
+          },
+          "io": {
+            "run_id": "pb24-cpurate-io-b2",
+            "successes": 119997,
+            "background_cores": 0.0008436058140161492,
+            "net_worker1_cores": 0.12133152653040052,
+            "cpu_seconds_per_request": 0.0001213345598943979
+          },
+          "e04": {
+            "run_id": "pb24-cpurate-e04-b2",
+            "successes": 120001,
+            "background_cores": 0.000298956864809556,
+            "net_worker1_cores": 0.593605592234732,
+            "cpu_seconds_per_request": 0.0005936006455626856
+          }
+        },
+        "cpu_150_to_light_1000": 32.13166865381174,
+        "io_to_light_1000": 1.1831713854602242,
+        "implied_cpu_seconds_per_request": 0.002548434692270764
+      },
+      {
+        "block": 3,
+        "runs": {
+          "light": {
+            "run_id": "pb24-cpurate-light-b3",
+            "successes": 120001,
+            "background_cores": 0.0008291978416077842,
+            "net_worker1_cores": 0.11096922538824666,
+            "cpu_seconds_per_request": 0.00011096830065240789
+          },
+          "io": {
+            "run_id": "pb24-cpurate-io-b3",
+            "successes": 120002,
+            "background_cores": 0.0009086394755322572,
+            "net_worker1_cores": 0.11938543907064014,
+            "cpu_seconds_per_request": 0.00011938344934648437
+          },
+          "e04": {
+            "run_id": "pb24-cpurate-e04-b3",
+            "successes": 120001,
+            "background_cores": 0.00030723565027793897,
+            "net_worker1_cores": 0.5988432824854508,
+            "cpu_seconds_per_request": 0.0005988382921663495
+          }
+        },
+        "cpu_150_to_light_1000": 29.67642602250986,
+        "io_to_light_1000": 1.0758338069935458,
+        "implied_cpu_seconds_per_request": 0.0025461356354705843
+      }
+    ],
+    "incomplete": []
+  },
+  "concurrent_capacity": {
+    "units": 7,
+    "runs": [
+      "pb24-knee-500-r2",
+      "pb24-knee-500-r3"
+    ],
+    "last_below_knee": {
+      "rate_rps": 500,
+      "runs": [
+        "pb24-knee-500-r2",
+        "pb24-knee-500-r3"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-knee-600",
+          "invalid_reason": "not_applicable",
+          "generator_cpu_peak_pct": 14.4,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 0,
+          "worker_cpu_cores": {
+            "worker1": 0.40369380180713416,
+            "worker2": 0.0003367888314761284,
+            "worker3": 0.0003412214661682592
+          }
+        },
+        {
+          "run_id": "pb24-knee-600-r2",
+          "invalid_reason": "not_applicable",
+          "generator_cpu_peak_pct": 14.44,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 0,
+          "worker_cpu_cores": {
+            "worker1": 0.4038036242363144,
+            "worker2": 0.0003329712696011015,
+            "worker3": 0.0003355873840117823
+          }
+        },
+        {
+          "run_id": "pb24-knee-600-r3",
+          "invalid_reason": "not_applicable",
+          "generator_cpu_peak_pct": 14.33,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 0,
+          "worker_cpu_cores": {
+            "worker1": 0.404232232946684,
+            "worker2": 0.00032112145360811955,
+            "worker3": 0.0003269661641796161
+          }
+        }
+      ],
+      "owner_saturation_decision": null
+    },
+    "knee_runs": [
+      "pb24-knee-600",
+      "pb24-knee-600-r2",
+      "pb24-knee-600-r3"
+    ],
+    "idle_run": "pb24-idle",
+    "idle_p95_ms": {
+      "light": 1.2698767499999997,
+      "cpu": 7.794608599999998,
+      "io": 29.70772685
+    }
+  },
+  "reference_latency": {
+    "light": {
+      "ms": 1.4,
+      "run": "pb24-reference-light"
+    },
+    "cpu": {
+      "ms": 5.5,
+      "run": "pb24-reference-cpu"
+    },
+    "io": {
+      "ms": 23.8,
+      "run": "pb24-reference-io"
+    }
+  },
+  "ignore_request_class": {
+    "cost_units": {
+      "light": 10,
+      "cpu": 10,
+      "io": 10
+    },
+    "capacity_units": 16,
+    "reference_latency_ms": {
+      "light": 4.5,
+      "cpu": 4.5,
+      "io": 4.5
+    }
+  },
+  "lrt": {
+    "factor": 0.1,
+    "lrt_decay_factor": 0.2,
+    "confound": true,
+    "offered_rps": 1000,
+    "pool_capacity_runs": [
+      "pb24-pool-e04-4000"
+    ],
+    "owner_tie_choice": null,
+    "factors": {
+      "0.1": {
+        "runs": [
+          "pb24r1000-lrt-a1-s1",
+          "pb24r1000-lrt-a1-s2",
+          "pb24r1000-lrt-a1-s3",
+          "pb24r1000-lrt-a1-s4",
+          "pb24r1000-lrt-a1-s5"
+        ],
+        "p95_ms": [
+          21.031791,
+          21.168459,
+          21.035167,
+          21.054625,
+          20.9995556
+        ],
+        "median_p95_ms": 21.035167,
+        "spread_p95_ms": 0.1689034
+      },
+      "0.2": {
+        "runs": [
+          "pb24r1000-lrt-a2-s1",
+          "pb24r1000-lrt-a2-s2",
+          "pb24r1000-lrt-a2-s3",
+          "pb24r1000-lrt-a2-s4",
+          "pb24r1000-lrt-a2-s5"
+        ],
+        "p95_ms": [
+          21.048666,
+          21.103167,
+          20.959631249999997,
+          21.151833,
+          21.0
+        ],
+        "median_p95_ms": 21.048666,
+        "spread_p95_ms": 0.192201750000003
+      },
+      "0.5": {
+        "runs": [
+          "pb24r1000-lrt-a5-s1",
+          "pb24r1000-lrt-a5-s2",
+          "pb24r1000-lrt-a5-s3",
+          "pb24r1000-lrt-a5-s4",
+          "pb24r1000-lrt-a5-s5"
+        ],
+        "p95_ms": [
+          21.072458,
+          21.077333,
+          21.095897949999998,
+          21.072166,
+          20.959959
+        ],
+        "median_p95_ms": 21.072458,
+        "spread_p95_ms": 0.135938949999998
+      }
+    }
+  },
+  "e05": {
+    "offered_rps": 2940,
+    "unweakened": {
+      "rate_rps": 1700,
+      "runs": [
+        "pb24-worker-none-1700"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-worker-none-1800",
+          "invalid_reason": "dropped share exceeds 1% (2975 dropped, 105026 attempts)",
+          "generator_cpu_peak_pct": 22.33,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 2975,
+          "worker_cpu_cores": {
+            "worker1": 0.9979137297648909,
+            "worker2": 0.0002989491907594881,
+            "worker3": 0.00031376475160873463
+          }
+        },
+        {
+          "run_id": "pb24-worker-none-1800-r2",
+          "invalid_reason": "dropped share exceeds 1% (3008 dropped, 104993 attempts)",
+          "generator_cpu_peak_pct": 22.55,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 3008,
+          "worker_cpu_cores": {
+            "worker1": 0.9986320286091528,
+            "worker2": 0.0003034247809721144,
+            "worker3": 0.0002976417299005173
+          }
+        },
+        {
+          "run_id": "pb24-worker-none-1800-r3",
+          "invalid_reason": "dropped share exceeds 1% (2973 dropped, 105026 attempts)",
+          "generator_cpu_peak_pct": 24.25,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 2973,
+          "worker_cpu_cores": {
+            "worker1": 0.9978641602599565,
+            "worker2": 0.000315388482627622,
+            "worker3": 0.0003116522005973933
+          }
+        }
+      ],
+      "owner_saturation_decision": null
+    },
+    "weak": {
+      "rate_rps": 800,
+      "runs": [
+        "pb24-worker-weak-800"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-worker-weak-900",
+          "invalid_reason": "dropped share exceeds 1% (4914 dropped, 49086 attempts)",
+          "generator_cpu_peak_pct": 15.66,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4914,
+          "worker_cpu_cores": {
+            "worker1": 0.4999615729849987,
+            "worker2": 0.0002970145011388891,
+            "worker3": 0.0003157706647879359
+          }
+        },
+        {
+          "run_id": "pb24-worker-weak-900-r2",
+          "invalid_reason": "dropped share exceeds 1% (4828 dropped, 49173 attempts)",
+          "generator_cpu_peak_pct": 14.29,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4828,
+          "worker_cpu_cores": {
+            "worker1": 0.4999131069051046,
+            "worker2": 0.0003358173345737634,
+            "worker3": 0.00032829022538834223
+          }
+        },
+        {
+          "run_id": "pb24-worker-weak-900-r3",
+          "invalid_reason": "dropped share exceeds 1% (4831 dropped, 49171 attempts)",
+          "generator_cpu_peak_pct": 14.52,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4831,
+          "worker_cpu_cores": {
+            "worker1": 0.4998855986532841,
+            "worker2": 0.0003018197456455896,
+            "worker3": 0.00029379401272284903
+          }
+        }
+      ],
+      "owner_saturation_decision": null
+    }
+  }
+}

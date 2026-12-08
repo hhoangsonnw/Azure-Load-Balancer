@@ -144,7 +144,7 @@ This also deletes the numbers that Prometheus saved.
 | `lr`           | Least Requests       | The one with the fewest open requests. This is the one to beat. |
 | `lrt`          | Least Response Time  | The one with the fastest recent replies.                        |
 | `p2c`          | Power of two choices | Looks at two workers and takes the less busy one.               |
-| `halb`          | Hybrid Adaptive Load Balancer | Uses CPU, latency, active requests and error signals; lab reference latencies and capacity are provisional and uncalibrated. |
+| `halb`          | Hybrid Adaptive Load Balancer | Uses CPU, latency, active requests and error signals. The lab settings are early guesses; the measured ones are in `config/frozen/`. |
 
 
 Change the method in the lab:
@@ -482,7 +482,8 @@ WEAK=a MIX=e04 RATE=200 DURATION=60s VUS=50 experiments/pilot.sh my-weak-run-1
 
 ## Experiments
 
-These tests are planned. None of them has final results yet.
+These tests are planned. None of them has final results yet. Their settings are fixed in
+`config/frozen/` (see the [experiment guide](experiments/README.md#frozen-configurations)).
 
 
 | ID       | Test                                              | Where              |
@@ -509,20 +510,21 @@ These tests are planned. None of them has final results yet.
 | Workers, proxy and health checks.       | Built.                     |
 | Six routing methods.                    | Built.                     |
 | Total time limit for each request.      | Built.                     |
-| Passive health.                         | Built, but off in the lab. |
+| Passive health.                         | Built; off in the lab, on in the fixed test settings. |
 | Load runs that check their own quality. | Built.                     |
 | Live page and request record.           | Built.                     |
-| HALB.                                   | Built; lab values are provisional and uncalibrated. |
+| HALB.                                   | Built and calibrated; no test results yet. |
+| Fixed settings for the tests.           | Done, in `config/frozen/`. |
 | Azure.                                  | Not built.                 |
 
 
 Next steps:
 
-1. Do trial runs for passive health.
-2. Calibrate HALB's provisional lab values.
-3. Fix the final settings, then run the local tests.
-4. Release version 0.1 with local results.
-5. Test on Azure, then release version 0.2.
+1. Choose the load levels for the local tests (see the open questions in
+   [current state](docs/agent/06_Current_State.md)).
+2. Run the local tests.
+3. Release version 0.1 with local results.
+4. Test on Azure, then release version 0.2.
 
 The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 
@@ -557,7 +559,7 @@ other systems.
 | `internal/health`    | Health checks.                                        |
 | `internal/metrics`   | Proxy numbers and the request record.                 |
 | `internal/runrecord` | Rules that decide if a run is valid.                  |
-| `config`             | JSON settings.                                        |
+| `config`             | JSON settings. `config/frozen` is fixed for the tests. |
 | `deploy`             | Docker files and Prometheus settings.                 |
 | `experiments`        | Load scripts and tools to read results.               |
 | `results`            | Run records and raw files.                            |

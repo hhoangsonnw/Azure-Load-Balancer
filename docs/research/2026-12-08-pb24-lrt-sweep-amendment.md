@@ -57,3 +57,9 @@ VUs", with workers near 0.80 of a core. One-worker climbs (200 VUs) gave 1,700 e
   recorded as **not calibrated**, with this evidence.
 - **Reading:** a factor chosen at 25% load says nothing about `lrt` near 50% load or above.
   `values()` must expect 1,000 requests/s and 200 VUs.
+
+## Correction (added 2026-12-08 after the risk review; the text above is unchanged)
+The second amendment says plan section 6 marks the 50% load as a proposal, not an owner choice. That is
+wrong: the owner approved the plan "including every [P] rule" (EV-187). The change to 25% therefore replaces
+an approved rule. It was made under the owner's 2026-12-08 delegation (EV-194) and is listed for owner review
+(OQ-127). The VU statement in the first amendment is already listed.
