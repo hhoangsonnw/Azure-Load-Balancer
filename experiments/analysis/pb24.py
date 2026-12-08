@@ -31,7 +31,14 @@ CLIMBS = {
     "knee": [("knee", "e04", "worker1", "none")],
 }
 STAGES = ("pool", "one-worker", "idle", "knee", "reference", "lrt")
-AMEND_CLIMBS = {"amend-capacity": ("knee", "worker1", 1100), "amend-pool": ("pool-e04", "pool", 4000)}
+SECOND_CAPACITY = "amend-capacity-second"
+SECOND_IDLE = "idle-f"
+CAPACITY_START = 1100
+AMEND_CLIMBS = {
+    "amend-capacity": ("knee", "worker1", CAPACITY_START),
+    "amend-pool": ("pool-e04", "pool", 4000),
+    SECOND_CAPACITY: ("knee-f", "worker1", CAPACITY_START),
+}
 FIXED_STAGES = ("idle", "reference", "lrt")
 CPU_SECONDS = 120
 CPU_COST_RATE = 150
@@ -75,9 +82,9 @@ def duration(rate):
     return 10 * ((max(60, (10500 + rate - 1) // rate) + 9) // 10)
 
 
-def attempts_for(name, step):
+def attempts_for(name, step, count=3):
     first = f"{name}-{step}"
-    return (first, f"{first}-r2", f"{first}-r3")
+    return (first, *(f"{first}-r{attempt}" for attempt in range(2, count + 1)))
 
 
 @dataclass
@@ -283,20 +290,20 @@ class Records:
         _, config_hash = output.split()
         return config_hash
 
-    def existing_run(self, names, climbs=()):
+    def existing_run(self, names, climbs=(), *, attempt_count=3):
         paths = {path.name for path in self.results.iterdir()} if self.results.is_dir() else set()
         taken = paths | {row["run_id"] for row in self.rows()}
         for name in names:
             if name in taken:
                 return f"run {name}"
         for name in climbs:
-            pattern = re.compile(re.escape(name) + r"-(?:[0-9]+(?:-r[23])?|climb\.log)")
+            pattern = re.compile(re.escape(name) + rf"-(?:[0-9]+(?:-r[2-{attempt_count}])?|climb\.log)")
             if any(pattern.fullmatch(entry) for entry in taken):
                 return f"climb or run for {name}"
         return None
 
-    def refuse_existing(self, names, climbs=()):
-        if existing := self.existing_run(names, climbs):
+    def refuse_existing(self, names, climbs=(), *, attempt_count=3):
+        if existing := self.existing_run(names, climbs, attempt_count=attempt_count):
             raise FileExistsError(f"refusing existing {existing}")
 
     def pilot(self, name, env):
@@ -541,9 +548,9 @@ def pool_e04(records, name, judgments):
     return rate["rate_rps"] // 4
 
 
-def fixed_stage(stage, prefix, sweep_rate=None):
+def fixed_stage(stage, prefix, sweep_rate=None, *, idle_suffix="idle"):
     if stage == "idle":
-        name = f"{prefix}-idle"
+        name = f"{prefix}-{idle_suffix}"
         yield name, pilot_env(name, 20, duration(20), "e04", "worker1", "none", 50, CONFIG)
     if stage == "reference":
         for cls in CLASSES:
@@ -633,46 +640,81 @@ def capacity_work(run, cost_units):
                for cls in CLASSES)
 
 
-def amend_capacity(records, name, idle_name, idle, replay, config_hashes, *, collect):
+def capacity_report(status, **evidence):
+    return {"status": status, "units": None, "per_run_units": [], "ignore_class_units": None,
+            "runs": [], "idle_run": None, "cpu_limit_ms": None, "knee_runs": []} | evidence
+
+
+def second_attempt_report(result):
+    if result["status"] in ("no knee", "no accepted value"):
+        result.update(declared_limit_units=7, declared_limit_confirmed=False)
+    return dict(result, second_attempt_after_first_result=True,
+                first_attempt={"status": "no accepted value", "evidence": "EV-217",
+                               "per_run_units_approx": [24, 25, 38.5]})
+
+
+def amend_capacity(records, name, idle_name, idle, replay, config_hashes, *, collect, second=False):
     rate, passing, final = replay
     knee_runs = [run.name for run, _, above_limit in final if above_limit]
-    result = {"status": "no knee", "units": None, "per_run_units": [], "ignore_class_units": None,
-              "runs": [], "idle_run": idle_name, "cpu_limit_ms": 2 * idle["cpu"], "knee_runs": knee_runs}
+    result = capacity_report("no knee", idle_run=idle_name, cpu_limit_ms=2 * idle["cpu"], knee_runs=knee_runs)
     if not rate or len(knee_runs) < 2:
         result["reason"] = ("the first step failed" if not rate else
                             "fewer than two valid runs exceeded the CPU P95 limit at the failing step")
         return result
 
-    names = attempts_for(name, rate)
+    names = attempts_for(name, rate, 5 if second else 3)
     seconds = duration(rate)
     env = pilot_env(name, rate, seconds, "e04", "worker1", "none", 200, CONFIG)
     # Two passes mean all three runs already exist, including the failed first attempt.
-    if collect and len(passing) == 1:
-        for attempt in names[1:]:
+    if collect:
+        for attempt in names[1 if len(passing) == 1 else 3:]:
             records.pilot(attempt, env)
+    if second:
+        # The last pilot can archive its record before the driver receives an interrupt.
+        top_up_log = records.results / f"{name}-top-up.log"
+        completed = "completed=" + ",".join(names) + "\n"
+        if collect:
+            with top_up_log.open("x") as log:
+                log.write(completed)
+        elif not top_up_log.is_file() or top_up_log.read_text() != completed:
+            raise ValueError(f"{name}: missing or inconsistent completed top-up log")
     runs = [records.read(attempt, env, config_hashes=config_hashes) for attempt in names]
     costs = dict(zip(CLASSES, (1, 14, 1)))
-    work, failures = [], []
+    work, failures, cpu_failures = [], [], []
     for run in runs:
         base, knee = verdict(run, idle)
-        if base or knee:
-            failures.append(f"{run.name}: {', '.join(base + knee)}")
+        problems = base if second else base + knee
+        if problems:
+            failures.append(f"{run.name}: {', '.join(problems)}")
             work.append(None)
         else:
             work.append(capacity_work(run, costs))
+        if second and knee:
+            cpu_failures.append(f"{run.name}: {', '.join(knee)}")
     measured_ms = seconds * 1000
     result.update(status="no accepted value", runs=list(names),
                   per_run_units=[value / measured_ms if value is not None else None for value in work])
     if failures:
         return dict(result, reason="; ".join(failures))
-    total = sum(work)
-    # Compare against 20% of the mean without rounding either side.
-    outliers = [name for name, value in zip(names, work) if 5 * abs(3 * value - total) > total]
-    if outliers:
-        return dict(result, reason="per-run value differs from the mean by more than 20%: " + ", ".join(outliers))
+    if second:
+        if len(cpu_failures) > 1:
+            return dict(result, reason="more than one run exceeded the CPU P95 limit: " + "; ".join(cpu_failures))
+        center = median(work)
+        outliers = [name for name, value in zip(names, work) if 5 * abs(value - center) > center]
+        if len(outliers) > 1:
+            return dict(result, reason="more than one run differs from the median by more than 20%: "
+                        + ", ".join(outliers))
+    else:
+        total = sum(work)
+        # Compare against 20% of the mean without rounding either side.
+        outliers = [name for name, value in zip(names, work) if 5 * abs(3 * value - total) > total]
+        if outliers:
+            return dict(result, reason="per-run value differs from the mean by more than 20%: " + ", ".join(outliers))
+        center = mean(work)
     flat_costs = dict.fromkeys(CLASSES, 10)
-    flat_work = mean(capacity_work(run, flat_costs) for run in runs)
-    return dict(result, status="accepted", units=int(round_half_up(mean(work) / measured_ms)),
+    aggregate = median if second else mean
+    flat_work = aggregate(capacity_work(run, flat_costs) for run in runs)
+    return dict(result, status="accepted", units=int(round_half_up(center / measured_ms)),
                 ignore_class_units=int(round_half_up(flat_work / measured_ms)))
 
 
@@ -693,8 +735,9 @@ def amend_section(records, stage, prefix, config_hashes, *, collect=False, dry_r
     suffix, target, start_rate = AMEND_CLIMBS[stage]
     name = f"{prefix}-{suffix}"
     idle_name, idle = None, None
-    if stage == "amend-capacity":
-        idle_name, env = next(fixed_stage("idle", prefix))
+    second = stage == SECOND_CAPACITY
+    if stage != "amend-pool":
+        idle_name, env = next(fixed_stage("idle", prefix, idle_suffix=SECOND_IDLE if second else "idle"))
         if dry_run:
             print_pilot(idle_name, env)
         else:
@@ -710,14 +753,18 @@ def amend_section(records, stage, prefix, config_hashes, *, collect=False, dry_r
         climb(records, name, "e04", target, "none", 200, CONFIG, idle, dry_run,
               idle_name=idle_name, start_rate=start_rate)
     if dry_run:
-        if idle_name:
+        if second:
+            print(f"# Below a confirmed knee, keep the climb's attempts, then fill unused {name}-<rate>-r2"
+                  " through -r5 names to reach five runs, using the same load and duration.")
+        elif idle_name:
             print(f"# Below a confirmed knee, fill any unused {name}-<rate>-r2 and -r3 attempts"
                   " to reach three runs, using the same load and duration.")
         return None
     replay = replay_climb(records, name, "e04", target, "none", idle, idle_name=idle_name,
                           config_hashes=config_hashes, start_rate=start_rate)
     if idle_name:
-        return amend_capacity(records, name, idle_name, idle, replay, config_hashes, collect=collect)
+        result = amend_capacity(records, name, idle_name, idle, replay, config_hashes, collect=collect, second=second)
+        return second_attempt_report(result) if second else result
     return amend_pool(replay)
 
 
@@ -725,8 +772,14 @@ def run_amend_stage(records, stage, prefix, dry_run):
     if not dry_run:
         idle_name = f"{prefix}-idle"
         climb_names = {stage: f"{prefix}-{suffix}" for stage, (suffix, _, _) in AMEND_CLIMBS.items()}
-        require_campaign_commit(records, {idle_name, *climb_names.values()})
-        records.refuse_existing((idle_name,) if stage == "amend-capacity" else (), (climb_names[stage],))
+        second_climb = climb_names.pop(SECOND_CAPACITY)
+        if stage == SECOND_CAPACITY:
+            idle_name = f"{prefix}-{SECOND_IDLE}"
+            require_campaign_commit(records, {idle_name, second_climb})
+            records.refuse_existing((idle_name, f"{second_climb}-top-up.log"), (second_climb,), attempt_count=5)
+        else:
+            require_campaign_commit(records, {idle_name, *climb_names.values()})
+            records.refuse_existing((idle_name,) if stage == "amend-capacity" else (), (climb_names[stage],))
     result = amend_section(records, stage, prefix, {}, collect=not dry_run, dry_run=dry_run)
     if result is not None:
         print(json.dumps(result, indent=2, default=float))
@@ -734,17 +787,27 @@ def run_amend_stage(records, stage, prefix, dry_run):
             print("Ask the owner before choosing a value.")
 
 
-def amend_values(records, prefix):
+def amend_values(records, prefix, *, second_attempt=False):
+    if second_attempt:
+        name = f"{prefix}-{AMEND_CLIMBS[SECOND_CAPACITY][0]}"
+        existing = records.existing_run((f"{prefix}-{SECOND_IDLE}", f"{name}-top-up.log"),
+                                        (name,), attempt_count=5)
+        if not existing:
+            result = capacity_report("not collected", reason=f"{prefix}: no second-attempt runs collected")
+        else:
+            try:
+                return {"capacity": amend_section(records, SECOND_CAPACITY, prefix, {})}
+            except (OSError, ValueError, InvalidOperation, KeyError, subprocess.SubprocessError) as error:
+                result = capacity_report("refused", reason=str(error))
+        return {"capacity": second_attempt_report(result)}
+
     capacity = records.existing_run((f"{prefix}-idle",), (f"{prefix}-knee",))
     pool = records.existing_run((), (f"{prefix}-pool-e04",))
     if not capacity and not pool:
         raise ValueError(f"{prefix}: no amendment runs collected")
     config_hashes = {}
     report = {
-        "capacity": {
-            "status": "not collected", "units": None, "per_run_units": [], "ignore_class_units": None,
-            "runs": [], "idle_run": None, "cpu_limit_ms": None, "knee_runs": [],
-        },
+        "capacity": capacity_report("not collected"),
         "e04_pool": {
             "status": "not collected", "rate_rps": None, "label": None, "offered_rps": None,
             "runs": [], "terminal_failures": [],
@@ -988,6 +1051,7 @@ def parse_args():
     report.add_argument("--lrt-tie-choice", choices=("0.1", "0.5"))
     amended = commands.add_parser("amend-values")
     amended.add_argument("--prefix", default="pb24", type=identifier)
+    amended.add_argument("--second-attempt", action="store_true", help="report the section F capacity attempt")
     for command in (stage, report):
         command.add_argument("--prefix", default="pb24", type=identifier)
         command.add_argument("--climb-prefix", action="append", default=[], metavar="CLIMB=PREFIX",
@@ -1027,9 +1091,10 @@ def main(parsed=None):
             climb(records, args.name, args.mix, args.target, args.weak, args.vus,
                   args.proxy_config, idle, args.dry_run, idle_name=args.idle_run)
         elif args.command == "amend-values":
-            report = amend_values(records, args.prefix)
+            report = amend_values(records, args.prefix, second_attempt=args.second_attempt)
             print(json.dumps(report, indent=2, default=float))
-            errors = [section["error"] for section in report.values() if section.get("status") == "refused"]
+            errors = [section.get("error") or section["reason"] for section in report.values()
+                      if section.get("status") == "refused"]
             if errors:
                 parser.exit(1, "".join(f"pb24: {error}\n" for error in errors))
         elif args.command == "run" and args.stage in AMEND_CLIMBS:
