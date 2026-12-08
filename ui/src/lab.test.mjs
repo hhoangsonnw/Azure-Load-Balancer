@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { observes, restarting, routeSample, send } from "./lab.ts";
+import { canSubmit, observes, restarting, routeSample, send } from "./lab.ts";
 
 const worker = { name: "worker1", process: "running", capacity: "full", fault_mode: "none", fault_active: false, not_ready_set: false, routed: 4 };
 const lab = {
@@ -47,6 +47,18 @@ test("changes require ownership, an idle helper and matching observed settings",
   assert.equal(observes(lab, reset), true);
   assert.equal(observes({ ...lab, reset_needed: null }, reset), false);
   assert.equal(observes({ ...lab, workers: [worker] }, reset), false);
+});
+
+test("a reachable helper can receive a traffic stop while other changes are blocked", () => {
+  const stop = { path: "/api/traffic", body: { rate: 0, mix: "mixed" } };
+  const start = { path: "/api/traffic", body: { rate: 10, mix: "mixed" } };
+  for (const [current, pending] of [[lab, true], [{ ...lab, busy: "restart" }, false],
+    [{ ...lab, ownership: { held: false } }, false]]) {
+    assert.equal(canSubmit(current, pending, stop), true);
+    assert.equal(canSubmit(current, pending, start), false);
+  }
+  assert.equal(canSubmit(null, false, stop), false);
+  assert.equal(canSubmit(lab, false, start), true);
 });
 
 test("worker commands resolve only from the relevant worker facts", () => {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -140,6 +141,106 @@ func TestLabUIStateUnread(t *testing.T) {
 	if later := read(t, filepath.Join(f.home, "calls")); later != calls {
 		t.Fatal("Docker called without ownership")
 	}
+}
+
+func TestLabUIProxyLogCatchUp(t *testing.T) {
+	f := newFakeLab(t)
+	s := f.server
+	f.setContainer(t, "proxy", "running", frozenConfig("rr", true), "", 0)
+	if own := s.lab.acquire(); !own.Held {
+		t.Fatal(own)
+	}
+	docker := filepath.Join(f.home, "docker")
+	if err := os.Rename(docker, docker+"-base"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, docker, `#!/bin/sh
+set -eu
+for service do :; done
+if [ "$1" != logs ] || [ "$service" != cloudadapt-proxy-1 ]; then
+  exec "$HOME/docker-base" "$@"
+fi
+since=$4
+printf '%s\n' "$*" >> "$HOME/proxy-calls"
+if [ "$#" -eq 5 ] && [ -f "$HOME/slow" ]; then exec sleep 5; fi
+if [ "$#" -eq 5 ]; then
+  cat "$HOME/proxy-stream"
+else
+  test "$5" = --tail
+  tail -n "$6" "$HOME/proxy-stream"
+fi | awk -v since="$since" '
+  $2 >= since { started=1 }
+  started && $1=="out" { print substr($0,5); fflush() }
+  started && $1=="err" { print substr($0,5) > "/dev/stderr"; fflush() }
+'
+`)
+	stream := filepath.Join(f.home, "proxy-stream")
+	slow := filepath.Join(f.home, "slow")
+	ejection := `err 2026-12-08T10:00:01Z {"event":"ejected","backend":"worker2","time":"2026-12-08T10:00:01Z","seq":1}` + "\n"
+	closed := `err 2026-12-08T10:00:02Z {"event":"closed","backend":"worker1","time":"2026-12-08T10:00:02Z","seq":2}` + "\n"
+	put(t, slow, "")
+	put(t, stream, ejection+strings.Repeat("out 2026-12-08T10:00:03Z assignment\n", maxRate)+closed+
+		"out 2026-12-08T10:00:04Z "+strings.Repeat("x", 128*1024)+"\n")
+	put(t, filepath.Join(f.home, dockerName("worker1")+".logs"), "2026-12-08T10:00:01Z readiness fault set=true\n")
+
+	s.sample(t.Context())
+	if got, w := s.current.Proxy, s.current.Workers[0]; got.MetricsOK == nil || !*got.MetricsOK ||
+		w.Readiness == nil || w.NotReadySet == nil || !*w.NotReadySet || w.FaultActive == nil || *w.FaultActive {
+		t.Fatalf("slow proxy logs starved metrics or worker logs: proxy %+v, worker %+v", got, w)
+	}
+
+	s.sample(t.Context())
+	initial := s.current
+	if w := initial.Workers[0]; w.Routed == nil || w.Gets == nil || *w.Gets != "yes" ||
+		initial.Workers[1].Passive != nil || len(initial.Events) != 2 {
+		t.Fatalf("catch-up must preserve known facts and leave missing passive history unknown: %+v", initial)
+	}
+
+	// Docker uses --since as a position in its combined logfile. This stderr
+	// event arrives after the stdout anchor despite having an older timestamp.
+	late := `err 2026-12-08T10:00:03Z {"event":"ejected","backend":"worker1","time":"2026-12-08T10:00:03Z","seq":3}` + "\n"
+	put(t, stream, read(t, stream)+late)
+	s.sample(t.Context())
+	s.sample(t.Context())
+	if got := s.current.Events; len(got) != 3 || got[2].Text != "worker1 set aside" {
+		t.Fatalf("late stderr event missing or duplicated at the same anchor: %+v", got)
+	}
+
+	burst := `err 2026-12-08T10:00:04Z {"event":"closed","backend":"worker1","time":"2026-12-08T10:00:04Z","seq":4}` + "\n"
+	put(t, stream, read(t, stream)+burst+strings.Repeat("out 2026-12-08T10:00:05Z assignment\n", maxRate+1))
+	s.sample(t.Context())
+	s.sample(t.Context())
+	if got := s.current.Events; len(got) != 4 || got[3].Text != "worker1 returned to normal" {
+		t.Fatalf("stderr event missing or duplicated after a burst: %+v", got)
+	}
+	calls := read(t, filepath.Join(f.home, "proxy-calls"))
+	for _, want := range []string{"--since 2026-12-08T10:00:04Z", "--since 2026-12-08T10:00:05Z"} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("proxy cursor did not advance to %s:\n%s", want, calls)
+		}
+	}
+
+	t.Run("assignments disabled", func(t *testing.T) {
+		containers, monitor, own := s.lab.inspect(t.Context())
+		if !own.Held {
+			t.Fatal(own)
+		}
+		p := containers["proxy"]
+		p.Cmd = []string{"-policy", "rr", "-assignment-log=false"}
+		containers["proxy"] = p
+		put(t, stream, ejection+closed)
+		path := filepath.Join(f.home, "proxy-calls")
+		put(t, path, "")
+		var restarted tracker
+		restarted.observe(t.Context(), &s.lab, containers, monitor)
+		if err := os.Remove(slow); err != nil {
+			t.Fatal(err)
+		}
+		got := restarted.observe(t.Context(), &s.lab, containers, monitor)
+		if p := got.Workers[1].Passive; p == nil || *p != "set_aside" || strings.Contains(read(t, path), "--tail") {
+			t.Fatalf("helper restart must read the entire passive history when assignments are disabled: %+v", got)
+		}
+	})
 }
 
 func TestLabUITimelineSurvivesRestarts(t *testing.T) {

@@ -2,9 +2,11 @@ package labui
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -87,6 +89,7 @@ type tracker struct {
 	logs         map[string]logState
 	proxyStart   string
 	proxyRun     uint64
+	proxyLogs    proxyLogs
 	passive      [3]passiveWorker
 	events       []event
 	trimmedProxy event
@@ -94,9 +97,9 @@ type tracker struct {
 }
 
 func (s *Server) sample(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, sampleInterval)
-	defer cancel()
-	containers, monitoring, own := s.lab.inspect(ctx)
+	inspectCtx, cancel := context.WithTimeout(ctx, sampleInterval)
+	containers, monitoring, own := s.lab.inspect(inspectCtx)
+	cancel()
 	if !own.Held {
 		if !s.isClosing() {
 			s.lose(own)
@@ -133,12 +136,12 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 	if start := p.startKey(); start != t.proxyStart {
 		t.proxyStart = start
 		t.proxyRun++
+		t.proxyLogs = proxyLogs{}
 		t.passive, t.window = [3]passiveWorker{}, nil
 	}
-	if p.State.Status == "running" {
-		t.observeProxy(ctx, l, p, &next)
-	}
 
+	workersCtx, cancel := context.WithTimeout(ctx, sampleInterval)
+	defer cancel()
 	for i, name := range workers {
 		w, c := &next.Workers[i], containers[name]
 		w.Process, w.Capacity = c.process(), capacityOf(c)
@@ -149,7 +152,7 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 		if cfg.mode == "slow" {
 			w.DelayMS = new(cfg.delay)
 		}
-		logs, events, err := l.workerLogs(ctx, name, c, t.logs[name])
+		logs, events, err := l.workerLogs(workersCtx, name, c, t.logs[name])
 		if err == nil {
 			t.logs[name] = logs
 			t.events = append(t.events, events...)
@@ -160,7 +163,7 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 		}
 	}
 	if p.State.Status == "running" {
-		sample, err := l.readMetrics(ctx)
+		sample, err := l.readMetrics(workersCtx)
 		next.Proxy.MetricsOK = new(err == nil)
 		if err == nil {
 			t.recordMetrics(&next, sample)
@@ -169,6 +172,11 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 		}
 	} else {
 		t.window = nil
+	}
+	if p.State.Status == "running" {
+		proxyCtx, cancel := context.WithTimeout(ctx, sampleInterval)
+		defer cancel()
+		t.observeProxy(proxyCtx, l, p, &next)
 	}
 
 	deriveGets(&next, t.passive, time.Now(), cooldown)
@@ -489,6 +497,130 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 	}
 }
 
+type proxyCursor struct {
+	since time.Time
+	lines int // Number of records from the since anchor through the last read record.
+}
+
+type proxyLogs struct {
+	cursor           proxyCursor
+	tail, recovering bool
+	gap              bool
+}
+
+type proxyBatch struct {
+	old, next proxyCursor
+	line      []byte
+	entries   []passiveEvent
+	count     int
+	replay    int
+}
+
+const proxyEventPrefix = `{"event":`
+
+func (b *proxyBatch) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) != 0 {
+		part, rest, complete := bytes.Cut(p, []byte{'\n'})
+		// The timestamp and first JSON key distinguish events from assignments.
+		prefix := min(len(part), max(0, len(time.RFC3339Nano)+1+len(proxyEventPrefix)-len(b.line)))
+		b.line = append(b.line, part[:prefix]...)
+		if _, body, ok := bytes.Cut(b.line, []byte{' '}); ok && bytes.HasPrefix(body, []byte(proxyEventPrefix)) {
+			b.line = append(b.line, part[prefix:min(len(part), prefix+bufio.MaxScanTokenSize-len(b.line))]...)
+		}
+		if complete {
+			if err := b.finishLine(); err != nil {
+				return n - len(p), err
+			}
+		}
+		p = rest
+	}
+	return n, nil
+}
+
+func (b *proxyBatch) finishLine() error {
+	stamp, body, ok := bytes.Cut(b.line, []byte{' '})
+	when, err := time.Parse(time.RFC3339Nano, string(stamp))
+	if !ok || err != nil {
+		return errors.New("Docker returned a proxy log line without a valid timestamp")
+	}
+	b.line = b.line[:0]
+	if b.count == 0 {
+		if when.Before(b.old.since) {
+			return nil
+		}
+		if when.Equal(b.old.since) {
+			b.replay = b.old.lines
+		}
+	}
+	b.count++
+	if when.After(b.next.since) {
+		b.next = proxyCursor{since: when}
+	}
+	b.next.lines++
+	if b.count > b.replay && bytes.HasPrefix(body, []byte(proxyEventPrefix)) {
+		var e passiveEvent
+		if err := json.Unmarshal(body, &e); err != nil {
+			return fmt.Errorf("Docker returned an unreadable proxy event: %w", err)
+		}
+		b.entries = append(b.entries, e)
+	}
+	return nil
+}
+
+func (p *proxyLogs) read(ctx context.Context, l *lab, c container) ([]passiveEvent, bool, error) {
+	if c.State.StartedAt.IsZero() {
+		return nil, false, errors.New("Docker did not report the start time of the proxy")
+	}
+	if p.cursor.since.IsZero() {
+		p.cursor.since = c.State.StartedAt
+	}
+	args := []string{"logs", "--timestamps", "--since", p.cursor.since.Format(time.RFC3339Nano)}
+	limit := 0
+	if p.tail {
+		limit = maxRate
+	}
+	for {
+		batch := proxyBatch{old: p.cursor, next: proxyCursor{since: p.cursor.since}}
+		readArgs := args
+		if limit != 0 {
+			readArgs = append(readArgs, "--tail", strconv.Itoa(limit))
+		}
+		// Docker returns a suffix starting at the first timestamp at or after
+		// --since. Sharing one pipe preserves that order even when timestamps
+		// from the two streams interleave.
+		err := l.runDocker(ctx, false, &batch, &batch, append(readArgs, dockerName("proxy"))...)
+		if err == nil && len(batch.line) != 0 {
+			err = batch.finishLine()
+		}
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) && flagValue(c.Cmd, "assignment-log") == "true" {
+				p.tail, p.recovering = true, true
+			}
+			return nil, false, err
+		}
+		lostAnchor := p.cursor.lines != 0 && (batch.replay == 0 || batch.count < batch.replay)
+		possiblyTruncated := lostAnchor || (limit != 0 && batch.count >= limit)
+		if limit != 0 && possiblyTruncated && !p.recovering {
+			// The default Docker log driver scans from the beginning for an
+			// uncapped read. Grow the tail until it covers the cursor so a
+			// normal batch still has no line limit.
+			if batch.count >= limit {
+				limit *= 2
+			} else {
+				// The anchor may have rotated out of the logfile.
+				limit = 0
+			}
+			continue
+		}
+		p.recovering = false
+		if batch.count != 0 {
+			p.cursor = batch.next
+		}
+		return batch.entries, possiblyTruncated, nil
+	}
+}
+
 func (t *tracker) observeProxy(ctx context.Context, l *lab, c container, next *state) {
 	if next.Proxy.Passive == nil {
 		return
@@ -498,23 +630,22 @@ func (t *tracker) observeProxy(ctx context.Context, l *lab, c container, next *s
 			next.Workers[i].Passive = new("off")
 		}
 	}
-	logs, lines, err := l.readLogs(ctx, "proxy", c, t.logs["proxy"])
+	entries, gap, err := t.proxyLogs.read(ctx, l, c)
 	if err != nil {
 		return
 	}
-	t.logs["proxy"] = logs
-	var entries []passiveEvent
-	for _, line := range lines {
-		var e passiveEvent
-		if json.Unmarshal([]byte(line.text), &e) == nil && e.Event != "" {
-			entries = append(entries, e)
-		}
+	if gap {
+		t.proxyLogs.gap = true
+		t.passive = [3]passiveWorker{}
 	}
 	t.trackPassive(entries)
 	if *next.Proxy.Passive {
 		for i, p := range t.passive {
 			mode := p.mode
 			if mode == "" {
+				if t.proxyLogs.gap {
+					continue
+				}
 				mode = "normal" // No passive transition in the log since this process started.
 			}
 			next.Workers[i].Passive = new(mode)

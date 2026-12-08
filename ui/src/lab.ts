@@ -62,6 +62,12 @@ type Bodies = {
 
 export type Command = { [Path in keyof Bodies]: { path: Path; body: Bodies[Path] } }[keyof Bodies];
 
+export function canSubmit(lab: Lab | null, pending: boolean, { path, body }: Command): boolean {
+  if (!lab) return false;
+  if (path === "/api/traffic" && body.rate === 0) return true;
+  return !pending && (path === "/api/retry" || (lab.ownership.held && !lab.busy));
+}
+
 export async function send({ path, body }: Command) {
   const response = await fetch(path, {
     method: "POST",

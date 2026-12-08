@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -184,22 +185,38 @@ func (l *lab) inspect(ctx context.Context) (map[string]container, monitoring, ow
 }
 
 func (l *lab) dockerCommand(ctx context.Context, reset, logs bool, args ...string) ([]byte, error) {
+	var output bytes.Buffer
+	var stdout, stderr io.Writer
+	if logs {
+		stderr = &output
+	} else if args[0] != "compose" {
+		stdout = &output
+	}
+	if err := l.runDocker(ctx, reset, stdout, stderr, args...); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
+}
+
+func (l *lab) runDocker(ctx context.Context, reset bool, stdout, stderr io.Writer, args ...string) error {
 	if l.docker == "" {
-		return nil, errors.New("Docker executable was unavailable at startup.")
+		return errors.New("Docker executable was unavailable at startup.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, l.docker, args...)
 	cmd.Dir, cmd.Env = l.root, slices.Clone(l.env)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = sampleInterval
-	mutating := args[0] == "compose"
-	if mutating {
+	if args[0] == "compose" {
 		if reset {
 			cmd.Env = append(cmd.Env, "ASSIGNMENT_LOG=true")
 		}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.ExtraFiles = []*os.File{l.lock}
-		// A canceled or timed-out Compose invocation can have child processes.
+	}
+	if args[0] == "compose" || args[0] == "logs" {
+		// Cancel the entire invocation, including any child holding an output pipe.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error {
 			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			if errors.Is(err, syscall.ESRCH) {
@@ -208,19 +225,13 @@ func (l *lab) dockerCommand(ctx context.Context, reset, logs bool, args ...strin
 			return err
 		}
 	}
-	var output bytes.Buffer
-	if logs {
-		cmd.Stderr = &output // Container diagnostics are on stderr. Proxy assignments are on stdout.
-	} else if !mutating {
-		cmd.Stdout = &output
-	}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("Docker %s: %w", args[0], ctx.Err())
+			return fmt.Errorf("Docker %s: %w", args[0], ctx.Err())
 		}
-		return nil, fmt.Errorf("Docker %s: %w", args[0], err)
+		return fmt.Errorf("Docker %s: %w", args[0], err)
 	}
-	return output.Bytes(), nil
+	return nil
 }
 
 func (l *lab) compose(ctx context.Context, override string, reset bool, args ...string) error {

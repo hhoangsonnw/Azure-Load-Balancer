@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Explain, Inspector, methods } from "./Inspector";
-import { observes, resetStages, restarting, routeSample, send, workerLabel } from "./lab";
+import { canSubmit, observes, resetStages, restarting, routeSample, send, workerLabel } from "./lab";
 import type { Command, Lab, Policy } from "./lab";
 import { timeText, Topology } from "./Topology";
 import type { Selection } from "./Topology";
@@ -135,8 +135,9 @@ function App() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const pollSequence = useRef(0);
-  const locked = useRef(false);
+  const pendingCommand = useRef<Command | null>(null);
   const lab = reading.lab;
+  const stopCommand: Command = { path: "/api/traffic", body: { rate: 0, mix: lab?.traffic.mix ?? "mixed" } };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,30 +175,45 @@ function App() {
     if (operation?.after == null || reading.sequence <= operation.after || !lab || !observes(lab, operation.command)) return;
     setNote(operation.note || "Change observed.");
     setOperation(null);
-    locked.current = false;
+    pendingCommand.current = null;
   }, [lab, operation, reading.sequence]);
 
   async function submit(command: Command) {
-    if (locked.current || lab == null || (command.path !== "/api/retry" && (!lab.ownership.held || lab.busy))) return;
-    locked.current = true;
+    const previous = pendingCommand.current;
+    if (!canSubmit(lab, previous !== null, command)) return;
+    if (command.path === "/api/traffic" && command.body.rate === 0) {
+      setError("");
+      try {
+        setNote(await send(command));
+        if (previous?.path === "/api/traffic" && pendingCommand.current === previous) {
+          pendingCommand.current = null;
+          setOperation(null);
+        }
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "Could not stop traffic.");
+      }
+      return;
+    }
+    pendingCommand.current = command;
     const restart = restarting(lab, command);
     setError("");
     setNote("");
     setOperation({ command, restart, after: null, note: "" });
     try {
       const result = await send(command);
-      setOperation({ command, restart, after: pollSequence.current, note: result });
+      if (pendingCommand.current === command) setOperation({ command, restart, after: pollSequence.current, note: result });
     } catch (failure) {
+      if (pendingCommand.current !== command) return;
       setError(failure instanceof Error ? failure.message : "The change failed.");
       setOperation(null);
-      locked.current = false;
+      pendingCommand.current = null;
     }
   }
 
   function stopWaiting() {
     setOperation(null);
     setNote("Stopped waiting for the change. The page still shows observed settings.");
-    locked.current = false;
+    pendingCommand.current = null;
   }
 
   const pending = operation && (operation.after == null
@@ -232,6 +248,7 @@ function App() {
       {feedback}
       <button className="primary" type="button" disabled={operation !== null || !!lab.busy}
         onClick={() => void submit({ path: "/api/retry", body: {} })}>Try again</button>
+      <button type="button" onClick={() => void submit(stopCommand)}>Stop traffic</button>
     </main>
   </div>;
 
@@ -246,7 +263,8 @@ function App() {
       {lab?.reset_needed && !status && <p className="feedback muted">Lab settings differ from the defaults.</p>}
       <div className="workbench">
         <Topology lab={lab} dots={reading.dots} selection={selection} select={setSelection} lastRead={reading.lastRead} />
-        <Inspector lab={lab} selection={selection} disabled={actionDisabled} submit={submit} />
+        <Inspector lab={lab} selection={selection} disabled={actionDisabled} submit={submit}
+          stopTraffic={canSubmit(lab, operation !== null, stopCommand) ? () => void submit(stopCommand) : undefined} />
       </div>
       <Footer lab={lab} />
     </main>
