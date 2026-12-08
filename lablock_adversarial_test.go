@@ -26,6 +26,7 @@ func TestLabLockAdversarialEntryPointCredentials(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
+			writeLabFixture(t, filepath.Join(f.home, ".cloudadapt/bin/lablock"), mustRead(t, tool))
 			writeLabFixture(t, filepath.Join(f.root, "experiments/analysis/guard-fixture.py"), []byte(`import lablock
 lablock.hold("python fixture")
 print("past the guard")
@@ -109,7 +110,9 @@ func TestLabLockAdversarialKilledPilotStillHasFaultChild(t *testing.T) {
 	f := newLabFixture(t, buildLabTestTool(t, "./cmd/lablock"))
 	bin := filepath.Join(filepath.Dir(f.root), "bin")
 	for name, body := range map[string]string{
-		"curl": "printf 200", "caffeinate": "exit 0",
+		"curl": "printf 200",
+		"caffeinate": `if [[ -e /dev/fd/9 ]]; then touch "$HOME/awake-had-lock"; fi
+touch "$HOME/awake-checked"`,
 		"git": "case $1 in rev-parse) printf '%040d\\n' 1;; status) :;; *) exit 1;; esac",
 		"docker": `case "$1:$3" in
     kill:ALRM)
@@ -117,14 +120,16 @@ func TestLabLockAdversarialKilledPilotStillHasFaultChild(t *testing.T) {
         mv "$HOME/phase-pid.tmp" "$HOME/phase-pid"
         until [[ -f $HOME/continue ]]; do /bin/sleep 0.01; done
         touch "$HOME/fault-sent" ;;
-    kill:VTALRM) : ;;
+    kill:VTALRM)
+        touch "$HOME/cleanup-started"
+        until [[ -f $HOME/cleanup-continue ]]; do /bin/sleep 0.01; done ;;
     ps:*|compose:*) : ;;
     *) exit 1 ;;
 esac`,
 	} {
 		writeLabFixture(t, filepath.Join(bin, name), []byte("#!/bin/bash\n"+body+"\n"))
 	}
-	writeLabFixture(t, filepath.Join(f.root, "config/proxy.compose.json"), []byte("{}"))
+	writeLabFixture(t, filepath.Join(f.root, "config/proxy.compose.json"), []byte(`{"backends":[{"name":"worker1","url":"http://worker1:8080"}]}`))
 	writeLabFixture(t, filepath.Join(f.root, "config/worker.json"), []byte(`{"workload_fault":{"profile":"error"}}`))
 	// Darwin's Unix socket path limit is shorter than testing.T.TempDir paths.
 	socketDir, err := os.MkdirTemp("/tmp", "pb57-engine-")
@@ -150,6 +155,9 @@ esac`,
 		"FAULTS=worker1:start:end", "RECORD_TOOL="+buildLabTestTool(t, "./cmd/runrecord"))
 	pilot := f.command(t, "/bin/bash", "experiments/pilot.sh", "fault-race")
 	pilot.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := os.MkdirAll(f.home, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	log, err := os.Create(filepath.Join(f.home, "pilot-log"))
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +176,10 @@ esac`,
 	}()
 	marker := filepath.Join(f.home, "phase-pid")
 	awaitLabAdversarialFile(t, marker)
+	awaitLabAdversarialFile(t, filepath.Join(f.home, "awake-checked"))
+	if _, err := os.Stat(filepath.Join(f.home, "awake-had-lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("keep-awake inherited the lock: %v", err)
+	}
 	var phasePID int
 	if _, err := fmt.Sscan(string(mustRead(t, marker)), &phasePID); err != nil || phasePID <= 1 {
 		t.Fatalf("invalid fault child PID %d: %v", phasePID, err)
@@ -178,7 +190,7 @@ esac`,
 	}
 	_ = pilot.Wait()
 	path := filepath.Join(f.home, ".cloudadapt", "lab.lock")
-	deadline := time.Now().Add(500 * time.Millisecond) // Let the pilot's last polling sleep finish.
+	deadline := time.Now().Add(500 * time.Millisecond)
 	for {
 		second, err := lablock.Acquire(path, lablock.Info{Kind: "second actor"})
 		if err == nil {
@@ -195,5 +207,28 @@ esac`,
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	writeLabFixture(t, filepath.Join(f.home, "continue"), nil)
+	awaitLabAdversarialFile(t, filepath.Join(f.home, "fault-sent"))
+	awaitLabAdversarialFile(t, filepath.Join(f.home, "cleanup-started"))
+	if lock, err := lablock.Acquire(path, lablock.Info{Kind: "second actor"}); err == nil {
+		lock.Close()
+		t.Fatal("second actor acquired the lab during fault cleanup")
+	} else if held := (*lablock.HeldError)(nil); !errors.As(err, &held) {
+		t.Fatal(err)
+	}
+	writeLabFixture(t, filepath.Join(f.home, "cleanup-continue"), nil)
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		second, err := lablock.Acquire(path, lablock.Info{Kind: "second actor"})
+		if err == nil {
+			second.Close()
+			return
+		}
+		var held *lablock.HeldError
+		if !errors.As(err, &held) || time.Now().After(deadline) {
+			t.Fatalf("lab lock was not released after orphaned fault cleanup: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

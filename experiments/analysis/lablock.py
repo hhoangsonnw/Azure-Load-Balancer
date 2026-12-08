@@ -1,4 +1,5 @@
 """Keep the shared lab locked when a campaign starts a pilot."""
+import fcntl
 import os
 from pathlib import Path
 import sys
@@ -11,7 +12,18 @@ def pass_fds():
         return ()
     try:
         lock = Path.home() / ".cloudadapt" / "lab.lock"
-        return (FD,) if os.path.samestat(os.fstat(FD), lock.stat()) else ()
+        probe = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
+        try:
+            if not os.path.samestat(os.fstat(FD), os.fstat(probe)):
+                return ()
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fcntl.flock(FD, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return (FD,)
+            return ()
+        finally:
+            os.close(probe)
     except OSError:
         return ()
 

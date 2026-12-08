@@ -47,17 +47,36 @@ func Path() (string, error) {
 
 // Acquire attempts the exclusive lock once. The file is close-on-exec.
 func Acquire(path string, info Info) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	return acquire(path, info, false)
+}
+
+func openLock(path string, flags int) (*os.File, error) {
+	file, err := os.OpenFile(path, flags|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, fmt.Errorf("lab lock file is a symbolic link: %s", path)
+	}
+	return file, err
+}
+
+func lockExclusive(fd int) error {
+	return syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+func acquire(path string, info Info, allowInherited bool) (*os.File, error) {
+	file, err := openLock(path, os.O_CREATE)
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockExclusive(int(file.Fd())); err != nil {
+		defer file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
+			if allowInherited && inherited(file) {
+				return nil, nil
+			}
 			var holder Info
 			_ = json.NewDecoder(file).Decode(&holder) // The diagnostic may still be getting written.
 			err = &HeldError{Holder: holder}
 		}
-		_ = file.Close()
 		return nil, err
 	}
 	if err = file.Truncate(0); err == nil {
@@ -75,13 +94,11 @@ func Exec(path string, info Info, argv []string) error {
 	if len(argv) == 0 {
 		return errors.New("no command to run")
 	}
-	file, err := Acquire(path, info)
+	file, err := acquire(path, info, true)
 	if err != nil {
-		var held *HeldError
-		if !errors.As(err, &held) || !inherited(path) {
-			return err
-		}
-	} else {
+		return err
+	}
+	if file != nil {
 		defer file.Close()
 	}
 	command, err := exec.LookPath(argv[0])
@@ -99,9 +116,23 @@ func Exec(path string, info Info, argv []string) error {
 	return syscall.Exec(command, argv, os.Environ())
 }
 
-func inherited(path string) bool {
+// Verify checks that FD carries the lock through a script's re-exec.
+func Verify(path string) error {
+	file, err := openLock(path, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if !errors.Is(lockExclusive(int(file.Fd())), syscall.EWOULDBLOCK) || !inherited(file) {
+		return errors.New("descriptor does not hold the lab lock")
+	}
+	return nil
+}
+
+// Called after a separate open of the lock file was refused by flock.
+func inherited(file *os.File) bool {
 	var passed, lock syscall.Stat_t
-	return syscall.Fstat(FD, &passed) == nil && syscall.Stat(path, &lock) == nil &&
+	return syscall.Fstat(FD, &passed) == nil && syscall.Fstat(int(file.Fd()), &lock) == nil &&
 		passed.Dev == lock.Dev && passed.Ino == lock.Ino &&
-		syscall.Flock(FD, syscall.LOCK_EX|syscall.LOCK_NB) == nil
+		lockExclusive(FD) == nil
 }

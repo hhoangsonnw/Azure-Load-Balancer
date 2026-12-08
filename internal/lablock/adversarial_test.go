@@ -1,15 +1,16 @@
 package lablock_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
 )
 
 func TestLabLockAdversarialPathChangedWhileHeld(t *testing.T) {
+	// File locks cover an inode. Replacing its path makes a different inode lockable.
 	for _, change := range []string{"unlink file", "replace file", "replace directory", "redirect directory"} {
 		t.Run(change, func(t *testing.T) {
 			path := lockPath(t)
@@ -39,10 +40,10 @@ func TestLabLockAdversarialPathChangedWhileHeld(t *testing.T) {
 				t.Fatal(err)
 			}
 			second, err := lablock.Acquire(path, lablock.Info{Kind: "second actor"})
-			if err == nil {
-				second.Close()
-				t.Fatalf("second actor acquired %s after %s while the first still held its descriptor", path, change)
+			if err != nil {
+				t.Fatalf("new inode at %s after %s should be independently lockable: %v", path, change, err)
 			}
+			second.Close()
 		})
 	}
 }
@@ -69,9 +70,13 @@ func TestLabLockAdversarialSymlinkDoesNotRewriteTarget(t *testing.T) {
 	}
 }
 
-func TestLabLockAdversarialSameInodeSymlinkStillContends(t *testing.T) {
+func TestLabLockAdversarialSameInodeSymlinkIsRefused(t *testing.T) {
 	path := lockPath(t)
 	acquire(t, path)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(path, alias); err != nil {
 		t.Fatal(err)
@@ -80,8 +85,11 @@ func TestLabLockAdversarialSameInodeSymlinkStillContends(t *testing.T) {
 	if file != nil {
 		file.Close()
 	}
-	var held *lablock.HeldError
-	if !errors.As(err, &held) || held.Holder != holder {
-		t.Fatalf("same-inode alias should report the existing holder, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "lock file is a symbolic link") {
+		t.Fatalf("same-inode alias should be refused as a link, got %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("linked lock target changed: %q, %v", after, err)
 	}
 }

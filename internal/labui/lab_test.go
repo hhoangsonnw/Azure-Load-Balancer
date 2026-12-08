@@ -159,7 +159,8 @@ func (f fakeLab) setContainer(t *testing.T, service, status, mounted, file strin
 }
 
 func post(h *Server, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:18090/api/"+path, strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/"+path, strings.NewReader(body))
+	req.Host = "localhost:18090"
 	req.Header.Set("Origin", "http://localhost:18090")
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -338,7 +339,8 @@ func TestLabUIOpsBusyAndProcessGroup(t *testing.T) {
 
 func TestLabUIGuardsNoDocker(t *testing.T) {
 	f := newFakeLab(t)
-	valid := httptest.NewRequest("POST", "http://localhost:18090/api/retry", bytes.NewBufferString("{}"))
+	valid := httptest.NewRequest("POST", "/api/retry", bytes.NewBufferString("{}"))
+	valid.Host = "localhost:18090"
 	valid.Header.Set("Content-Type", "application/json")
 	valid.Header.Add("Origin", "http://localhost:18090")
 	valid.Header.Add("Origin", "http://other.invalid")
