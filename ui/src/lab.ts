@@ -80,6 +80,10 @@ export async function send({ path, body }: Command) {
   return result.note;
 }
 
+export function stateAfterReply({ lab, sequence }: { lab: Lab | null; sequence: number }, after: number | null): Lab | null {
+  return after !== null && sequence > after ? lab : null;
+}
+
 export function observes(lab: Lab, { path, body }: Command): boolean {
   if (path === "/api/retry") return lab.ownership.held;
   if (!lab.ownership.held || lab.busy) return false;
