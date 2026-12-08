@@ -1,0 +1,310 @@
+package labui
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/router"
+)
+
+const metricFixture = `# HELP proxy_backend_state Readiness state.
+proxy_backend_state{backend="worker1"} 2
+proxy_backend_state{backend="worker2"} 1
+proxy_backend_state{backend="worker3"} 0
+proxy_requests_total{backend="worker1",class="light",code="aborted"} 1
+proxy_requests_total{backend="worker2",class="cpu",code="200"} 3
+proxy_requests_total{backend="none",class="light",code="503"} 4
+proxy_routing_decisions_total{backend="worker1",class="light",policy="rr"} 2
+proxy_request_duration_seconds_sum{backend="worker1",class="light"} 0.021
+proxy_request_duration_seconds_count{backend="worker1",class="light"} 2
+`
+
+func TestLabUIStateShape(t *testing.T) {
+	when := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	full := state{
+		Ownership: ownership{Held: true}, ReadAt: &when,
+		Proxy:      proxyState{new("running"), new("rr"), new(false), new("lab"), new(true), new(10), new(0.0)},
+		Traffic:    trafficState{new(0), new("mixed"), new(uint64(0)), new(uint64(0)), new(uint64(0)), new(uint64(0))},
+		Workers:    [3]workerState{{"worker1", new("running"), new("healthy"), new(false), new("full"), new("none"), nil, new(false), new("off"), new("yes"), new(""), new(0.0), nil, nil, new(0.0)}, {Name: "worker2"}, {Name: "worker3"}},
+		Events:     []event{{Time: when, Source: "proxy", Text: "worker2 set aside"}},
+		Monitoring: monitoring{new(true), new(true)}, ResetNeeded: new(false),
+	}
+	const emptyWorker = `{"name":"%s","process":null,"readiness":null,"not_ready_set":null,"capacity":null,"fault_mode":null,"delay_ms":null,
+		"fault_active":null,"passive":null,"gets":null,"gets_reason":null,"routed":null,"share":null,"avg_ms":null,"errors":null}`
+	const readGolden = `{
+		"ownership":{"held":true,"problem":"","detail":""},"read_at":"2026-12-08T10:00:00Z","busy":"","last_error":"",
+		"proxy":{"process":"running","policy":"rr","passive":false,"config":"lab","metrics_ok":true,"window_s":10,"unrouted_errors":0},
+		"traffic":{"rate":0,"mix":"mixed","sent":0,"ok":0,"failed":0,"skipped":0},
+		"workers":[{"name":"worker1","process":"running","readiness":"healthy","not_ready_set":false,"capacity":"full","fault_mode":"none",
+		"delay_ms":null,"fault_active":false,"passive":"off","gets":"yes","gets_reason":"","routed":0,"share":null,"avg_ms":null,"errors":0},%s,%s],
+		"events":[{"time":"2026-12-08T10:00:00Z","source":"proxy","text":"worker2 set aside"}],
+		"monitoring":{"grafana":true,"prometheus":true},"reset_needed":false}`
+	const unreadGolden = `{
+		"ownership":{"held":false,"problem":"docker_unavailable","detail":"Docker unavailable."},"read_at":null,"busy":"","last_error":"",
+		"proxy":{"process":null,"policy":null,"passive":null,"config":null,"metrics_ok":null,"window_s":null,"unrouted_errors":null},
+		"traffic":{"rate":null,"mix":null,"sent":null,"ok":null,"failed":null,"skipped":null},
+		"workers":[%s,%s,%s],"events":[],"monitoring":{"grafana":null,"prometheus":null},"reset_needed":null}`
+	e2, e3 := fmt.Sprintf(emptyWorker, "worker2"), fmt.Sprintf(emptyWorker, "worker3")
+	for _, tc := range []struct {
+		name   string
+		state  state
+		golden string
+	}{
+		{"normal", full, fmt.Sprintf(readGolden, e2, e3)},
+		{"unread", unread(ownership{Problem: "docker_unavailable", Detail: "Docker unavailable."}), fmt.Sprintf(unreadGolden, fmt.Sprintf(emptyWorker, "worker1"), e2, e3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Server{hostPort: "18090", current: tc.state}
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:18090/api/state", nil))
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, []byte(tc.golden)); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSpace(w.Body.String()); got != compact.String() {
+				t.Fatalf("state\ngot  %s\nwant %s", got, &compact)
+			}
+		})
+	}
+}
+
+func TestLabUIStateUnread(t *testing.T) {
+	f := newFakeLab(t)
+	s := f.server
+	assertOperation(t, s, "retry", "{}", 200, "confirmed")
+	if !s.current.Ownership.Held || s.current.Proxy.MetricsOK == nil || !*s.current.Proxy.MetricsOK ||
+		s.current.ResetNeeded == nil || *s.current.ResetNeeded || *s.current.Workers[1].Readiness != "recovering" ||
+		*s.current.Workers[2].Gets != "no" || *s.current.Monitoring.Prometheus {
+		t.Fatalf("initial sample: %+v", s.current)
+	}
+	s.sample(t.Context())
+	if s.current.Workers[0].Routed == nil || *s.current.Workers[0].Routed != 0 ||
+		s.current.Workers[0].Share != nil || s.current.Workers[0].AvgMS != nil {
+		t.Fatalf("flat metrics: %+v", s.current.Workers[0])
+	}
+	transport := s.lab.client.Transport
+	s.lab.client.Transport = fakeTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("metrics unavailable")
+	})
+	s.sample(t.Context())
+	got := s.current
+	if got.Proxy.MetricsOK == nil || *got.Proxy.MetricsOK || got.Proxy.UnroutedErrors != nil ||
+		got.Workers[0].Routed != nil || got.Workers[0].Gets != nil || got.Workers[0].Readiness != nil ||
+		got.Proxy.Process == nil {
+		t.Fatalf("failed scrape leaked values: %+v", got)
+	}
+	s.lab.client.Transport = transport
+	s.sample(t.Context())
+	if s.current.Workers[0].Routed != nil {
+		t.Fatal("metrics bridged an unread scrape")
+	}
+	s.sample(t.Context())
+	var p container
+	path := filepath.Join(f.home, dockerName("proxy")+".json")
+	if err := json.Unmarshal([]byte(read(t, path)), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.State.StartedAt = p.State.StartedAt.Add(time.Second)
+	next, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, path, string(next)+"\n")
+	s.sample(t.Context())
+	if s.current.Workers[0].Routed != nil {
+		t.Fatal("proxy restart retained the old metrics window")
+	}
+	put(t, filepath.Join(f.home, "unavailable"), "")
+	s.sample(t.Context())
+	got = s.current
+	if got.Ownership.Problem != "docker_unavailable" || got.Ownership.Held || got.ResetNeeded != nil ||
+		got.Proxy.Process != nil || got.Proxy.MetricsOK != nil || got.Workers[0].Process != nil || got.Monitoring.Grafana != nil {
+		t.Fatalf("failed Docker read leaked values: %+v", got)
+	}
+	calls := read(t, filepath.Join(f.home, "calls"))
+	assertOperation(t, s, "worker", `{"worker":"worker1","action":"start"}`, 409, "Could not read Docker")
+	if later := read(t, filepath.Join(f.home, "calls")); later != calls {
+		t.Fatal("Docker called without ownership")
+	}
+}
+
+func TestLabUIStateWindow(t *testing.T) {
+	first, err := parseMetrics(strings.NewReader(metricFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.at = time.Now()
+	nextScrape := first
+	nextScrape.at = first.at.Add(time.Second)
+	nextScrape.workers[0] = counters{routed: 8, errors: 3, duration: .051, completed: 5}
+	nextScrape.workers[1].routed = 2
+	nextScrape.unrouted++
+	var tr tracker
+	next := unread(ownership{})
+	tr.recordMetrics(&next, first)
+	tr.recordMetrics(&next, nextScrape)
+	w := next.Workers[0]
+	if *w.Routed != 6 || *w.Share != .75 || *w.Errors != 2 || *next.Proxy.UnroutedErrors != 1 ||
+		*w.AvgMS < 9.99 || *w.AvgMS > 10.01 {
+		t.Fatalf("bad delta: %+v, avg %g ms", w, *w.AvgMS)
+	}
+}
+
+func TestLabUIOpsOwnership(t *testing.T) {
+	f := newFakeLab(t)
+	s := f.server
+	path, err := lablock.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lablock.Acquire(path, lablock.Info{Kind: "measured run", PID: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOperation(t, s, "retry", "{}", 409, "measured run")
+	if read(t, filepath.Join(f.home, "calls")) != "" {
+		t.Fatal("lock conflict contacted Docker")
+	}
+	lock.Close()
+	assertOperation(t, s, "retry", "{}", 200, "confirmed")
+	path = filepath.Join(f.home, "ps")
+	present := read(t, path)
+	put(t, path, present+"k6\trunning\n")
+	assertOperation(t, s, "reset", `{"confirm":true}`, 409, "k6 container")
+	if s.lab.lock != nil || s.current.Ownership.Problem != "conflict" {
+		t.Fatal("k6 did not revoke ownership")
+	}
+	containerPath := filepath.Join(f.home, dockerName("worker3")+".json")
+	original := read(t, containerPath)
+	put(t, path, present)
+	put(t, containerPath, strings.ReplaceAll(original, f.root+"/deploy", "/different/checkout/deploy"))
+	assertOperation(t, s, "retry", "{}", 409, "different checkout")
+	if s.lab.lock != nil || s.current.Ownership.Problem != "other_checkout" {
+		t.Fatal("foreign checkout did not refuse ownership")
+	}
+}
+
+func TestLabUIGetsMatchesRouter(t *testing.T) {
+	const cooldown = 100 * time.Millisecond
+	var status atomic.Int32
+	status.Store(http.StatusInternalServerError)
+	var backends []*router.Backend
+	for _, name := range workers {
+		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Test-Worker", name)
+			if name == "worker1" {
+				w.WriteHeader(int(status.Load()))
+			}
+		}))
+		t.Cleanup(backend.Close)
+		endpoint, err := url.Parse(backend.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		backends = append(backends, &router.Backend{Name: name, URL: endpoint, Weight: 1})
+	}
+	reg := router.NewRegistry(backends)
+	next := unread(ownership{})
+	eligible := func(name string, ready bool) {
+		t.Helper()
+		if err := reg.SetEligible(name, ready); err != nil {
+			t.Fatal(err)
+		}
+		for i := range next.Workers {
+			if next.Workers[i].Name == name {
+				next.Workers[i].Readiness = new("unhealthy")
+				if ready {
+					next.Workers[i].Readiness = new("recovering")
+				}
+			}
+		}
+	}
+	for _, name := range workers {
+		eligible(name, true)
+	}
+	var tr tracker
+	var pending []passiveEvent
+	proxy := router.NewProxy(router.Config{
+		Backends: backends, Routes: router.Routes{"/light": router.ClassLight},
+		PassiveHealth: &router.PassiveHealthConfig{ConsecutiveFailures: 1, CooldownMS: cooldown.Milliseconds(), MaxEjected: 2},
+	}, reg, new(router.RoundRobin), router.WithPassiveEvents(func(e router.PassiveEvent) {
+		if e.Outcome.Backend == nil {
+			return
+		}
+		outcome := map[router.OutcomeKind]string{router.OutcomeSuccess: "success", router.OutcomeBackendFailure: "backend_failure", router.OutcomeClient: "client"}
+		pending = append(pending, passiveEvent{string(e.Kind), e.Outcome.Backend.Name, outcome[e.Outcome.Kind], e.Time, e.Seq})
+	}))
+	request := func() string {
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, httptest.NewRequest("GET", "/light", nil))
+		tr.trackPassive(pending)
+		pending = nil
+		return w.Header().Get("X-Test-Worker")
+	}
+	check := func(now time.Time, want string) {
+		t.Helper()
+		for i, p := range tr.passive {
+			mode := p.mode
+			if mode == "" {
+				mode = "normal"
+			}
+			next.Workers[i].Passive = new(mode)
+		}
+		deriveGets(&next, tr.passive, now, cooldown)
+		if got := next.Workers[0].Gets; got == nil || *got != want {
+			t.Fatalf("worker1: gets %v, want %s", got, want)
+		}
+	}
+	check(time.Now(), "yes")
+	if got := request(); got != "worker1" {
+		t.Fatalf("initial round robin chose %s", got)
+	}
+	first := tr.passive[0].since
+	check(first, "no")
+	if got := request(); got == "worker1" || got == "" {
+		t.Fatalf("ejected worker served traffic: %s", got)
+	}
+	eligible("worker2", false)
+	eligible("worker3", false)
+	check(first, "fail_open")
+	if got := request(); got != "worker1" {
+		t.Fatalf("fail-open chose %s", got)
+	}
+	eligible("worker2", true)
+	check(first.Add(cooldown), "test_only")
+	if tr.passive[0].mode != "set_aside" {
+		t.Fatal("cooldown alone fabricated a half-open event")
+	}
+	time.Sleep(time.Until(first.Add(cooldown)))
+	if got := request(); got != "worker1" {
+		t.Fatalf("probe chose %s", got)
+	}
+	second := tr.passive[0].since
+	if !second.After(first) {
+		t.Fatal("failed probe did not restart cooldown")
+	}
+	check(second, "no")
+	// A 4xx is classified as a client outcome and leaves the recovery probe half-open.
+	status.Store(http.StatusBadRequest)
+	time.Sleep(time.Until(second.Add(cooldown)))
+	if got := request(); got != "worker1" {
+		t.Fatalf("recovery probe chose %s", got)
+	}
+	check(time.Now(), "test_only")
+	status.Store(http.StatusOK)
+	if got := request(); got != "worker1" {
+		t.Fatalf("half-open worker was not retried: %s", got)
+	}
+	check(time.Now(), "yes")
+}

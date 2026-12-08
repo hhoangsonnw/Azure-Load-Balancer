@@ -1,4 +1,4 @@
-.PHONY: fmt vet test test-integration trace check lab lab-down
+.PHONY: fmt vet test test-integration trace check lab lab-down ui
 
 fmt:
 	@files=$$(gofmt -l .) || exit 1; \
@@ -34,3 +34,7 @@ lab:
 
 lab-down:
 	bash -c 'source experiments/lab-lock.sh && hold_lab "make lab-down" docker compose -f deploy/compose.yaml --profile monitoring down --remove-orphans'
+
+ui:
+	bash -c 'source experiments/lab-lock.sh && hold_lab "lab UI build" bash -c "$$1"' _ 'mkdir -p .labui/bin && printf "%s\n" "*" > .labui/.gitignore && npm --prefix ui ci && npm --prefix ui run build && go build -o .labui/bin/labui ./cmd/labui'
+	.labui/bin/labui
