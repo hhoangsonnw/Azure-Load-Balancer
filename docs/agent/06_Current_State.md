@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-08 (PB-58 approved and planned, EV-222, EV-223)
+**Last updated:** 2026-12-09 (PB-58 done on its branch, EV-224, EV-225)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-58 is `doing` on branch `pb-58-routing-demo` (risky tier, EV-222). PB-24 amendment merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Answer OQ-130 before PB-25, which is **not started**. Push or merge only on the owner's word.
+**Next ready item:** PB-58 is `done` on branch `pb-58-routing-demo` and awaits the owner's review and merge (EV-225). Then answer OQ-130 before PB-25, which is **not started**. PB-24 amendment is merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -16,6 +16,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
 - Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`, amended values and current hashes in `2026-12-08-pb24-amendment-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
 - Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
+- Routing demo (PB-58): the page has an Algorithm Explorer tab that steps the real policies on synthetic inputs, and live dots drawn from new assignments. Do not use it during a measured run.
 
 ## Warnings
 - Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
