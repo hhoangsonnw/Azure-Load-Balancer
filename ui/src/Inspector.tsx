@@ -43,10 +43,11 @@ function Stats({ items }: { items: [string, string][] }) {
 
 type Submit = (command: Command) => void;
 
-function Traffic({ traffic, disabled, submit }: {
+function Traffic({ traffic, disabled, submit, stopTraffic }: {
   traffic: Lab["traffic"] | undefined;
   disabled: boolean;
   submit: Submit;
+  stopTraffic: (() => void) | undefined;
 }) {
   const [mix, setMix] = useState<Mix>(traffic?.mix ?? "mixed");
   return <>
@@ -57,16 +58,15 @@ function Traffic({ traffic, disabled, submit }: {
       const rate = Number(new FormData(event.currentTarget).get("rate"));
       submit({ path: "/api/traffic", body: { rate, mix } });
     }}>
-      <fieldset className="fields" disabled={disabled}>
+      <fieldset className="fields">
         <label>Requests per second<input type="number" name="rate" min="0" max="200" step="1"
-          defaultValue={traffic?.rate ?? ""} required /></label>
-        <label>Workload mix<select value={mix} onChange={(event) => setMix(event.target.value as Mix)}>
+          defaultValue={traffic?.rate ?? ""} disabled={disabled} required /></label>
+        <label>Workload mix<select value={mix} disabled={disabled} onChange={(event) => setMix(event.target.value as Mix)}>
           {Object.entries(mixes).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
         </select></label>
         <div className="actions">
-          <button className="primary">Apply traffic</button>
-          <button type="button" disabled={traffic?.rate === 0} onClick={() =>
-            submit({ path: "/api/traffic", body: { rate: 0, mix: traffic?.mix ?? mix } })}>Stop traffic</button>
+          <button className="primary" disabled={disabled}>Apply traffic</button>
+          <button type="button" disabled={!stopTraffic} onClick={stopTraffic}>Stop traffic</button>
         </div>
       </fieldset>
     </form>
@@ -214,17 +214,18 @@ function WorkerDetails({ worker, name, disabled, submit }: {
   </>;
 }
 
-export function Inspector({ selection, lab, disabled, submit }: {
+export function Inspector({ selection, lab, disabled, submit, stopTraffic }: {
   selection: Selection;
   lab: Lab | null;
   disabled: boolean;
   submit: Submit;
+  stopTraffic: (() => void) | undefined;
 }) {
   return <aside className="inspector" aria-labelledby="inspector-heading">
     <div className="section-heading">
       <h2 id="inspector-heading">{selection === "traffic" ? "Traffic source" : selection === "proxy" ? "Proxy" : workerLabel(selection)}</h2>
     </div>
-    {selection === "traffic" ? <Traffic key={[lab?.traffic.rate, lab?.traffic.mix].join("/")} traffic={lab?.traffic} {...{ disabled, submit }} /> :
+    {selection === "traffic" ? <Traffic key={[lab?.traffic.rate, lab?.traffic.mix].join("/")} traffic={lab?.traffic} {...{ disabled, submit, stopTraffic }} /> :
       selection === "proxy" ? <Proxy proxy={lab?.proxy} /> :
         <WorkerDetails key={selection} name={selection} worker={lab?.workers.find(({ name }) => name === selection)} {...{ disabled, submit }} />}
   </aside>;

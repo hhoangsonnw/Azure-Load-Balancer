@@ -291,7 +291,17 @@ esac`,
 		writeLabFixture(t, filepath.Join(f.root, "config", file), []byte("{}"))
 	}
 	ready, release := filepath.Join(f.root, "ready"), filepath.Join(f.root, "release")
-	f.env = append(f.env, "RECORD_TOOL="+buildLabTestTool(t, "./cmd/runrecord"),
+	// Keep the fixture's commands in the pilot's process group so cleanup can
+	// kill the whole tree even after SIGKILL prevents the pilot's EXIT trap.
+	record := filepath.Join(bin, "runrecord")
+	writeLabFixture(t, record, []byte(`#!/bin/bash
+if [[ $1 == exec ]]; then
+    shift
+    exec "$@"
+fi
+exec "$RECORD_BINARY" "$@"
+`))
+	f.env = append(f.env, "RECORD_TOOL="+record, "RECORD_BINARY="+buildLabTestTool(t, "./cmd/runrecord"),
 		"K6_READY="+ready, "K6_RELEASE="+release)
 	pilot := f.command(t, "/bin/bash", "experiments/pilot.sh", "killed")
 	pilot.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
