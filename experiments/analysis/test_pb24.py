@@ -536,6 +536,11 @@ class PB24Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"case-{climb}: .*lower bound.*case-{name}"):
                     pb24.values(records, "case", {f"case-{climb}": "saturated"})
 
+    def test_worker_climb_reports_quoted_generator_cpu_as_malformed(self):
+        records = self.campaign(terminal={"case-worker-none-400": {"peak": "170"}})
+        with self.assertRaisesRegex(ValueError, "case-worker-none-400: malformed CPU telemetry"):
+            pb24.values(records, "case", {})
+
     def test_cpu_cost_prefix_replays_retries_and_requires_every_block_and_class(self):
         records = self.campaign()
         for block in range(1, 6):
@@ -701,6 +706,40 @@ class PB24Tests(unittest.TestCase):
                 path.write_text(json.dumps(checks))
                 with self.assertRaisesRegex(ValueError, f"{name}: malformed CPU telemetry"):
                     pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_rejects_malformed_cpu_telemetry(self):
+        records = self.campaign()
+        name = "case-pool-e04-800"
+        path = records.results / name / "checks.json"
+        original = json.loads(path.read_text())
+        for field, value in (
+            ("generator_cpu_peak_pct", "170"),
+            ("generator_cpu_limit_pct", "159"),
+            ("generator_cpu_peak_pct", True),
+            ("worker_cpu_cores", {"worker2": "0.2"}),
+            ("worker_cpu_cores", {"worker2": False}),
+            ("worker_cpu_cores", "unknown"),
+            ("worker_cpu_cores", []),
+        ):
+            with self.subTest(field=field, value=value):
+                path.write_text(json.dumps(original | {field: value}))
+                with self.assertRaisesRegex(ValueError, f"{name}: malformed CPU telemetry"):
+                    pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_preserves_unavailable_and_null_cpu_telemetry(self):
+        records = self.campaign()
+        path = records.results / "case-pool-e04-800" / "checks.json"
+        checks = json.loads(path.read_text())
+        del checks["generator_cpu_peak_pct"]
+        checks["generator_cpu_limit_pct"] = None
+        for workers in ("unavailable", None, {"worker1": "unavailable", "worker2": None}):
+            with self.subTest(workers=workers):
+                path.write_text(json.dumps(checks | {"worker_cpu_cores": workers}))
+                pool = pb24.values(records, "case", {})["rr_capacity"]["e04"]
+                evidence = pool["terminal_failures"][0]
+                self.assertEqual(evidence["generator_cpu_peak_pct"], "unavailable")
+                self.assertIsNone(evidence["generator_cpu_limit_pct"])
+                self.assertEqual(evidence["worker_cpu_cores"], workers)
 
     def test_knee_saturation_uses_only_the_lowest_failing_step(self):
         coarse = {"valid": False, "invalid_reason": "system entered sleep", "peak": 161,

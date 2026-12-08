@@ -204,8 +204,10 @@ class Run:
         peak = self.checks.get("generator_cpu_peak_pct", "unavailable")
         limit = self.checks.get("generator_cpu_limit_pct", "unavailable")
         workers = self.checks.get("worker_cpu_cores", {})
+        if workers is not None and workers != "unavailable" and not isinstance(workers, dict):
+            raise ValueError(f"{self.name}: malformed CPU telemetry, expected a worker CPU mapping")
         cores = workers.values() if isinstance(workers, dict) else ()
-        if any(isinstance(value, (Decimal, int, float)) and not is_cpu_number(value)
+        if any(value is not None and value != "unavailable" and not is_cpu_number(value)
                for value in (peak, limit, *cores)):
             raise ValueError(f"{self.name}: malformed CPU telemetry, expected finite numbers")
         return {
