@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-08 (PB-24 done: values calibrated and frozen in `config/frozen/`, EV-196 to EV-202; PB-56 done, EV-195)
+**Last updated:** 2026-12-08 (PB-24 done and merged, EV-196 to EV-202; PB-57 interactive lab planned and `doing`, EV-203, EV-204)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-24 is done. By dependencies PB-25 follows, but it is **not started**: the owner must first answer OQ-125 and OQ-126 (load levels) and review OQ-127 and OQ-128. The owner also asked for an interactive lab UI after PB-24 (design in `docs/superpowers/specs/`); it gets its own backlog item and branch. Push or merge only on the owner's word (given for PB-24, EV-194).
+**Next ready item:** PB-57 (interactive lab) is `doing` on branch `pb-57-interactive-lab-ui`, risky tier; plan in `docs/superpowers/plans/`. PB-25 is **not started**: the owner must first answer OQ-125 and OQ-126 (load levels) and review OQ-127 and OQ-128. Push or merge only on the owner's word (given for PB-24 and PB-57, EV-194, EV-203).
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
