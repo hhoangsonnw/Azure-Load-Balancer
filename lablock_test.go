@@ -26,6 +26,10 @@ func buildLabTestTool(t *testing.T, target string) string {
 
 const fixtureGo = `#!/bin/bash
 set -eu
+if [[ $1 == test && -n ${LABLOCK_INTEGRATION_TEST:-} ]]; then
+    [[ "$*" == "test -tags integration -count=1 -run TestStoppedWorkerExcluded -v ." ]] || exit 71
+    exec "$LABLOCK_INTEGRATION_TEST" -test.run='^TestStoppedWorkerExcluded$' -test.v
+fi
 [[ $1 == build && $2 == -o ]]
 case $4 in
     ./cmd/lablock) cp "$LABLOCK_TOOL" "$3"; chmod +x "$3" ;;
@@ -115,7 +119,7 @@ func (f labFixture) hold(t *testing.T) {
 	}
 }
 
-func TestLabEntryPointIsolation(t *testing.T) {
+func TestLabLockEntryPointIsolation(t *testing.T) {
 	tool := buildLabTestTool(t, "./cmd/lablock")
 	for _, tc := range []struct {
 		name, command string
@@ -126,6 +130,8 @@ func TestLabEntryPointIsolation(t *testing.T) {
 		{"climb", "/bin/bash", []string{"experiments/climb.sh", "isolation", "three"}},
 		{"make lab", "make", []string{"lab"}},
 		{"make lab-down", "make", []string{"lab-down"}},
+		{"make test-integration", "make", []string{"test-integration"}},
+		{"lablock helper", tool, []string{"exec", "blocked run", "--", "/bin/true"}},
 		{"pb24 run", "python3", []string{"experiments/analysis/pb24.py", "run", "idle"}},
 		{"pb24 climb", "python3", []string{"experiments/analysis/pb24.py", "climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json"}},
 		{"pb50 run", "python3", []string{"experiments/analysis/pb50.py", "run", "screening"}},
@@ -134,6 +140,14 @@ func TestLabEntryPointIsolation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
+			if tc.name == "make test-integration" {
+				binary := filepath.Join(t.TempDir(), "integration.test")
+				build := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags", "integration", "-o", binary, ".")
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("build tagged integration test: %v\n%s", err, out)
+				}
+				f.env = append(f.env, "LABLOCK_INTEGRATION_TEST="+binary)
+			}
 			f.hold(t)
 			output, err := f.command(t, tc.command, tc.args...).CombinedOutput()
 			if err == nil || !strings.Contains(string(output), "other checkout campaign") {
@@ -164,7 +178,7 @@ func TestPB24DryRunIsolation(t *testing.T) {
 	}
 }
 
-func TestCampaignIsolationNested(t *testing.T) {
+func TestLabLockCampaignIsolationNested(t *testing.T) {
 	tool := buildLabTestTool(t, "./cmd/lablock")
 	for _, name := range []string{"pb51", "pb52"} {
 		t.Run(name, func(t *testing.T) {
@@ -205,7 +219,7 @@ with patch.object(pb52, "plan", return_value=[run]), \
 	}
 }
 
-func TestIntegrationIsolation(t *testing.T) {
+func TestLabLockIntegrationIsolation(t *testing.T) {
 	tool := buildLabTestTool(t, "./cmd/lablock")
 	binary := filepath.Join(t.TempDir(), "integration.test")
 	build := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags", "integration", "-o", binary, ".")
