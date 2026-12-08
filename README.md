@@ -173,6 +173,8 @@ project documents agree with each other. It passes when it ends with no error.
 A page in your browser that shows the proxy and the three workers, and moves requests between them
 as they happen. It is a local demonstration. Its numbers are not test results.
 
+![The lab page. A traffic source sends 200 requests per second to the proxy, and Round Robin gives each of the three workers about a third. Buttons choose the routing method, and a side panel sets the traffic and counts the replies.](docs/diagrams/lab-page.png)
+
 ```sh
 make lab   # start the lab first
 make ui    # builds the page, then serves it until you press Ctrl-C
@@ -444,11 +446,15 @@ committed, or the run was stopped. The `invalid_reason` column says why. Raw fil
 | Live page and request record.                   | Built. |
 | Lab page to watch and control the local lab.    | Built. |
 | Passive health.                                 | Built; off in the lab, on in the fixed test settings. |
-| HALB.                                           | Built and calibrated; no test results yet. |
+| HALB.                                           | Built and calibrated (see the limits below); no test results yet. |
 | Fixed settings for the experiments.             | Done, in `config/frozen/` ([guide](experiments/README.md#frozen-configurations)). |
 | Azure.                                          | Not built. |
 
-Next: choose the load levels (see the open questions in
+The test loads are chosen. For example, the mixed-work run (E04) sends 2,400 requests per second, and
+the run with one weaker worker (E05) sends 2,940. Test runs use 200 virtual users
+([amendment](docs/research/2026-12-08-pb24-amendment.md)).
+
+Next: answer the open question about the weaker worker (see
 [current state](docs/agent/06_Current_State.md)), run the local experiments, release version 0.1, then
 test on Azure. The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 
@@ -458,6 +464,8 @@ Known limits:
   traffic. `lrt` and `lrt-decay` can keep picking it.
 - `lrt` does not try a slow worker again to see if it got faster.
 - With passive health on, a worker is not blamed for some uploads that cannot finish.
+- HALB's capacity value (29 units) was measured on a second try, after the first gave no value. It
+  shifts with the test's starting delay, and a half-speed worker is given the same value.
 - The live page does not show passive health state or the times of faults.
 - Files in `results/` are from learning, checking and trial runs. They are **not** final results.
 
