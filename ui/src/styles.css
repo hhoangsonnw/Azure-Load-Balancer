@@ -308,6 +308,8 @@ meter::-moz-meter-bar { background: var(--cyan); }
 .explorer-picked { color: var(--cyan); font-size: var(--sm); font-weight: 650; }
 .explorer-worker-controls { margin-top: auto; }
 .explorer-worker-controls button, .explorer-worker-controls select { padding: var(--s1) var(--s2); }
+.explorer :is(button, select)[aria-disabled="true"],
+.explorer fieldset[aria-disabled="true"] :is(button, select) { opacity: .55; cursor: not-allowed; }
 .explorer-explanation p { overflow-wrap: anywhere; }
 .explorer-table { overflow-x: auto; }
 .explorer-table table { width: 100%; border-collapse: collapse; font-size: var(--sm); }
