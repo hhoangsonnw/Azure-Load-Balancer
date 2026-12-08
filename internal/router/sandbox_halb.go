@@ -75,19 +75,25 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 	w := shadow.pickWeights(class)
 	totalA, totalB := shadow.scoreCandidates(class, a, b, w, cpuA, cpuB, true)
 	baseA, baseB := shadow.scoreCandidates(class, a, b, w, cpuA, cpuB, false)
-	picked := a
+	picked, other := a, b
 	if totalB < totalA {
-		picked = b
-	}
-	if totalA == totalB {
-		entry.Summary = sandboxName(a) + " wins the tie as the first sampled worker."
-	} else {
-		entry.Summary = sandboxName(picked) + " has the lower score."
+		picked, other = b, a
 	}
 	base := [3]float64{}
 	base[sandboxIndex(a)], base[sandboxIndex(b)] = baseA, baseB
 	total := [3]float64{}
 	total[sandboxIndex(a)], total[sandboxIndex(b)] = totalA, totalB
+	pickedScore, otherScore := sandboxNumber(total[sandboxIndex(picked)]), sandboxNumber(total[sandboxIndex(other)])
+	if totalA == totalB {
+		entry.Summary = fmt.Sprintf("%s and %s both score %s. Lower wins. %s wins the tie as the first sampled worker.",
+			sandboxName(picked), sandboxName(other), pickedScore, sandboxName(picked))
+	} else {
+		entry.Summary = fmt.Sprintf("%s has the lower score: %s against %s for %s. Lower wins.",
+			sandboxName(picked), pickedScore, otherScore, sandboxName(other))
+		if pickedScore == otherScore {
+			entry.Summary += " The scores differ beyond 3 decimals."
+		}
+	}
 	candidates := []*Backend{a, b}
 
 	// No other operation uses the shadow. Hold its lock for the scoring helpers.
@@ -100,7 +106,7 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 		estimates[i], hasError[i] = shadow.errorEstimate(candidate, s.now)
 		if !hasError[i] {
 			w.error = 0
-			entry.Notes = append(entry.Notes, "Error term omitted: "+candidate.Name+" has no recent outcome.")
+			entry.Notes = append(entry.Notes, "Error term omitted: "+sandboxName(candidate)+" has no recent outcome.")
 		}
 	}
 	for _, term := range []struct {
@@ -114,7 +120,7 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 			return sandboxNumber(cpu)
 		}},
 		{"Latency", w.latency, halbWeights{latency: 1}, func(candidate *Backend) string {
-			value, _, _ := s.average(class, candidate)
+			value, _, _, _ := s.average(class, candidate)
 			return value
 		}},
 		{"Active work", w.active, halbWeights{active: 1}, func(candidate *Backend) string {

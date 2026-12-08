@@ -17,6 +17,7 @@ const scenarios: Record<Scenario, { label: string; what: string }> = {
   mixed: { label: "Mixed pressure", what: "Worker 1 has high CPU, Worker 2 runs slowly and has a slow sample, and Worker 3 has four requests in flight." },
 };
 const classes: Record<RequestClass, string> = { light: "Light", cpu: "CPU", io: "I/O" };
+const displayNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 3, useGrouping: false });
 
 function WorkerCard({ name, worker, policy, picked, disabled, act }: {
   name: WorkerName;
@@ -32,7 +33,7 @@ function WorkerCard({ name, worker, policy, picked, disabled, act }: {
     <div className="explorer-worker-state">
       <div className="worker-heading"><NodeIcon kind="worker" /><span className="node-title">{label}</span></div>
       <p className="explorer-count">{worker?.in_flight ?? "–"} <span className="muted">in flight</span></p>
-      {policy === "halb" && <p className="muted">{worker?.units ?? "–"} active units</p>}
+      {policy === "halb" && <p className="muted">{worker ? displayNumber.format(worker.units) : "–"} active units</p>}
       {policy === "wrr" && <p className="muted">Weight {worker?.weight ?? "–"}</p>}
       <div className="worker-marks">{worker?.member === false && <span>Out</span>}</div>
       {picked && <span className="explorer-picked">Picked</span>}
@@ -59,7 +60,8 @@ function WorkerCard({ name, worker, policy, picked, disabled, act }: {
   </section>;
 }
 
-function Explanation({ entry }: { entry: SandboxEntry }) {
+export function Explanation({ entry }: { entry: SandboxEntry }) {
+  const sampledDecision = entry.kind === "decision" && entry.sampled.length > 0;
   return <section className="inspector explorer-explanation" aria-labelledby="explanation-heading">
     <h2 id="explanation-heading">Step {entry.step} details</h2>
     {entry.sampled.length > 0 && <p className="muted">Sampled {entry.sampled.map(workerLabel).join(", ")}</p>}
@@ -70,7 +72,9 @@ function Explanation({ entry }: { entry: SandboxEntry }) {
           <th scope="col" key={name} data-picked={entry.picked === name}>{workerLabel(name)}</th>)}</tr></thead>
         <tbody>{entry.rows.map(({ label, cells }, row) => <tr key={row}>
           <th scope="row">{label}</th>
-          {cells.map((cell, col) => <td key={col} data-picked={entry.picked === workerNames[col]}>{cell}</td>)}
+          {cells.map((cell, col) => <td key={col} data-picked={entry.picked === workerNames[col]}>
+            {cell === "" && sampledDecision && !entry.sampled.includes(workerNames[col]) ? "Not sampled" : cell}
+          </td>)}
         </tr>)}</tbody>
       </table>
     </div>}

@@ -278,9 +278,9 @@ func (s *sandbox) complete(b *Backend, fail bool, entry *SandboxHistoryItem) {
 	} else {
 		entry.Summary = sandboxName(b) + " finished its oldest request."
 		if o, ok := s.policy.(LatencyObserver); ok {
-			before, _, expired := s.average(request.class, b)
+			before, _, expired, _ := s.average(request.class, b)
 			o.Observe(request.class, b, s.latency(request.class, b))
-			after, _, _ := s.average(request.class, b)
+			after, _, _, _ := s.average(request.class, b)
 			if expired {
 				entry.Notes = append(entry.Notes, sandboxName(b)+" sample expired, measured again.")
 			}

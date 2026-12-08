@@ -1,7 +1,6 @@
 package router
 
 import (
-	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -266,6 +265,31 @@ func TestSandboxDecisionTime(t *testing.T) {
 		wrr[0].Picked != "worker1" || wrr[1].Picked != "worker2" {
 		t.Fatalf("SWRR score progression = %+v", wrr)
 	}
+	if !strings.Contains(wrr[0].Summary, "Worker 1 leads") ||
+		!strings.Contains(wrr[1].Summary, "Worker 2 ties with Worker 3 after adding each weight. Worker 2 wins by worker order.") {
+		t.Fatalf("SWRR summaries = %q, %q", wrr[0].Summary, wrr[1].Summary)
+	}
+}
+
+func TestSandboxLRTCloseAverages(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"lrt", "lrt-decay"} {
+		t.Run(method, func(t *testing.T) {
+			s, err := newSandbox(method, "recovery")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.policy.(LatencyObserver).Observe(ClassLight, s.registry.backends[0], 2*time.Millisecond+time.Nanosecond)
+			entry := SandboxHistoryItem{}
+			if err := s.pick(ClassLight, &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry.Picked != "worker3" || sandboxCells(t, entry, "Average") != [3]string{"2 ms", "20 ms", "2 ms"} ||
+				len(entry.Notes) != 0 {
+				t.Fatalf("rounded averages = %+v", entry)
+			}
+		})
+	}
 }
 
 func TestSandboxHALBExplanations(t *testing.T) {
@@ -313,37 +337,37 @@ func TestSandboxHALBExplanations(t *testing.T) {
 			{Type: "finish", Worker: "worker2"}, next, advance, advance, next,
 		})
 		omitted, scored, expired := view.History[5], view.History[7], view.History[10]
-		if !strings.Contains(strings.Join(omitted.Notes, " "), "Error term omitted: worker2") ||
+		if !strings.Contains(strings.Join(omitted.Notes, " "), "Error term omitted: Worker 2") ||
 			sandboxCells(t, omitted, "Error weight") != [3]string{"0", "0", ""} ||
 			sandboxCells(t, omitted, "Active work raw") != [3]string{"8 units", "0 units", ""} {
 			t.Fatalf("missing outcome explanation = %+v", omitted)
 		}
-		gotFloat := func(entry SandboxHistoryItem, label string, i int) float64 {
-			t.Helper()
-			value, err := strconv.ParseFloat(sandboxCells(t, entry, label)[i], 64)
-			if err != nil {
-				t.Fatalf("%s: %v", label, err)
+		// Each product and the degraded total round independently from full precision.
+		for _, row := range []SandboxRow{
+			{"CPU raw", [3]string{"0.9", "0.2", ""}},
+			{"CPU normalized", [3]string{"0.9", "0.2", ""}},
+			{"CPU weight", [3]string{"0.2", "0.2", ""}},
+			{"CPU points", [3]string{"0.18", "0.04", ""}},
+			{"Latency raw", [3]string{"Unmeasured", "2 ms", ""}},
+			{"Latency normalized", [3]string{"0.5", "0.5", ""}},
+			{"Latency weight", [3]string{"0.4", "0.4", ""}},
+			{"Latency points", [3]string{"0.2", "0.2", ""}},
+			{"Active work raw", [3]string{"8 units", "0 units", ""}},
+			{"Active work normalized", [3]string{"0.32", "0", ""}},
+			{"Active work weight", [3]string{"0.25", "0.25", ""}},
+			{"Active work points", [3]string{"0.08", "0", ""}},
+			{"Error raw", [3]string{"1", "0", ""}},
+			{"Error normalized", [3]string{"0.952", "0", ""}},
+			{"Error weight", [3]string{"0.15", "0.15", ""}},
+			{"Error points", [3]string{"0.143", "0", ""}},
+			{"Degraded multiplier", [3]string{"2.905", "1", ""}},
+			{"Total score", [3]string{"1.751", "0.24", ""}},
+		} {
+			if got := sandboxCells(t, scored, row.Label); got != row.Cells {
+				t.Errorf("%s cells = %q, want %q", row.Label, got, row.Cells)
 			}
-			return value
 		}
-		for i := range 2 {
-			var points float64
-			for _, label := range []string{"CPU", "Latency", "Active work", "Error"} {
-				point := gotFloat(scored, label+" points", i)
-				if norm, weight := gotFloat(scored, label+" normalized", i), gotFloat(scored, label+" weight", i); math.Abs(point-norm*weight) > 1e-12 {
-					t.Fatalf("worker %d %s points = %g, want %g", i, label, point, norm*weight)
-				}
-				points += point
-			}
-			multiplier := gotFloat(scored, "Degraded multiplier", i)
-			if total := gotFloat(scored, "Total score", i); math.Abs(points*multiplier-total) > 1e-12 {
-				t.Fatalf("worker %d total = %g, want %g", i, total, points*multiplier)
-			}
-			if (i == 0 && multiplier <= 1) || (i == 1 && multiplier != 1) {
-				t.Fatalf("worker %d degraded multiplier = %g", i, multiplier)
-			}
-		}
-		if scored.Picked != "worker2" || gotFloat(scored, "Total score", 1) >= gotFloat(scored, "Total score", 0) ||
+		if scored.Picked != "worker2" || scored.Summary != "Worker 2 has the lower score: 0.24 against 1.751 for Worker 1. Lower wins." ||
 			!strings.Contains(strings.Join(scored.Notes, " "), "Degraded mode is on") {
 			t.Fatalf("scored entry = %+v", scored)
 		}
@@ -354,6 +378,26 @@ func TestSandboxHALBExplanations(t *testing.T) {
 		}
 		if sandboxCells(t, expired, "Error weight") != [3]string{"0", "0", ""} {
 			t.Fatalf("expired error still carries weight: %+v", expired)
+		}
+	})
+	t.Run("different scores with the same display", func(t *testing.T) {
+		s, err := newSandbox("halb", "equal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		shadow := s.samplerCopy()
+		first, second := shadow.draw(s.registry.Eligible())
+		p := s.policy.(*HALB)
+		p.Observe(ClassLight, first, 2*time.Millisecond+time.Nanosecond)
+		p.Observe(ClassLight, second, 2*time.Millisecond)
+		entry := SandboxHistoryItem{}
+		if err := s.pick(ClassLight, &entry); err != nil {
+			t.Fatal(err)
+		}
+		totals := sandboxCells(t, entry, "Total score")
+		if entry.Picked != second.Name || totals[sandboxIndex(first)] != "0.24" || totals[sandboxIndex(second)] != "0.24" ||
+			entry.Summary != sandboxName(second)+" has the lower score: 0.24 against 0.24 for "+sandboxName(first)+". Lower wins. The scores differ beyond 3 decimals." {
+			t.Fatalf("different totals = %+v", entry)
 		}
 	})
 }
@@ -387,6 +431,9 @@ func TestSandboxTiesAndEligibility(t *testing.T) {
 				if len(first.Sampled) != 2 || first.Picked != first.Sampled[0] ||
 					!strings.Contains(first.Summary+strings.Join(first.Notes, " "), "wins the tie") {
 					t.Fatalf("sampled tie = %+v", first)
+				}
+				if policy == "halb" && !strings.Contains(first.Summary, "both score 0.24. Lower wins.") {
+					t.Fatalf("HALB tie totals = %+v", first)
 				}
 			case "lrt", "lrt-decay":
 				if first.Picked != "worker1" || sandboxCells(t, first, "Average") != [3]string{"Unmeasured", "Unmeasured", "Unmeasured"} {

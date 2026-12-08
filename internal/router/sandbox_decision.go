@@ -2,13 +2,15 @@ package router
 
 import (
 	"fmt"
+	"math/big"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"time"
 )
 
 func sandboxNumber(v float64) string {
-	return strconv.FormatFloat(v, 'g', -1, 64)
+	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(v, 'f', 3, 64), "0"), ".")
 }
 
 func (e *SandboxHistoryItem) row(label string, backends []*Backend, cell func(*Backend) string) {
@@ -23,28 +25,29 @@ func (s *sandbox) active(b *Backend) string {
 	return strconv.Itoa(s.registry.Active(b.Name))
 }
 
-func (s *sandbox) average(class Class, b *Backend) (value, age string, expired bool) {
+func (s *sandbox) average(class Class, b *Backend) (value, age string, expired bool, raw float64) {
 	key := latencyKey{class, b}
 	switch p := s.policy.(type) {
 	case *LeastResponseTime:
 		if average, measured := p.averages[key]; measured {
-			return sandboxNumber(average/float64(time.Millisecond)) + " ms", "", false
+			return sandboxNumber(average/float64(time.Millisecond)) + " ms", "", false, average
 		}
 	case *LRTDecay:
 		if last, measured := p.lastSamples[key]; measured {
 			elapsed := s.now.Sub(last)
 			age = elapsed.String()
 			if elapsed > p.idle {
-				return "Expired", age, true
+				return "Expired", age, true, 0
 			}
-			return sandboxNumber(p.plain.averages[key]/float64(time.Millisecond)) + " ms", age, false
+			average := p.plain.averages[key]
+			return sandboxNumber(average/float64(time.Millisecond)) + " ms", age, false, average
 		}
 	case *HALB:
 		if average, measured := p.latencyEstimate(key, s.now); measured {
-			return sandboxNumber(average) + " ms", "", false
+			return sandboxNumber(average) + " ms", "", false, average
 		}
 	}
-	return "Unmeasured", "", false
+	return "Unmeasured", "", false, 0
 }
 
 func (s *sandbox) samplerCopy() twoChoiceSampler {
@@ -54,6 +57,7 @@ func (s *sandbox) samplerCopy() twoChoiceSampler {
 
 func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 	eligible := s.registry.Eligible()
+	var rawAverages [3]float64
 	var predicted *Backend
 	var check bool
 	if len(eligible) != 0 {
@@ -91,7 +95,8 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 			entry.row("In flight", eligible, s.active)
 		case *LeastResponseTime, *LRTDecay:
 			entry.row("Average", eligible, func(b *Backend) string {
-				value, _, expired := s.average(class, b)
+				value, _, expired, raw := s.average(class, b)
+				rawAverages[sandboxIndex(b)] = raw
 				if expired {
 					entry.Notes = append(entry.Notes, sandboxName(b)+" sample expired. The next successful finish measures it again.")
 				}
@@ -100,7 +105,7 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 			entry.row("In flight", eligible, s.active)
 			if _, decays := p.(*LRTDecay); decays {
 				entry.row("Sample age", eligible, func(b *Backend) string {
-					_, age, _ := s.average(class, b)
+					_, age, _, _ := s.average(class, b)
 					return age
 				})
 			}
@@ -154,13 +159,13 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 	if check && b != predicted {
 		return fmt.Errorf("The sampled decision differs from the policy pick.")
 	}
-	s.explainChoice(b, eligible, entry)
+	s.explainChoice(b, eligible, rawAverages, entry)
 	entry.Picked = b.Name
 	s.reserve(b, class)
 	return nil
 }
 
-func (s *sandbox) explainChoice(b *Backend, eligible []*Backend, entry *SandboxHistoryItem) {
+func (s *sandbox) explainChoice(b *Backend, eligible []*Backend, rawAverages [3]float64, entry *SandboxHistoryItem) {
 	if entry.Summary != "" {
 		return
 	}
@@ -170,7 +175,24 @@ func (s *sandbox) explainChoice(b *Backend, eligible []*Backend, entry *SandboxH
 		entry.Summary = name + " is next in the rotation."
 	case *SmoothWRR:
 		entry.row("Score after", eligible, func(candidate *Backend) string { return p.current[candidate].String() })
-		entry.Summary = name + " leads after adding each weight. Its score then drops by the total weight."
+		var totalWeight int
+		for _, candidate := range eligible {
+			totalWeight += max(1, candidate.Weight)
+		}
+		// Pick only subtracts the total weight from the winner.
+		var winningScore big.Int
+		winningScore.Add(p.current[b], big.NewInt(int64(totalWeight)))
+		var tied []string
+		for _, candidate := range eligible {
+			if candidate != b && p.current[candidate].Cmp(&winningScore) == 0 {
+				tied = append(tied, sandboxName(candidate))
+			}
+		}
+		entry.Summary = name + " leads after adding each weight."
+		if len(tied) != 0 {
+			entry.Summary = name + " ties with " + strings.Join(tied, ", ") + " after adding each weight. " + name + " wins by worker order."
+		}
+		entry.Summary += " Its score then drops by the total weight."
 	case *LeastRequests:
 		entry.Summary = name + " has the fewest requests in flight."
 		for _, candidate := range eligible {
@@ -188,7 +210,7 @@ func (s *sandbox) explainChoice(b *Backend, eligible []*Backend, entry *SandboxH
 		}
 		for _, candidate := range eligible {
 			j := sandboxIndex(candidate)
-			if i != j && (averages[i] == averages[j] || (averages[i] == "Expired" && averages[j] == "Unmeasured") ||
+			if i != j && rawAverages[i] == rawAverages[j] && (averages[i] == averages[j] || (averages[i] == "Expired" && averages[j] == "Unmeasured") ||
 				(averages[i] == "Unmeasured" && averages[j] == "Expired")) {
 				if active[i] == active[j] {
 					entry.Notes = append(entry.Notes, name+" wins the tie in class rotation order.")
