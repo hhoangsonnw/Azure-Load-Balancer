@@ -9,13 +9,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
 )
 
 const (
@@ -25,11 +29,29 @@ const (
 
 func TestStoppedWorkerExcluded(t *testing.T) {
 	ctx := t.Context()
-	if _, err := compose(ctx, "up", "-d", "--build"); err != nil {
+	checkout, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := lablock.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lablock.Acquire(path, lablock.Info{
+		Kind: "integration test", PID: os.Getpid(), Checkout: checkout, Started: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Close() })
+	if err := checkLabMonitoring(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compose(ctx, lock, "up", "-d", "--build"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := compose(context.Background(), "start", "worker2"); err != nil {
+		if _, err := compose(context.Background(), lock, "start", "worker2"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -61,7 +83,7 @@ func TestStoppedWorkerExcluded(t *testing.T) {
 	t0 := time.Now()
 	endLoad := time.AfterFunc(time.Until(t0.Add(observationWindow)), stopLoad)
 	defer endLoad.Stop()
-	_, stopErr := compose(ctx, "stop", "worker2")
+	_, stopErr := compose(ctx, lock, "stop", "worker2")
 	stopDuration := time.Since(t0)
 
 	requests := <-results
@@ -74,7 +96,7 @@ func TestStoppedWorkerExcluded(t *testing.T) {
 	if stopErr != nil {
 		t.Fatal(stopErr)
 	}
-	exited, err := compose(ctx, "ps", "--all", "--status", "exited", "--quiet", "worker2")
+	exited, err := compose(ctx, lock, "ps", "--all", "--status", "exited", "--quiet", "worker2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +105,33 @@ func TestStoppedWorkerExcluded(t *testing.T) {
 	}
 }
 
-func compose(ctx context.Context, args ...string) (string, error) {
+func checkLabMonitoring(ctx context.Context) error {
+	const format = `{{.Image}}{{if eq (.Label "com.docker.compose.project") "cloudadapt"}} {{.Label "com.docker.compose.service"}}{{end}}`
+	out, err := exec.CommandContext(ctx, "docker", "ps", "--format", format).Output()
+	if err != nil {
+		return fmt.Errorf("could not determine whether Prometheus or Grafana is running: %w", err)
+	}
+	monitoringImage := regexp.MustCompile(`^(grafana(-oss|-enterprise)?|prometheus)(:[^/]+)?$`)
+	for line := range strings.SplitSeq(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) > 1 && (fields[1] == "prometheus" || fields[1] == "grafana") {
+			return fmt.Errorf("stop the lab's %s container before starting an integration test", fields[1])
+		}
+		image, _, _ := strings.Cut(fields[0], "@")
+		if monitoringImage.MatchString(image[strings.LastIndexByte(image, '/')+1:]) {
+			return fmt.Errorf("stop the running %s container before starting an integration test", fields[0])
+		}
+	}
+	return nil
+}
+
+func compose(ctx context.Context, lock *os.File, args ...string) (string, error) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", append([]string{"compose", "-f", "deploy/compose.yaml"}, args...)...)
+	cmd.ExtraFiles = []*os.File{lock}
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {

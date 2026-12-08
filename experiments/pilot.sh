@@ -59,6 +59,8 @@ scenario=${SCENARIO-pilot}
 
 name=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$root/experiments/lab-lock.sh"
+hold_lab pilot "$BASH" "$root/experiments/pilot.sh" "$@"
 raw=$root/results/raw
 results_root=$root/$RESULTS
 run_dir=$results_root/$name
@@ -177,7 +179,7 @@ trap 'interrupt SIGHUP 129' HUP
 trap '' TTOU
 
 check_folder
-(cd "$root" && go build -o "$runrecord" ./cmd/runrecord)
+(cd "$root" && go build -o "$runrecord" ./cmd/runrecord 9>&-)
 "$runrecord" check "$csv" "$name"
 identity=$("$runrecord" identity "$root" "$PROXY_CONFIG" "$WORKER_CONFIG") || fail 2 'Invalid run config'
 "$runrecord" fault-plan "$root" "$PROXY_CONFIG" "$DURATION" "$FAULTS" > "$fault_plan" || fail 2 'Invalid fault plan'
@@ -195,7 +197,7 @@ while read -r image service; do
     fi
 done <<< "$monitoring"
 command -v caffeinate >/dev/null || fail 2 'caffeinate is required to run a pilot'
-"$runrecord" exec caffeinate -is -w "$$" </dev/null >/dev/null &
+"$runrecord" exec caffeinate -is -w "$$" </dev/null >/dev/null 9>&- &
 awake_pid=$!
 
 services=(proxy worker1 worker2 worker3)
@@ -223,7 +225,7 @@ mkfifo "$lock/k6-output"
 : > "$run_dir/k6_cpu.log"
 logs_failed=no
 phases_launching=yes
-"$runrecord" exec "$runrecord" phases "$fault_plan" "$run_dir/k6.log" "$phase_journal" "$phases_ready" </dev/null &
+"$runrecord" exec "$runrecord" phases "$fault_plan" "$run_dir/k6.log" "$phase_journal" "$phases_ready" </dev/null 9>&- &
 phases_pid=$! phases_launching=no
 while [[ $FAULTS == *:start:* && ! -e $phases_ready ]]; do
     kill -0 "$phases_pid" 2>/dev/null || fail 1 'Could not start measured phase and fault capture'
@@ -232,10 +234,10 @@ done
 # Open both FIFO ends here so either job can exit without stranding the other in open.
 exec 3<>"$lock/k6-output"
 exec 4<"$lock/k6-output" 5>"$lock/k6-output" 3>&-
-"$runrecord" exec tee "$run_dir/k6.log" <&4 4<&- 5>&- &
+"$runrecord" exec tee "$run_dir/k6.log" <&4 4<&- 5>&- 9>&- &
 tee_pid=$!
 exec 4<&-
-"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" "$workers_file" "$POLICY" "$TARGET" </dev/null 5>&- &
+"$runrecord" exec "$runrecord" sample "$run_dir/k6.log" "$run_dir/k6_cpu.log" "$k6_container" "$DURATION" "$workers_file" "$POLICY" "$TARGET" </dev/null 5>&- 9>&- &
 sampler_pid=$!
 started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 k6_exit_code=0

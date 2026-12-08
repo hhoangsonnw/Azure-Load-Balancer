@@ -1,4 +1,4 @@
-.PHONY: fmt vet test test-integration trace check lab
+.PHONY: fmt vet test test-integration trace check lab lab-down
 
 fmt:
 	@files=$$(gofmt -l .) || exit 1; \
@@ -29,5 +29,8 @@ check:
 	@$(MAKE) --no-print-directory trace
 
 lab:
-	ASSIGNMENT_LOG=true docker compose -f deploy/compose.yaml --profile monitoring up -d --build
+	ASSIGNMENT_LOG=true bash -c 'source experiments/lab-lock.sh && hold_lab "make lab" docker compose -f deploy/compose.yaml --profile monitoring up -d --build'
 	@echo 'proxy http://127.0.0.1:18080  Prometheus http://127.0.0.1:19090  Grafana http://127.0.0.1:13000'
+
+lab-down:
+	bash -c 'source experiments/lab-lock.sh && hold_lab "make lab-down" docker compose -f deploy/compose.yaml --profile monitoring down --remove-orphans'
