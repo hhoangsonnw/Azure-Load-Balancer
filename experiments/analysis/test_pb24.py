@@ -1,0 +1,1138 @@
+import contextlib
+import csv
+from decimal import Decimal
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import pb24
+
+
+HEADER = ("run_id utc_start location scenario seed policy ingress cpu_limits offered_rps attempts successes "
+          "dropped p50_ms p95_ms p99_ms cpu_sd fallback_rate credits_min detection_s repair_s cost_usd "
+          "run_valid invalid_reason git_commit config_hash").split()
+LOAD_KEYS = {
+    "RATE": "rate_per_s", "DURATION": "duration", "MIX": "mix", "TARGET": "target",
+    "WEAK": "weak", "VUS": "vus", "PROXY_CONFIG": "proxy_config", "WORKER_CONFIG": "worker_config",
+    "SEED": "seed", "POLICY": "policy", "WARMUP": "warmup", "MIN_SUCCESS": "min_success", "FAULTS": "faults",
+}
+
+
+def config_digest(proxy, worker):
+    payload = json.dumps({"proxy": proxy, "worker": worker}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def init_identity_repo(root):
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                    "commit", "--allow-empty", "-qm", "initial"], cwd=root, check=True)
+
+
+class FakeLab(pb24.Records):
+    def __init__(self, root, outcome):
+        super().__init__(root)
+        self.results.mkdir(parents=True)
+        self.outcome = outcome
+        self.calls = []
+
+    def config(self, path):
+        file = self.root / path
+        if not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            factor = Path(path).stem.removeprefix("proxy-lrt-") if path.startswith("config/pb24/") else "0.2"
+            value = {"light_bytes": 1024} if path == "config/worker.json" else {"lrt_ewma_alpha": float(factor)}
+            file.write_text(json.dumps(value))
+        return json.loads(file.read_text())
+
+    def current_config_hash(self, paths):
+        return config_digest(*(self.config(path) for path in paths))
+
+    def write(self, name, env, *, valid=True, attempts=10500, successes=10500, dropped=0,
+              peak=160, p95=2, class_latency=None, commit="abc", invalid_reason="invalid test run", console=None,
+              worker1_cores=None):
+        folder = self.results / name
+        folder.mkdir()
+        config_hash = config_digest(self.config(env["PROXY_CONFIG"]), self.config(env["WORKER_CONFIG"]))
+        (folder / "env.json").write_text(json.dumps({
+            "git_commit": commit, "config_hash": config_hash, "name": name, "scenario": env["SCENARIO"],
+            "load": {key: env[setting] for setting, key in LOAD_KEYS.items()},
+        }))
+        checks = {
+            "run_valid": valid, "class_latency": class_latency or {},
+            "generator_cpu_peak_pct": peak, "generator_cpu_limit_pct": 160,
+            "worker_cpu_cores": {"worker1": worker1_cores, "worker2": 0.2, "worker3": 0.2},
+        }
+        (folder / "checks.json").write_text(json.dumps(checks))
+        (folder / "k6.log").write_text("measure_start\n" if console is None else console)
+        row = dict.fromkeys(HEADER, "not_applicable")
+        row.update(run_id=name, git_commit=commit, config_hash=config_hash, run_valid=str(valid).lower(), offered_rps=env["RATE"],
+                   scenario=env["SCENARIO"], attempts=attempts, successes=successes, dropped=dropped, p95_ms=p95,
+                   invalid_reason="not_applicable" if valid else invalid_reason)
+        path = self.results / "runs.csv"
+        new = not path.exists()
+        with path.open("a", newline="") as stream:
+            writer = csv.DictWriter(stream, HEADER)
+            if new:
+                writer.writeheader()
+            writer.writerow(row)
+
+    def pilot(self, name, env):
+        self.calls.append((name, env))
+        self.write(name, env, **self.outcome(name, env))
+        return self.read(name, env)
+
+
+def latencies(p95, count=3500, mean=10, p50=2.05):
+    return {cls: {"p95_ms": p95, "count": count, "mean_ms": mean, "p50_ms": p50} for cls in pb24.CLASSES}
+
+
+class PB24Tests(unittest.TestCase):
+    def lab(self, outcome):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        return FakeLab(Path(temporary.name), outcome)
+
+    def update_row(self, records, name, **fields):
+        path = records.results / "runs.csv"
+        with path.open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        next(row for row in rows if row["run_id"] == name).update(fields)
+        with path.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, HEADER)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_clean_commit_checks_only_run_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            gitignore = root / ".gitignore"
+            gitignore.touch()
+            tracked = root / "experiments" / "tracked"
+            tracked.parent.mkdir()
+            tracked.touch()
+            git("add", ".gitignore", "experiments/tracked")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                "-c", "core.hooksPath=/dev/null", "commit", "-qm", "initial")
+            commit = git("rev-parse", "HEAD")
+            gitignore.write_text("# Local settings\n")
+            self.assertEqual(pb24.clean_commit(root), commit)
+            tracked.write_text("dirty\n")
+            with self.assertRaises(ValueError):
+                pb24.clean_commit(root)
+            tracked.write_text("")
+            (tracked.parent / "untracked").touch()
+            with self.assertRaises(ValueError):
+                pb24.clean_commit(root)
+
+    def test_first_pass_and_retry_combinations(self):
+        for retry_results, expected in (((True, True), 200), ((True, False), 100),
+                                        ((False, True), 100), ((False, False), 100)):
+            with self.subTest(retry_results=retry_results):
+                passes = dict(zip(("case-200-r2", "case-200-r3"), retry_results))
+                records = self.lab(lambda name, env: {"successes": 10500 if
+                                   name == "case-100" or passes.get(name, False) else 9000})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    pb24.climb(records, "case", "io", "worker1", "a", 200, pb24.CONFIG)
+                names = [name for name, _ in records.calls]
+                self.assertEqual(names, [
+                    "case-100", "case-1100", "case-1100-r2", "case-1100-r3",
+                    "case-200", "case-200-r2", "case-200-r3",
+                ] + (["case-300", "case-300-r2", "case-300-r3"] if expected == 200 else []))
+                for _, env in records.calls:
+                    self.assertEqual((env["MIX"], env["WEAK"], env["VUS"], env["TARGET"]),
+                                     ("io", "a", "200", pb24.TARGETS["worker1"]))
+                self.assertEqual(pb24.replay_climb(records, "case", "io", "worker1", "a")[0], expected)
+                log = (records.results / "case-climb.log").read_text()
+                self.assertIn("FAIL successes below 10000; success share below 99%", log)
+                self.assertTrue(log.endswith(f"sustainable_rate={expected}\n"))
+                with self.assertRaises(FileExistsError):
+                    pb24.climb(records, "case", "io", "worker1", "a", 200, pb24.CONFIG)
+
+    def test_coarse_then_fine_capacity_boundaries(self):
+        for capacity in (0, 100, 1000, 1100, 2000, 13000):
+            with self.subTest(capacity=capacity):
+                records = self.lab(lambda _, env: {"successes": 10500 if int(env["RATE"]) <= capacity else 9000})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    pb24.climb(records, "boundary", "light", "pool", "none", 50, pb24.CONFIG)
+                names = [name for name, _ in records.calls]
+                self.assertEqual(len(names), len(set(names)))
+                self.assertEqual(pb24.replay_climb(records, "boundary", "light", "pool", "none")[0], capacity)
+
+    def test_transient_failure_at_coarse_step_retries_then_continues(self):
+        records = self.lab(lambda name, env: {"successes":
+                           9000 if name == "transient-1100" or int(env["RATE"]) > 2000 else 10500})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "transient", "light", "pool", "none", 50, pb24.CONFIG)
+        names = [name for name, _ in records.calls]
+        self.assertEqual(names[:5], ["transient-100", "transient-1100", "transient-1100-r2",
+                                    "transient-1100-r3", "transient-2100"])
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(pb24.replay_climb(records, "transient", "light", "pool", "none")[0], 2000)
+
+    def test_all_fine_steps_pass_below_failed_coarse_rate(self):
+        records = self.lab(lambda _, env: {"successes": 9000 if env["RATE"] == "2100" else 10500})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "ceiling", "light", "pool", "none", 50, pb24.CONFIG)
+        self.assertEqual([int(env["RATE"]) for _, env in records.calls],
+                         [100, 1100, 2100, 2100, 2100, *range(1200, 2100, 100)])
+        rate, passing, final = pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+        self.assertEqual((rate, [run.name for run in passing]), (2000, ["ceiling-2000"]))
+        self.assertEqual([run.name for run, _, _ in final], list(pb24.attempts_for("ceiling", 2100)))
+
+        log = records.results / "ceiling-climb.log"
+        original = log.read_text()
+        for skipped in ("ceiling-1100 ", "ceiling-1300 ", "ceiling-2000 "):
+            with self.subTest(skipped=skipped):
+                log.write_text("".join(line for line in original.splitlines(keepends=True) if skipped not in line))
+                with self.assertRaisesRegex(ValueError, "incomplete climb"):
+                    pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+
+        lines = original.splitlines()
+        first_coarse = next(i for i, line in enumerate(lines) if line.startswith("run_id=ceiling-1100 "))
+        next_coarse = next(i for i, line in enumerate(lines) if line.startswith("run_id=ceiling-2100 "))
+        lines[first_coarse], lines[next_coarse] = lines[next_coarse], lines[first_coarse]
+        log.write_text("\n".join(lines) + "\n")
+        with self.assertRaises(ValueError):
+            pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+
+        log.write_text(original.replace("sustainable_rate=", "run_id=ceiling-2000 rate=2000 duration=60s PASS criteria met\nsustainable_rate="))
+        with self.assertRaises(ValueError):
+            pb24.replay_climb(records, "ceiling", "light", "pool", "none")
+
+    def test_knee_at_equal_above_and_missing(self):
+        for p95 in (20, 20.01, None):
+            with self.subTest(p95=p95):
+                records = self.lab(lambda _, env: {"class_latency": (
+                    latencies(p95 if env["RATE"] == "100" else 21) if p95 is not None else {})})
+                limits = dict.fromkeys(pb24.CLASSES, Decimal("10"))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    if p95 is None:
+                        with self.assertRaisesRegex(ValueError, "missing light p95_ms"):
+                            pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, limits)
+                        self.assertEqual(len(records.calls), 1)
+                    else:
+                        pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, limits)
+                        rate, _, _ = pb24.replay_climb(records, "knee", "e04", "worker1", "none", limits)
+                        self.assertEqual(rate, 100 if p95 == 20 else 0)
+
+    def test_knee_found_in_fine_phase(self):
+        limits = dict.fromkeys(pb24.CLASSES, Decimal("10"))
+        records = self.lab(lambda _, env: {"class_latency": latencies(
+            20 if int(env["RATE"]) <= 200 else 21)})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "fine-knee", "e04", "worker1", "none", 200, pb24.CONFIG, limits)
+        self.assertEqual([int(env["RATE"]) for _, env in records.calls],
+                         [100, 1100, 1100, 1100, 200, 300, 300, 300])
+        rate, _, final = pb24.replay_climb(records, "fine-knee", "e04", "worker1", "none", limits)
+        self.assertEqual(rate, 200)
+        self.assertEqual([run.name for run, _, _ in final], list(pb24.attempts_for("fine-knee", 300)))
+
+    def test_interrupted_climb_keeps_archive_and_rejects_replay(self):
+        for status in (130, -9):
+            with self.subTest(status=status):
+                lab = self.lab(lambda *_: {})
+                records = pb24.Records(lab.root)
+                records.commit = "abc"
+                name = "interrupted"
+
+                def launch(args, *, cwd, env):
+                    attempt = args[-1]
+                    if attempt.endswith("-100"):
+                        lab.write(attempt, env)
+                        return 0, None
+                    (lab.results / attempt).mkdir()
+                    (lab.results / attempt / "k6.log").write_text("measure_start\n")
+                    return status, None
+
+                with (patch.object(pb24, "wait_for_host"), patch.object(pb24, "clean_commit", return_value="abc"),
+                      patch.object(pb24, "wait_for_pilot", side_effect=launch),
+                      contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stop):
+                    pb24.climb(records, name, "light", "pool", "none", 50, pb24.CONFIG)
+                self.assertEqual(stop.exception.code, 130 if status == 130 else 137)
+                log = records.results / f"{name}-climb.log"
+                original = log.read_text()
+                self.assertTrue(original.endswith("sustainable_rate=unavailable\n"))
+                with self.assertRaisesRegex(ValueError, "incomplete or malformed climb log"):
+                    pb24.replay_climb(records, name, "light", "pool", "none")
+                with self.assertRaises(FileExistsError):
+                    pb24.climb(records, name, "light", "pool", "none", 50, pb24.CONFIG)
+                self.assertEqual(log.read_text(), original)
+                self.assertEqual((lab.results / "interrupted-1100" / "k6.log").read_text(), "measure_start\n")
+
+    def test_process_group_sigint_waits_for_pilot_cleanup(self):
+        cases = (("process-group", signal.SIGINT, 130), ("driver-only", signal.SIGTERM, 143))
+        for delivery, signum, expected in cases:
+            with self.subTest(delivery=delivery), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                init_identity_repo(root)
+                results = root / pb24.RESULTS
+                results.mkdir(parents=True)
+                pilot = root / "pilot.py"
+                pilot.write_text(
+                    "from pathlib import Path\n"
+                    "import os, signal, sys, time\n"
+                    "results = Path(os.environ['RESULTS'])\n"
+                    "lock = results / '.pilot-lock'\n"
+                    "def cleanup(*_):\n"
+                    "    time.sleep(0.6)\n"
+                    "    (results / 'runs.csv').write_text('run_id\\n' + sys.argv[1] + '\\n')\n"
+                    "    lock.rmdir()\n"
+                    "    sys.exit(0)\n"
+                    "signal.signal(signal.SIGINT, cleanup)\n"
+                    "signal.signal(signal.SIGTERM, cleanup)\n"
+                    "lock.mkdir()\n"
+                    "time.sleep(12)\n"
+                )
+                driver = (
+                    f"import sys; sys.path.insert(0, {str(Path(pb24.__file__).parent)!r}); "
+                    f"import pb24; from pathlib import Path; pb24.ROOT = Path({str(root)!r}); "
+                    "pb24.host_ready = lambda: (True, 'ready'); sys.exit(pb24.main())"
+                )
+                with subprocess.Popen(
+                    [sys.executable, "-c", driver, "run", "idle", "--prefix", "signal"],
+                    cwd=root, env=dict(os.environ, PILOT_COMMAND=shlex.join([sys.executable, str(pilot)])),
+                    start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                ) as child:
+                    lock = results / ".pilot-lock"
+                    deadline = time.monotonic() + 5
+                    while not lock.exists() and child.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(lock.exists(), "pilot did not create its lock before signal")
+                    if delivery == "process-group":
+                        os.killpg(child.pid, signum)
+                    else:
+                        child.send_signal(signum)
+                    output, _ = child.communicate(timeout=8)
+                    self.assertEqual(child.returncode, expected, output)
+                self.assertEqual((results / "runs.csv").read_text(), "run_id\nsignal-idle\n")
+                self.assertFalse(lock.exists())
+
+    def test_hand_edited_sustainable_rate_or_verdict_is_refused(self):
+        records = self.lab(lambda _, env: {"successes": 10500 if env["RATE"] == "100" else 9000})
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "edited", "light", "pool", "none", 50, pb24.CONFIG)
+        log = records.results / "edited-climb.log"
+        original = log.read_text()
+        for text, diagnostic in (
+            (original.replace("sustainable_rate=100", "sustainable_rate=200"), "inconsistent sustainable_rate"),
+            (original.replace("sustainable_rate=100", "sustainable_rate=none"), "inconsistent sustainable_rate"),
+            (original.replace("200 duration=60s FAIL", "200 duration=60s PASS", 1), "disagrees with climb verdict"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                log.write_text(text)
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    pb24.replay_climb(records, "edited", "light", "pool", "none")
+
+    def test_host_transport_errors_cannot_end_a_capacity_climb(self):
+        for valid, successes, reason in ((True, 11820, "not_applicable"), (False, 9000, "k6 exit code 99")):
+            with self.subTest(valid=valid, successes=successes):
+                console = "measure_start\nRequest Failed\ndial tcp: network is unreachable\n"
+                records = self.lab(lambda _, env: {} if env["RATE"] == "100" else {
+                    "valid": valid, "attempts": 12000, "successes": successes,
+                    "invalid_reason": reason, "console": console,
+                })
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    try:
+                        pb24.climb(records, "transport", "light", "pool", "none", 50, pb24.CONFIG)
+                    except ValueError as error:
+                        self.assertRegex(str(error), "non-load|host|transport")
+                    else:
+                        self.fail(f"host network outage ended the climb with {output.getvalue().splitlines()[-1]}")
+
+    def test_real_k6_raw_log_exposes_host_network_error(self):
+        image = "grafana/k6:2.4.0"
+        docker = shutil.which("docker")
+        if docker is None or subprocess.run([docker, "image", "inspect", image], capture_output=True,
+                                             timeout=10).returncode:
+            self.skipTest(f"requires local {image} image")
+        script = pb24.ROOT / "experiments/k6/pilot.js"
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "k6.log"
+            with log.open("w") as output:
+                subprocess.run([
+                    docker, "run", "--rm", "--network", "none", "--pull=never", "-v", f"{script}:/pilot.js:ro",
+                    image, "run", "--quiet", "--no-usage-report", "--log-format=raw", "-e", "TARGET=http://192.0.2.1",
+                    "-e", "RATE=10", "-e", "VUS=1", "-e", "WARMUP=1s", "-e", "DURATION=1s",
+                    "-e", "MIN_SUCCESS=0", "/pilot.js",
+                ], stdout=output, stderr=subprocess.STDOUT, check=True, timeout=20)
+            console = log.read_text()
+        self.assertIn("measure_start", console)
+        details = pb24.HOST_NETWORK_ERROR.findall(console)
+        self.assertTrue(1 <= len(details) <= 2, console)  # Two scenarios, one VU each.
+        self.assertGreater(console.count("Request Failed"), len(details))
+        records = self.lab(lambda *_: {"successes": 0, "console": console})
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError) as refused:
+            pb24.climb(records, "transport", "light", "pool", "none", 50, pb24.CONFIG)
+        self.assertIn(f"transport-100: host network error ({details[0]})", str(refused.exception))
+
+    def write_cost_run(self, records, mix, block, *, prefix="case", rate=150, retry="", **outcome):
+        stage = "cpucost" if rate == 150 else "cpurate"
+        scenario = f"{prefix}-{stage}-{mix}"
+        name = f"{scenario}-b{block}{retry}"
+        env = pb24.pilot_env(scenario, rate, 120, mix, "worker1", "none", 50, pb24.CONFIG, block)
+        records.write(name, env, **({"attempts": rate * 120, "successes": rate * 120} | outcome))
+        cores = ({"light": 0.045, "cpu": (0.085, 0.097, 0.105, 0.113, 0.125)[block - 1], "io": 0.025}
+                 if rate == 150 else {"light": 0.105, "io": 0.205, "e04": 0.755})
+        (records.results / name / "workers.json").write_text(json.dumps({
+            "worker1": {"cpu_cores": cores[mix], "throttled_periods": 0},
+            "worker2": {"cpu_cores": 0.004}, "worker3": {"cpu_cores": 0.006},
+        }))
+        return name
+
+    def campaign(self, *, other_commit=False, tie_below_default=False, terminal=None, pool_e04=700):
+        capacities = {"pool-light": 600, "pool-e04": pool_e04, "worker-none": 300, "worker-weak": 200, "knee": 100}
+        terminal = dict(terminal or {})
+
+        def outcome(name, env):
+            scenario, rate = env["SCENARIO"].removeprefix("case-"), int(env["RATE"])
+            if scenario == "knee":
+                if rate > 100 or name == "case-knee-100":
+                    return {"class_latency": latencies(21), **terminal.get(name, terminal.get(scenario, {}))}
+                return {"class_latency": latencies(20, mean=13 if name.endswith("-r2") else 9)}
+            if scenario in capacities:
+                if rate > capacities[scenario]:
+                    return {"successes": 9000, "worker1_cores": 0.475 if env["WEAK"] == "a" else 0.95,
+                            **terminal.get(name, terminal.get(scenario, {}))}
+                if name == "case-worker-weak-200":
+                    return {"valid": False, "successes": 50000}  # Two valid retries decide this rate.
+            return {}
+
+        records = self.lab(outcome)
+        idle_name, idle_env = next(pb24.fixed_stage("idle", "case"))
+        records.write(idle_name, idle_env, class_latency=latencies(10))
+        for stage, group in pb24.CLIMBS.items():
+            for suffix, mix, target, weak in group:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    pb24.climb(records, f"case-{suffix}", mix, target, weak, 50 if target == "pool" else 200,
+                               pb24.CONFIG, dict.fromkeys(pb24.CLASSES, Decimal(10)) if stage == "knee" else None,
+                               idle_name=idle_name if stage == "knee" else None)
+        for name, env in pb24.fixed_stage("reference", "case"):
+            records.write(name, env, class_latency=latencies(
+                8, count=10500, p50={"light": 2.04, "cpu": 6.05, "io": 20.15}[env["MIX"]]),
+                          commit="different" if other_commit and env["MIX"] == "cpu" else "abc")
+        for name, env in pb24.fixed_stage("lrt", "case", pool_e04 // 4):
+            seed, factor = int(env["SEED"]), env["PROXY_CONFIG"][-6:-5]
+            offset = (4 if factor == "2" else 0) if tie_below_default else (4 if factor == "5" else 0)
+            count = int(env["RATE"]) * 60
+            records.write(name, env, attempts=count, successes=count, p95=seed + offset,
+                          class_latency=latencies(8, count=count // 3))
+        for block in range(1, 6):
+            for mix in pb24.CLASSES:
+                self.write_cost_run(records, mix, block)
+        return records
+
+    def test_values_with_rounding_sources_and_tie(self):
+        records = self.campaign()
+        values = pb24.values(records, "case", {})
+        self.assertEqual(values["rr_capacity"]["light"]["rate_rps"], 600)
+        self.assertEqual(values["rr_capacity"]["e04"]["rate_rps"], 700)
+        self.assertEqual({cls: unit["units"] for cls, unit in values["cost_units"].items()},
+                         {"light": 1, "cpu": 3, "io": 1})
+        cpu = values["cost_units"]["cpu"]
+        self.assertEqual([run["run_id"] for run in cpu["runs"]], [f"case-cpucost-cpu-b{i}" for i in range(1, 6)])
+        self.assertEqual(cpu["block_ratios"], [Decimal(n) for n in ("2", "2.3", "2.5", "2.7", "3")])
+        self.assertEqual((cpu["min_ratio"], cpu["max_ratio"]), (2, 3))
+        self.assertEqual(cpu["runs"][0]["background_cores"], Decimal("0.005"))
+        self.assertEqual(cpu["runs"][0]["cpu_seconds_per_request"], Decimal("0.08") / 150)
+        self.assertNotIn("cpu_rate_check", values)
+        self.assertEqual(values["concurrent_capacity"]["units"], 2)
+        self.assertEqual(values["concurrent_capacity"]["runs"], ["case-knee-100-r2", "case-knee-100-r3"])
+        self.assertEqual(values["concurrent_capacity"]["knee_runs"],
+                         ["case-knee-200", "case-knee-200-r2", "case-knee-200-r3"])
+        self.assertEqual(values["reference_latency"]["cpu"], {"ms": 6.1, "run": "case-reference-cpu"})
+        self.assertEqual(values["ignore_request_class"], {
+            "cost_units": dict.fromkeys(pb24.CLASSES, 10), "capacity_units": 11,
+            "reference_latency_ms": dict.fromkeys(pb24.CLASSES, 4.6),
+        })
+        self.assertEqual(values["lrt"]["factor"], 0.2)
+        self.assertEqual(values["lrt"]["offered_rps"], 175)
+        self.assertEqual(values["lrt"]["factors"]["0.2"]["spread_p95_ms"], 4)
+        self.assertEqual(values["e05"]["offered_rps"], 560)
+        self.assertEqual(pb24.round_half_up(Decimal("565"), "1E+1"), 570)
+        self.assertEqual(values["e05"]["weak"]["runs"], ["case-worker-weak-200-r2", "case-worker-weak-200-r3"])
+
+    def test_capacity_averages_passing_runs_before_rounding_either_result(self):
+        records = self.campaign()
+        # At 100 req/s, 4,400/3,300/3,300 successes over 110 s give rates of 40/30/30.
+        # Full HALB per-run values are 1.40 and 1.50. Class-agnostic values are 10.40 and 10.50.
+        passing = ["case-knee-100-r2", "case-knee-100-r3"]
+        for name, means in zip(passing, ((14, 6, 10), (13.125, 7.5, 10))):
+            path = records.results / name / "checks.json"
+            checks = json.loads(path.read_text())
+            for cls, count, mean in zip(pb24.CLASSES, (4400, 3300, 3300), means):
+                checks["class_latency"][cls].update(count=count, mean_ms=mean)
+            path.write_text(json.dumps(checks))
+            self.update_row(records, name, attempts=11000, successes=11000)
+        result = pb24.values(records, "case", {})
+        self.assertEqual(result["concurrent_capacity"]["runs"], passing)
+        self.assertEqual(result["concurrent_capacity"]["units"], 1)
+        self.assertEqual(result["ignore_request_class"]["capacity_units"], 10)
+
+    def test_capacity_rejects_numeric_strings_in_class_telemetry(self):
+        records = self.campaign()
+        path = records.results / "case-knee-100-r2" / "checks.json"
+        original = path.read_text()
+        for field, value in (("count", "3500"), ("mean_ms", "0"), ("count", True), ("mean_ms", False)):
+            with self.subTest(field=field, value=value):
+                checks = json.loads(original)
+                checks["class_latency"]["light"][field] = value
+                path.write_text(json.dumps(checks))
+                with self.assertRaises(ValueError):
+                    pb24.values(records, "case", {})
+
+    def test_e05_checks_only_failing_terminal_runs_and_accepts_boundary_with_drops(self):
+        dropped = {"valid": False, "dropped": 250,
+                   "invalid_reason": "dropped share exceeds 1% (250 dropped, 10500 attempts)"}
+        records = self.campaign(terminal={
+            "worker-none": dropped, "worker-weak": dropped,
+            "case-worker-none-400-r2": {"successes": 10500, "peak": 161, "worker1_cores": 0.1},
+            "case-worker-none-1100-r2": {"worker1_cores": 0.1},
+        })
+        result = pb24.values(records, "case", {})["e05"]
+        self.assertEqual(result["offered_rps"], 560)
+        self.assertEqual(len(result["unweakened"]["terminal_failures"]), 2)
+        self.assertEqual(result["weak"]["terminal_failures"][0]["dropped"], 250)
+
+    def test_e05_refuses_each_missing_or_out_of_bounds_cpu_sample(self):
+        for name, field, cpu in (
+            ("worker-none-400-r2", "worker_cpu_cores", {"worker1": 0.94999}),
+            ("worker-weak-300-r2", "worker_cpu_cores", {"worker1": 0.47499}),
+            ("worker-none-400-r3", "worker_cpu_cores", {}),
+            ("worker-weak-300-r3", "generator_cpu_peak_pct", 160.01),
+            ("worker-weak-300-r3", "generator_cpu_peak_pct", None),
+            ("worker-none-400-r2", "generator_cpu_limit_pct", None),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", float("nan")),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", "160"),
+            ("worker-none-400-r2", "generator_cpu_peak_pct", -1),
+            ("worker-weak-300-r2", "worker_cpu_cores", {"worker1": 10**309}),
+            ("worker-weak-300-r2", "generator_cpu_limit_pct", 10**309),
+        ):
+            with self.subTest(name=name, field=field, cpu=cpu):
+                records = self.campaign()
+                path = records.results / f"case-{name}" / "checks.json"
+                checks = json.loads(path.read_text())
+                checks[field] = cpu
+                path.write_text(json.dumps(checks))
+                climb = "-".join(name.split("-")[:2])
+                with self.assertRaisesRegex(ValueError, f"case-{climb}: .*lower bound.*case-{name}"):
+                    pb24.values(records, "case", {f"case-{climb}": "saturated"})
+
+    def test_worker_climb_reports_quoted_generator_cpu_as_malformed(self):
+        records = self.campaign(terminal={"case-worker-none-400": {"peak": "170"}})
+        with self.assertRaisesRegex(ValueError, "case-worker-none-400: malformed CPU telemetry"):
+            pb24.values(records, "case", {})
+
+    def test_cpu_cost_prefix_replays_retries_and_requires_every_block_and_class(self):
+        records = self.campaign()
+        for block in range(1, 6):
+            for mix in pb24.CLASSES:
+                if (mix, block) != ("cpu", 5):
+                    self.write_cost_run(records, mix, block, prefix="retry")
+        self.write_cost_run(records, "cpu", 5, prefix="retry", retry="-r3")
+        with self.assertRaisesRegex(ValueError, r"retry-cpucost-cpu-b5: .*missing"):
+            pb24.values(records, "case", {}, stage_prefixes={"cpucost": "retry"})
+        self.write_cost_run(records, "cpu", 5, prefix="retry", valid=False)
+        self.write_cost_run(records, "cpu", 5, prefix="retry", retry="-r2", successes=17999)
+        self.write_cost_run(records, "cpu", 4, prefix="retry", retry="-r2", successes=17999)
+        with (patch.object(pb24, "Records", return_value=records), patch("sys.argv", [
+            "pb24.py", "values", "--prefix", "case", "--stage-prefix", "cpucost=retry",
+        ]), contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(pb24.main(), 0)
+        result = json.loads(output.getvalue())
+        runs = result["cost_units"]["cpu"]["runs"]
+        self.assertEqual(runs[3]["run_id"], "retry-cpucost-cpu-b4")
+        self.assertEqual(runs[4]["run_id"], "retry-cpucost-cpu-b5-r3")
+        self.assertEqual([attempt["run_id"] for attempt in runs[4]["rejected"]],
+                         ["retry-cpucost-cpu-b5", "retry-cpucost-cpu-b5-r2"])
+
+    def test_cpu_cost_rejects_a_duplicated_required_run(self):
+        records = self.campaign()
+        name = "case-cpucost-io-b5"
+        path = records.results / "runs.csv"
+        duplicate = next(line for line in path.read_text().splitlines() if line.startswith(f"{name},"))
+        with path.open("a") as stream:
+            stream.write(duplicate + "\n")
+        with self.assertRaisesRegex(ValueError, f"{name}: expected one CSV row, found 2"):
+            pb24.values(records, "case", {})
+
+    def test_cpu_cost_third_rejection_cannot_be_rescued_by_a_fourth_attempt(self):
+        records = self.campaign()
+        name = "case-cpucost-cpu-b5"
+        for retry in ("-r2", "-r3"):
+            self.write_cost_run(records, "cpu", 5, retry=retry, attempts=18001)
+        self.update_row(records, name, attempts=18001)
+        self.write_cost_run(records, "cpu", 5, retry="-r4")
+        with self.assertRaisesRegex(ValueError, f"{name}: third rejection; stage yields no value"):
+            pb24.values(records, "case", {})
+
+    def test_cpu_cost_recomputes_success_and_cpu_acceptance(self):
+        missing = object()
+        for field, value, diagnostic in (
+            ("run_valid", False, "invalid"),
+            ("attempts", 18001, "failed requests"),
+            ("successes", 18181, "within 1%"),
+            ("successes", 9999, "within 1%"),
+            ("throttled_periods", 1, "throttled"),
+            ("throttled_periods", missing, "throttled"),
+            ("worker1", 0.70001, "above 0.7"),
+            ("worker1", 10**309, "invalid values"),
+            ("worker2", missing, "missing CPU"),
+            ("worker2", None, "missing CPU"),
+            ("worker2", float("nan"), "missing CPU"),
+            ("worker2", "0.004", "missing CPU"),
+            ("worker2", -0.004, "missing CPU"),
+            ("worker3", 0.05, "below 5 times background"),
+        ):
+            with self.subTest(field=field, value=value):
+                records = self.campaign()
+                for retry in ("", "-r2", "-r3"):
+                    name = "case-cpucost-light-b5"
+                    if retry:
+                        name = self.write_cost_run(records, "light", 5, retry=retry)
+                    folder = records.results / name
+                    if field == "run_valid":
+                        path = folder / "checks.json"
+                        path.write_text(json.dumps(json.loads(path.read_text()) | {"run_valid": value}))
+                        self.update_row(records, name, run_valid="false")
+                    elif field in ("successes", "attempts"):
+                        row = dict.fromkeys(("successes", "attempts") if field == "successes" else (field,), value)
+                        self.update_row(records, name, **row)
+                    else:
+                        path = folder / "workers.json"
+                        workers = json.loads(path.read_text())
+                        worker, sample = (("worker1", field) if field == "throttled_periods" else (field, "cpu_cores"))
+                        if value is missing:
+                            del workers[worker][sample]
+                        else:
+                            workers[worker][sample] = value
+                        path.write_text(json.dumps(workers))
+                with self.assertRaisesRegex(ValueError, f"case-cpucost-light-b5: .*{diagnostic}"):
+                    pb24.values(records, "case", {})
+
+    def test_cpu_cost_requires_reviewed_load_and_matching_config_and_commit(self):
+        for field, value in (("rate_per_s", 151), ("duration", "60s"), ("vus", 200), ("seed", 4),
+                             ("target", "http://proxy:8080"), ("config_hash", "changed"), ("git_commit", "different")):
+            with self.subTest(field=field):
+                records = self.campaign()
+                name = "case-cpucost-light-b5"
+                path = records.results / name / "env.json"
+                env = json.loads(path.read_text())
+                if field in env:
+                    env[field] = value
+                    self.update_row(records, name, **{field: value})
+                    diagnostic = "recorded config_hash differs" if field == "config_hash" else "git_commit different differs"
+                else:
+                    env["load"][field] = value
+                    diagnostic = "recorded load differs"
+                path.write_text(json.dumps(env))
+                with self.assertRaisesRegex(ValueError, f"{name}: {diagnostic}"):
+                    pb24.values(records, "case", {})
+
+    def test_cpu_rate_checks_are_optional_and_leave_costs_unchanged(self):
+        records = self.campaign()
+        expected = pb24.values(records, "case", {})["cost_units"]
+        self.write_cost_run(records, "light", 1, rate=1000)
+        partial = pb24.values(records, "case", {})
+        self.assertEqual(partial["cost_units"], expected)
+        self.assertIn("missing", partial["cpu_rate_check"]["incomplete"][0])
+        for block in range(1, 4):
+            for mix in ("light", "io", "e04"):
+                if (mix, block) != ("light", 1):
+                    self.write_cost_run(records, mix, block, rate=1000)
+        result = pb24.values(records, "case", {})
+        self.assertEqual(result["cost_units"], expected)
+        check = result["cpu_rate_check"]
+        self.assertEqual(len(check["blocks"]), 3)
+        first = check["blocks"][0]
+        self.assertAlmostEqual(first["cpu_150_to_light_1000"], Decimal(16) / 3)
+        self.assertEqual(first["io_to_light_1000"], 2)
+        self.assertEqual(first["implied_cpu_seconds_per_request"], Decimal("0.0033"))
+        name = "case-cpurate-e04-b1"
+        path = records.results / name / "env.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"git_commit": "different"}))
+        self.update_row(records, name, git_commit="different")
+        result = pb24.values(records, "case", {})
+        self.assertEqual(result["cost_units"], expected)
+        self.assertIn("git_commit different differs", result["cpu_rate_check"]["incomplete"][0])
+        self.assertNotIn("implied_cpu_seconds_per_request", result["cpu_rate_check"]["blocks"][0])
+
+    def test_pool_drops_need_no_saturation_decision(self):
+        drop = {"valid": False, "dropped": 250, "peak": 159,
+                "invalid_reason": "dropped share exceeds 1% (250 dropped, 10500 attempts); k6 exit code 99"}
+        records = self.campaign(terminal={"pool-light": drop, "pool-e04": drop})
+        pool = pb24.values(records, "case", {})["rr_capacity"]
+        self.assertEqual((pool["light"]["rate_rps"], pool["e04"]["rate_rps"]), (600, 700))
+        self.assertEqual(pool["light"]["terminal_failures"][0]["invalid_reason"], drop["invalid_reason"])
+        self.assertEqual(pb24.pool_e04(records, "case-pool-e04", {}), 175)
+
+    def test_pool_generator_over_limit_is_a_lower_bound(self):
+        over = {"valid": False, "peak": 160.01,
+                "invalid_reason": "generator CPU peak 160.01% exceeds 160%; k6 exit code 99"}
+        records = self.campaign(terminal={"pool-light": over, "pool-e04": over})
+        with self.assertRaisesRegex(ValueError, r"case-pool-light: .*generator limited[\s\S]*case-pool-e04: .*generator limited"):
+            pb24.values(records, "case", {})
+        with self.assertRaisesRegex(ValueError, "case-pool-e04: .*generator limited"):
+            pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_rejects_cpu_evidence_too_large_for_a_float(self):
+        records = self.campaign()
+        name = "case-pool-e04-800"
+        path = records.results / name / "checks.json"
+        original = path.read_text()
+        for field, value in (("worker_cpu_cores", {"worker2": 10**309}),
+                             ("generator_cpu_peak_pct", 10**309), ("generator_cpu_limit_pct", 10**309)):
+            with self.subTest(field=field):
+                checks = json.loads(original)
+                checks[field] = value
+                path.write_text(json.dumps(checks))
+                with self.assertRaisesRegex(ValueError, f"{name}: malformed CPU telemetry"):
+                    pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_rejects_malformed_cpu_telemetry(self):
+        records = self.campaign()
+        name = "case-pool-e04-800"
+        path = records.results / name / "checks.json"
+        original = json.loads(path.read_text())
+        for field, value in (
+            ("generator_cpu_peak_pct", "170"),
+            ("generator_cpu_limit_pct", "159"),
+            ("generator_cpu_peak_pct", True),
+            ("worker_cpu_cores", {"worker2": "0.2"}),
+            ("worker_cpu_cores", {"worker2": False}),
+            ("worker_cpu_cores", "unknown"),
+            ("worker_cpu_cores", []),
+        ):
+            with self.subTest(field=field, value=value):
+                path.write_text(json.dumps(original | {field: value}))
+                with self.assertRaisesRegex(ValueError, f"{name}: malformed CPU telemetry"):
+                    pb24.pool_e04(records, "case-pool-e04", {})
+
+    def test_pool_preserves_unavailable_and_null_cpu_telemetry(self):
+        records = self.campaign()
+        path = records.results / "case-pool-e04-800" / "checks.json"
+        checks = json.loads(path.read_text())
+        del checks["generator_cpu_peak_pct"]
+        checks["generator_cpu_limit_pct"] = None
+        for workers in ("unavailable", None, {"worker1": "unavailable", "worker2": None}):
+            with self.subTest(workers=workers):
+                path.write_text(json.dumps(checks | {"worker_cpu_cores": workers}))
+                pool = pb24.values(records, "case", {})["rr_capacity"]["e04"]
+                evidence = pool["terminal_failures"][0]
+                self.assertEqual(evidence["generator_cpu_peak_pct"], "unavailable")
+                self.assertIsNone(evidence["generator_cpu_limit_pct"])
+                self.assertEqual(evidence["worker_cpu_cores"], workers)
+
+    def test_knee_saturation_uses_only_the_lowest_failing_step(self):
+        coarse = {"valid": False, "invalid_reason": "system entered sleep", "peak": 161,
+                  "console": "dial tcp: no route to host\n"}
+        boundary = {"attempts": 10890, "successes": 10890, "dropped": 110}
+        records = self.campaign(terminal={
+            **dict.fromkeys(pb24.attempts_for("case-knee", 1100), coarse),
+            "case-knee-200": boundary,
+        })
+        result = pb24.values(records, "case", {})["concurrent_capacity"]
+        self.assertEqual(result["knee_runs"], list(pb24.attempts_for("case-knee", 200)))
+        self.assertIsNone(result["last_below_knee"]["owner_saturation_decision"])
+        self.assertEqual(result["last_below_knee"]["terminal_failures"][0]["dropped"], 110)
+        self.assertTrue((records.results / "case-knee-1100" / "k6.log").is_file())
+
+        self.update_row(records, "case-knee-200", dropped=111)
+        with self.assertRaisesRegex(ValueError, "case-knee: .*pending owner saturation decision"):
+            pb24.values(records, "case", {})
+        path = records.results / "case-knee-200-r2" / "checks.json"
+        checks = json.loads(path.read_text())
+        checks["generator_cpu_peak_pct"] = 161
+        path.write_text(json.dumps(checks))
+        with self.assertRaisesRegex(ValueError, "case-knee: .*generator limited"):
+            pb24.values(records, "case", {"case-knee": "saturated"})
+
+    def test_knee_refuses_terminal_non_load_reasons_even_without_latency(self):
+        sleep = "system entered sleep at 2026-11-30T09:40:23Z"
+        mixed = "k6 exit code 99; generator CPU sample gap 12s exceeds 10s"
+        unknown = "dropped share exceeds 1% (250 dropped, 10500 attempts) extra text"
+        reasons = dict(zip(("knee-200", "knee-200-r2", "knee-200-r3"), (sleep, mixed, unknown)))
+        records = self.lab(lambda name, env: {"valid": False, "invalid_reason": reasons[name]} if name in reasons
+                           else {"class_latency": latencies(10 if env["RATE"] == "100" else 21)})
+        idle = dict.fromkeys(pb24.CLASSES, Decimal("10"))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError) as live:
+            pb24.climb(records, "knee", "e04", "worker1", "none", 200, pb24.CONFIG, idle)
+        log = records.results / "knee-climb.log"
+        self.assertTrue(log.read_text().endswith("sustainable_rate=unavailable\n"))
+        with self.assertRaises(ValueError) as replay:
+            pb24.replay_climb(records, "knee", "e04", "worker1", "none", idle)
+        for error in (live.exception, replay.exception):
+            self.assertIn("rerun under a new name", str(error))
+            for name, reason in reasons.items():
+                self.assertIn(f"{name}: {reason}", str(error))
+                self.assertTrue((records.results / name / "checks.json").is_file())
+
+    def test_non_load_invalid_final_step_refused_for_every_climb_family(self):
+        cases = (
+            ("pool", "light", "pool", "none", 50),
+            ("cost", "cpu", "worker1", "none", 200),
+            ("one-worker", "e04", "worker1", "a", 200),
+            ("knee", "e04", "worker1", "none", 200),
+        )
+        for label, mix, target, weak, vus in cases:
+            with self.subTest(climb=label):
+                reason = "system entered sleep at 2026-11-30T09:40:23Z"
+                records = self.lab(lambda _, env: {"valid": False, "invalid_reason": reason}
+                                   if int(env["RATE"]) > 100 else {})
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(
+                        ValueError, "rerun under a new name"):
+                    pb24.climb(records, f"{label}-case", mix, target, weak, vus, pb24.CONFIG)
+                self.assertTrue((records.results / f"{label}-case-200" / "checks.json").is_file())
+                self.assertTrue((records.results / f"{label}-case-climb.log").read_text().endswith(
+                    "sustainable_rate=unavailable\n"))
+
+    def test_values_accepts_runs_appended_after_campaign_outputs(self):
+        records = self.campaign()
+        init_identity_repo(records.root)
+        row = dict.fromkeys(HEADER, "not_applicable")
+        row.update(run_id="appended-after-campaign", git_commit="abc", run_valid="false")
+        with (records.results / "runs.csv").open("a", newline="") as stream:
+            csv.DictWriter(stream, fieldnames=HEADER).writerow(row)
+        (records.results / "appended-after-campaign").mkdir()
+
+        values = pb24.values(records, "case", {})
+
+        self.assertEqual(values["lrt"]["factor"], 0.2)
+
+    def test_values_can_use_a_single_renamed_climb(self):
+        records = self.campaign()
+        init_identity_repo(records.root)
+        with contextlib.redirect_stdout(io.StringIO()):
+            records.outcome = lambda _, env: {
+                "successes": 9000 if int(env["RATE"]) > 100 else 10500, "worker1_cores": 0.475,
+            }
+            pb24.climb(records, "retry-worker-weak", "e04", "worker1", "a", 200, pb24.CONFIG)
+        output = io.StringIO()
+        with patch.object(pb24, "ROOT", records.root), patch("sys.argv", [
+            "pb24.py", "values", "--prefix", "case", "--climb-prefix", "worker-weak=retry",
+        ]), contextlib.redirect_stdout(output):
+            self.assertEqual(pb24.main(), 0)
+        values = json.loads(output.getvalue())
+        self.assertEqual(values["e05"]["weak"]["rate_rps"], 100)
+        self.assertEqual(values["e05"]["weak"]["runs"], ["retry-worker-weak-100"])
+        self.assertEqual(values["rr_capacity"]["e04"]["runs"], ["case-pool-e04-700"])
+
+    def test_values_rejects_retry_with_different_run_settings(self):
+        records = self.campaign()
+        records.outcome = lambda _, env: {
+            "successes": 9000 if int(env["RATE"]) > 100 else 10500, "worker1_cores": 0.475,
+        }
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "retry-worker-weak", "e04", "worker1", "a", 200, pb24.CONFIG)
+        names = pb24.climb_names("case", ["worker-weak=retry"])
+        name = "retry-worker-weak-100"
+        file = records.results / name / "env.json"
+        original = file.read_text()
+        for field, value in (("mix", "io"), ("vus", "50"), ("weak", "none"),
+                             ("proxy_config", "config/proxy.compose.json"), ("worker_config", "config/other.json"),
+                             ("git_commit", "different")):
+            with self.subTest(field=field):
+                env = json.loads(original)
+                if field == "git_commit":
+                    env[field] = value
+                    self.update_row(records, name, git_commit=value)
+                    diagnostic = "git_commit different differs"
+                else:
+                    env["load"][field] = value
+                    diagnostic = "recorded load differs"
+                file.write_text(json.dumps(env))
+                with self.assertRaisesRegex(ValueError, f"{name}: {diagnostic}"):
+                    pb24.values(records, "case", {}, names=names)
+
+    def test_values_rejects_retry_with_different_idle_run(self):
+        records = self.campaign()
+        _, env = next(pb24.fixed_stage("idle", "other"))
+        records.write("other-idle", env, class_latency=latencies(10.4))
+        records.outcome = lambda _, env: {"class_latency": latencies(20 if env["RATE"] == "100" else 21, mean=11)}
+        with (patch.object(pb24, "ROOT", records.root), patch.object(pb24, "Records", return_value=records),
+              patch.object(pb24, "clean_commit", return_value="abc"), contextlib.redirect_stdout(io.StringIO())):
+            with patch("sys.argv", [
+                "pb24.py", "climb", "retry-knee", "--mix", "e04", "--target", "worker1", "--weak", "none",
+                "--vus", "200", "--proxy-config", pb24.CONFIG, "--idle-run", "other-idle",
+            ]):
+                self.assertEqual(pb24.main(), 0)
+                self.assertIn("idle_run=other-idle\n", (records.results / "retry-knee-climb.log").read_text())
+            with patch("sys.argv", ["pb24.py", "values", "--prefix", "case", "--climb-prefix", "knee=retry"]):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    try:
+                        pb24.main()
+                    except SystemExit as error:
+                        self.assertEqual(error.code, 1)
+                    else:
+                        result = json.loads(output.getvalue())["concurrent_capacity"]
+                        self.fail(f"knee measured against other-idle (10.4 ms) was attributed to {result['idle_run']} "
+                                  f"({result['idle_p95_ms']['cpu']} ms), output {result['units']} capacity units")
+            with patch("sys.argv", [
+                "pb24.py", "values", "--prefix", "case", "--climb-prefix", "knee=retry", "--stage-prefix", "idle=other",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                self.assertEqual(json.loads(output.getvalue())["concurrent_capacity"]["idle_run"], "other-idle")
+
+    def test_run_and_values_select_individual_fixed_stage_reruns(self):
+        records = self.campaign()
+        records.outcome = lambda _, env: {"class_latency": latencies(8, count=10500), "p95": 3}
+        with (patch.object(pb24, "Records", return_value=records),
+              patch.object(pb24, "clean_commit", return_value="abc"), contextlib.redirect_stdout(io.StringIO())):
+            for stage in pb24.FIXED_STAGES:
+                with patch("sys.argv", ["pb24.py", "run", stage, "--prefix", "case", "--stage-prefix", f"{stage}=retry"]):
+                    self.assertEqual(pb24.main(), 0)
+            with patch("sys.argv", [
+                "pb24.py", "run", "knee", "--prefix", "case", "--stage-prefix", "idle=retry", "--dry-run",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                self.assertIn("--idle-run retry-idle", output.getvalue())
+            with patch("sys.argv", [
+                "pb24.py", "values", "--prefix", "case", "--stage-prefix", "reference=retry",
+                "--stage-prefix", "lrt=retry",
+            ]), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(pb24.main(), 0)
+                values = json.loads(output.getvalue())
+        self.assertEqual(values["concurrent_capacity"]["idle_run"], "case-idle")
+        self.assertEqual(values["reference_latency"]["cpu"]["run"], "retry-reference-cpu")
+        self.assertEqual(values["lrt"]["factors"]["0.2"]["runs"], [f"retry-lrt-a2-s{i}" for i in range(1, 6)])
+        self.assertEqual(values["rr_capacity"]["e04"]["runs"], ["case-pool-e04-700"])
+        sweep = [env for name, env in records.calls if name.startswith("retry-lrt-")]
+        self.assertEqual(len(sweep), 15)
+        self.assertTrue(all((env["RATE"], env["VUS"]) == ("175", "200") for env in sweep))
+        self.assertTrue(all(env["VUS"] == "50" for name, env in records.calls
+                            if name.startswith(("retry-idle", "retry-reference-"))))
+
+    def test_values_rejects_previous_lrt_sweep_parameters(self):
+        records = self.campaign()
+        name = "case-lrt-a2-s1"
+        path = records.results / name / "env.json"
+        original = json.loads(path.read_text())
+        for vus, rate in (("50", "175"), ("200", "350")):
+            with self.subTest(vus=vus, rate=rate):
+                path.write_text(json.dumps(original | {"load": original["load"] | {"vus": vus, "rate_per_s": rate}}))
+                self.update_row(records, name, offered_rps=rate)
+                with self.assertRaisesRegex(ValueError, f"{name}: recorded load differs"):
+                    pb24.values(records, "case", {})
+
+    def test_lrt_requires_every_run_of_the_amended_sweep(self):
+        records = self.campaign(pool_e04=4000)
+        for prefix, rate, vus in (("pb24", 2000, "50"), ("pb24v200", 2000, "200")):
+            name, env = next(pb24.fixed_stage("lrt", prefix, rate))
+            records.write(name, env | {"VUS": vus}, valid=False)
+        result = pb24.values(records, "case", {})["lrt"]
+        self.assertEqual(result["offered_rps"], 1000)
+        self.assertEqual(
+            {factor: evidence["runs"] for factor, evidence in result["factors"].items()},
+            {factor: [f"case-lrt-a{factor[-1]}-s{seed}" for seed in range(1, 6)]
+             for factor in ("0.1", "0.2", "0.5")},
+        )
+        missing = "case-lrt-a5-s5"
+        path = records.results / "runs.csv"
+        path.write_text("".join(line for line in path.read_text().splitlines(keepends=True)
+                                if not line.startswith(f"{missing},")))
+        with self.assertRaisesRegex(ValueError, f"{missing}: expected one CSV row, found 0"):
+            pb24.values(records, "case", {})
+        for prefix in ("pb24", "pb24v200"):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                pb24.values(records, "case", {}, stage_prefixes={"lrt": prefix})
+
+    def test_lrt_sweep_rate_and_evidence_follow_selected_pool_climb(self):
+        records = self.campaign(pool_e04=4000)
+        records.outcome = lambda _, env: {"successes": 9000} if int(env["RATE"]) > 8000 else {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            pb24.climb(records, "larger-pool-e04", "e04", "pool", "none", 50, pb24.CONFIG)
+        for name, env in pb24.fixed_stage("lrt", "larger", 2000):
+            records.write(name, env, attempts=120000, successes=120000, class_latency=latencies(8, count=40000))
+
+        names = pb24.climb_names("case", ["pool-e04=larger"])
+        result = pb24.values(records, "case", {}, names=names, stage_prefixes={"lrt": "larger"})
+        self.assertEqual(result["rr_capacity"]["e04"]["rate_rps"], 8000)
+        self.assertEqual(result["lrt"]["offered_rps"], 2000)
+        self.assertEqual(result["lrt"]["pool_capacity_runs"], ["larger-pool-e04-8000"])
+        with self.assertRaisesRegex(ValueError, r"case-lrt-.*: recorded load differs"):
+            pb24.values(records, "case", {}, names=names)
+
+    def test_values_rejects_changed_config_content_at_same_paths(self):
+        name = "case-reference-cpu"
+        for changed in ("proxy", "worker", "same-run-csv-mismatch", "duplicate-run-id"):
+            with self.subTest(config=changed):
+                records = self.campaign()
+                file = records.results / name / "env.json"
+                env = json.loads(file.read_text())
+                proxy, worker = records.config(pb24.CONFIG), records.config("config/worker.json")
+                if changed in ("proxy", "same-run-csv-mismatch"):
+                    proxy["lrt_ewma_alpha"] = 0.5
+                else:
+                    worker["light_bytes"] = 2048
+                config_hash = config_digest(proxy, worker)
+                if changed == "duplicate-run-id":
+                    path = records.results / "runs.csv"
+                    with path.open(newline="") as stream:
+                        row = next(row for row in csv.DictReader(stream) if row["run_id"] == name)
+                    with path.open("a", newline="") as stream:
+                        csv.DictWriter(stream, HEADER).writerow(dict(row, config_hash=config_hash))
+                    with self.assertRaisesRegex(ValueError, f"{name}: expected one CSV row, found 2"):
+                        pb24.values(records, "case", {})
+                    continue
+                if changed != "same-run-csv-mismatch":
+                    env["config_hash"] = config_hash
+                    file.write_text(json.dumps(env))
+                self.update_row(records, name, config_hash=config_hash)
+                try:
+                    values = pb24.values(records, "case", {})
+                except ValueError as error:
+                    self.assertRegex(str(error), "config|hash")
+                else:
+                    self.fail(f"same config paths and commit abc with altered {changed} content still produced "
+                              f"{values['reference_latency']['cpu']}")
+
+    def test_values_checks_current_config_with_runrecord_identity(self):
+        records = self.campaign()
+        init_identity_repo(records.root)
+        reader = pb24.Records(records.root)
+        self.assertEqual(pb24.values(reader, "case", {})["lrt"]["factor"], 0.2)
+        # All recorded hashes still agree for these paths, but the current file changed.
+        (reader.root / pb24.CONFIG).write_text('{"lrt_ewma_alpha": 0.5}')
+        with self.assertRaisesRegex(ValueError, r"case-idle: recorded config_hash differs from current config"):
+            pb24.values(reader, "case", {})
+
+    def test_values_refuses_host_errors_in_the_terminal_step(self):
+        records = self.campaign(terminal={
+            "case-pool-light-700-r2": {"successes": 10500},
+            "pool-e04": {"valid": False, "invalid_reason": "k6 exit code 99"},
+        })
+        for name, phrase in (("case-pool-light-700-r2", "No route to host"),
+                             ("case-pool-e04-800-r3", "no such host")):
+            (records.results / name / "k6.log").write_text(f"measure_start\nRequest Failed\ndial tcp: {phrase}\n")
+        with self.assertRaises(ValueError) as refused:
+            pb24.values(records, "case", {})
+        self.assertIn("case-pool-light-700-r2: host network error (No route to host)", str(refused.exception))
+        self.assertIn("case-pool-e04-800-r3: host network error (no such host)", str(refused.exception))
+
+    def test_fixed_stages_refuse_low_success_share(self):
+        for stage in ("idle", "reference", "lrt"):
+            with self.subTest(stage=stage):
+                records = self.lab(lambda *_: {"attempts": 11000, "successes": 10889,
+                                               "class_latency": latencies(8, count=10889)})
+                with (patch.object(pb24, "clean_commit", return_value="abc"),
+                      patch.object(pb24, "pool_e04", return_value=200),
+                      self.assertRaisesRegex(ValueError, "need at least 99% success")):
+                    pb24.run_stage(records, stage, "case", {}, False)
+                self.assertEqual(len(records.calls), 1)
+                name, _ = records.calls[0]
+                self.update_row(records, name, successes=10890)
+                records.read(name).require_successes(stage)
+
+    def test_values_enforces_sample_and_class_evidence(self):
+        for name, successes, class_data, diagnostic in (
+            ("case-idle", 9999, latencies(10), "at least 10000 successes"),
+            ("case-idle", 10500, {"light": {"p95_ms": 10}}, "missing cpu p95_ms"),
+            ("case-reference-cpu", 10500, latencies(8, count=9999), "fewer than 10000 class successes"),
+            ("case-lrt-a1-s1", 9999, latencies(8), "at least 10000 successes"),
+            ("case-lrt-a1-s1", 10800, {"light": {"count": 8400}, "cpu": {"count": 2400}}, "missing io"),
+            ("case-lrt-a1-s1", 10800, latencies(8), "at least 99% success"),
+            ("case-lrt-a1-s1", 12000, latencies(8) | {"io": {"count": 0}}, "no successful io requests"),
+        ):
+            with self.subTest(name=name, successes=successes, diagnostic=diagnostic):
+                records = self.campaign()
+                file = records.results / name / "checks.json"
+                checks = json.loads(file.read_text())
+                checks["class_latency"] = class_data
+                file.write_text(json.dumps(checks))
+                self.update_row(records, name, attempts=12000 if name.startswith("case-lrt") else 10500,
+                                successes=successes)
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    pb24.values(records, "case", {})
+
+    def test_lrt_tie_requires_owner_if_default_is_slower(self):
+        records = self.campaign(tie_below_default=True)
+        with self.assertRaisesRegex(ValueError, r'LRT median P95s \(ms\) \{"0\.1": 3\.0, "0\.2": 7\.0, "0\.5": 3\.0\}'):
+            pb24.values(records, "case", {})
+        result = pb24.values(records, "case", {}, lrt_tie_choice="0.5")["lrt"]
+        self.assertEqual((result["factor"], result["owner_tie_choice"], result["lrt_decay_factor"], result["confound"]),
+                         (0.5, "0.5", 0.2, True))
+        self.assertEqual(pb24.lrt_winner({key: {"median_p95_ms": n}
+                                        for key, n in zip(pb24.FACTORS, (3, 5, 4))}, None), "0.1")
+
+    def test_mixed_commits_and_invalid_sweep_refused(self):
+        with self.assertRaisesRegex(ValueError, "case-reference-cpu: git_commit different differs"):
+            pb24.values(self.campaign(other_commit=True), "case", {})
+        records = self.campaign()
+        path = records.results / "case-lrt-a1-s1" / "checks.json"
+        checks = json.loads(path.read_text())
+        checks["run_valid"] = False
+        path.write_text(json.dumps(checks))
+        csv_path = records.results / "runs.csv"
+        csv_path.write_text("\n".join(line.replace(",true,", ",false,") if line.startswith("case-lrt-a1-s1,")
+                                    else line for line in csv_path.read_text().splitlines()) + "\n")
+        with self.assertRaisesRegex(ValueError, "case-lrt-a1-s1: need a valid run"):
+            pb24.values(records, "case", {})
+        self.assertTrue(path.is_file())
+
+    def test_invalid_fixed_runs_never_contribute_to_derived_values(self):
+        for name in ("case-idle", "case-reference-cpu", "case-lrt-a1-s1"):
+            with self.subTest(run=name):
+                records = self.campaign()
+                folder = records.results / name
+                checks_path = folder / "checks.json"
+                checks = json.loads(checks_path.read_text())
+                checks["run_valid"] = False
+                checks_path.write_text(json.dumps(checks))
+                rows_path = records.results / "runs.csv"
+                with rows_path.open(newline="") as source:
+                    rows = list(csv.DictReader(source))
+                    fields = rows[0].keys()
+                for row in rows:
+                    if row["run_id"] == name:
+                        row["run_valid"] = "false"
+                with rows_path.open("w", newline="") as destination:
+                    writer = csv.DictWriter(destination, fields)
+                    writer.writeheader()
+                    writer.writerows(rows)
+                with self.assertRaisesRegex(ValueError, f"{name}: need a valid run"):
+                    pb24.values(records, "case", {})
+                self.assertTrue(checks_path.is_file())
+                self.assertEqual(next(row for row in pb24.read_runs(rows_path)
+                                      if row["run_id"] == name)["run_valid"], "false")
+
+    def test_dry_run_prints_stages_without_running_and_refuses_existing(self):
+        records = self.lab(lambda *_: {})
+        command_output = io.StringIO()
+        with contextlib.redirect_stdout(command_output):
+            pb24.run_stage(records, "all", "case", {}, dry_run=True)
+        text = command_output.getvalue()
+        self.assertEqual(text.count("experiments/climb.sh"), 5)
+        self.assertEqual(text.count("POLICY=lrt"), 15)
+        self.assertEqual(text.count("RATE=20 DURATION=530s"), 4)
+        self.assertNotIn("cost-", text)
+        self.assertTrue(all("VUS=200" in line for line in text.splitlines() if "POLICY=lrt" in line))
+        self.assertIn("--idle-run case-idle", text)
+        self.assertFalse(records.calls)
+        name, env = next(pb24.fixed_stage("reference", "case"))
+        records.write(name, env)
+        with patch.object(pb24, "clean_commit", return_value="abc"), self.assertRaises(FileExistsError):
+            pb24.run_stage(records, "reference", "case", {}, dry_run=False)
+        self.assertFalse(records.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

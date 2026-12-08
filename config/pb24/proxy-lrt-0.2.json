@@ -1,0 +1,50 @@
+{
+  "lrt_ewma_alpha": 0.2,
+  "listen": ":8080",
+  "backends": [
+    {
+      "name": "worker1",
+      "url": "http://worker1:8080"
+    },
+    {
+      "name": "worker2",
+      "url": "http://worker2:8080"
+    },
+    {
+      "name": "worker3",
+      "url": "http://worker3:8080"
+    }
+  ],
+  "routes": {
+    "/light": "light",
+    "/cpu": "cpu",
+    "/io": "io"
+  },
+  "halb": {
+    "reference_latency_ms": {
+      "light": 2,
+      "cpu": 7,
+      "io": 25
+    },
+    "capacity_units": 17
+  },
+  "server": {
+    "read_header_timeout_ms": 5000,
+    "read_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "idle_timeout_ms": 60000,
+    "max_request_bytes": 1048576
+  },
+  "transport": {
+    "dial_timeout_ms": 1000,
+    "response_header_timeout_ms": 10000,
+    "forward_deadline_ms": 15000,
+    "idle_conn_timeout_ms": 30000,
+    "max_idle_conns_per_host": 100
+  },
+  "passive_health": {
+    "consecutive_failures": 5,
+    "cooldown_ms": 2000,
+    "max_ejected": 1
+  }
+}

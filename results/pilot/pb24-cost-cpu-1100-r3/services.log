@@ -1,0 +1,17 @@
+proxy-1  | 2026-12-07T17:35:28.741888962Z 2026/12/07 17:35:28 policy=rr seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-07T17:35:28.747060170Z 2026/12/07 17:35:28 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-07T17:35:28.747072962Z 2026/12/07 17:35:28 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T17:35:30.748883588Z 2026/12/07 17:35:30 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:35:30.748933171Z {"event":"readiness_changed","time":"2026-12-07T17:35:30.748785505Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2008,"backend":"worker3"}
+proxy-1  | 2026-12-07T17:35:30.748937005Z 2026/12/07 17:35:30 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:35:30.749066213Z 2026/12/07 17:35:30 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:35:32.749722131Z {"event":"readiness_changed","time":"2026-12-07T17:35:32.749592339Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4009,"backend":"worker2"}
+proxy-1  | 2026-12-07T17:35:32.749749589Z 2026/12/07 17:35:32 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:35:33.410484506Z {"event":"readiness_changed","time":"2026-12-07T17:35:33.410325131Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4670,"backend":"worker1"}
+proxy-1  | 2026-12-07T17:35:33.410504589Z 2026/12/07 17:35:33 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T17:35:33.751018048Z 2026/12/07 17:35:33 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T17:35:39.610741426Z 2026/12/07 17:35:39 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T17:35:41.749575968Z 2026/12/07 17:35:41 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T17:36:02.749210964Z 2026/12/07 17:36:02 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-07T17:36:03.620543756Z 2026/12/07 17:36:03 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-07T17:36:04.748050673Z 2026/12/07 17:36:04 backend "worker2" readiness recovering -> healthy

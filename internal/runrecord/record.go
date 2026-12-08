@@ -30,6 +30,7 @@ type container struct {
 type environment struct {
 	Name, Scenario string
 	StartedAt      string `json:"started_at"`
+	EndedAt        string `json:"ended_at"`
 	GitCommit      string `json:"git_commit"`
 	ConfigHash     string `json:"config_hash"`
 	K6ExitCode     int    `json:"k6_exit_code"`
@@ -43,15 +44,17 @@ type environment struct {
 }
 
 type checks struct {
-	Samples      int      `json:"generator_cpu_samples"`
-	Mean         any      `json:"generator_cpu_mean_pct"`
-	Peak         any      `json:"generator_cpu_peak_pct"`
-	Limit        any      `json:"generator_cpu_limit_pct"`
-	Dropped      any      `json:"dropped_share"`
-	FallbackRate any      `json:"fallback_rate"`
-	FallbackFlag bool     `json:"fallback_flag"`
-	Valid        bool     `json:"run_valid"`
-	Reasons      []string `json:"invalid_reasons"`
+	Samples      int            `json:"generator_cpu_samples"`
+	Mean         any            `json:"generator_cpu_mean_pct"`
+	Peak         any            `json:"generator_cpu_peak_pct"`
+	Limit        any            `json:"generator_cpu_limit_pct"`
+	Dropped      any            `json:"dropped_share"`
+	FallbackRate any            `json:"fallback_rate"`
+	FallbackFlag bool           `json:"fallback_flag"`
+	ClassLatency map[string]any `json:"class_latency"`
+	WorkerCPU    map[string]any `json:"worker_cpu_cores"`
+	Valid        bool           `json:"run_valid"`
+	Reasons      []string       `json:"invalid_reasons"`
 }
 
 func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, eventFailures ...string) (bool, error) {
@@ -74,6 +77,11 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, even
 		failures = append(failures, "CPU sampling failed")
 	}
 	measured, readable := readK6Log(filepath.Join(dir, "k6.log"))
+	if env.EndedAt != "" && measured {
+		if err := checkSampleTimes(dir, len(samples)); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
 	if !readable {
 		failures = append(failures, "k6.log missing, empty, or unreadable")
 	}
@@ -88,7 +96,22 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, even
 		}
 		fallback = append(fallback, capture)
 	}
+	workers, _ := readJSON[map[string]workerResult](filepath.Join(dir, "workers.json"))
+	// Capture is complete. The sleep window extends through preparation of the record.
+	if env.EndedAt != "" {
+		if err := checkSleep(env.StartedAt, env.EndedAt); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
 	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures, fallback...)
+	result.WorkerCPU = make(map[string]any, len(workerNames))
+	for _, name := range workerNames {
+		value := workers[name].CPUCores
+		if value == nil {
+			value = unavailable
+		}
+		result.WorkerCPU[name] = value
+	}
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return false, err
@@ -170,6 +193,31 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 		p50 = number("measured_success_duration", "p(50)", false)
 		p95 = number("measured_success_duration", "p(95)", false)
 		p99 = number("measured_success_duration", "p(99)", false)
+	}
+	result.ClassLatency = make(map[string]any, 3)
+	for _, class := range []string{"light", "cpu", "io"} {
+		result.ClassLatency[class] = unavailable
+		suffix := "{class:" + class + "}"
+		countMetric := "measured_successful_requests" + suffix
+		if !measured || env.EndedAt == "" && summary[countMetric]["count"] == nil {
+			continue
+		}
+		count := number(countMetric, "count", true)
+		if count == "0" || count == unavailable {
+			continue
+		}
+		duration := "measured_success_duration" + suffix
+		stats := map[string]json.Number{"count": json.Number(count)}
+		for _, stat := range []struct{ field, metric string }{
+			{"mean_ms", "avg"}, {"p50_ms", "p(50)"}, {"p95_ms", "p(95)"}, {"p99_ms", "p(99)"},
+		} {
+			if value := number(duration, stat.metric, false); value != unavailable {
+				stats[stat.field] = json.Number(value)
+			}
+		}
+		if len(stats) == 5 {
+			result.ClassLatency[class] = stats
+		}
 	}
 	a, attemptErr := strconv.ParseUint(attempts, 10, 64)
 	d, dropErr := strconv.ParseUint(dropped, 10, 64)

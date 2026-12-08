@@ -230,7 +230,7 @@ Settings come from JSON files and command options.
 | ---------------- | ------------ |
 | `backends`       | The workers: `name`, `url`, and `weight` for `wrr` (default 1). |
 | `routes`         | Which path belongs to which class. |
-| `halb`           | Reference delay per class and capacity. Required for `halb`. The lab values are **not calibrated**. |
+| `halb`           | Reference delay per class and capacity. Required for `halb`. The lab values are **not calibrated**; the calibrated ones are in `config/frozen/`. |
 | `lrt_ewma_alpha` | How fast `lrt` forgets old reply times (default 0.2). |
 | `lrt_decay`      | `{"idle_ms": <time unused before the worker is tried again>}`. Required for `lrt-decay`; the lab files do not set it. |
 | `passive_health` | `consecutive_failures`, `cooldown_ms` and `max_ejected`. All three are required; see `config/proxy.passive-sample.json`. |
@@ -392,11 +392,13 @@ committed, or the run was stopped. The `invalid_reason` column says why. Raw fil
 | Proxy, workers, health checks, routing methods. | Built. |
 | Load runs that check their own quality.         | Built. |
 | Live page and request record.                   | Built. |
-| Passive health.                                 | Built, off in the lab. |
-| HALB.                                           | Built; its lab values are not calibrated. |
+| Passive health.                                 | Built; off in the lab, on in the fixed test settings. |
+| HALB.                                           | Built and calibrated; no test results yet. |
+| Fixed settings for the experiments.             | Done, in `config/frozen/` ([guide](experiments/README.md#frozen-configurations)). |
 | Azure.                                          | Not built. |
 
-Next: calibrate the settings and freeze them, run the local experiments, release version 0.1, then
+Next: choose the load levels (see the open questions in
+[current state](docs/agent/06_Current_State.md)), run the local experiments, release version 0.1, then
 test on Azure. The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 
 Known limits:
@@ -417,7 +419,7 @@ data or automatic retries.
 | --------------- | -------------- |
 | `cmd`           | The `proxy`, `worker` and `runrecord` programs. |
 | `internal`      | Routing, health checks, numbers and run rules. |
-| `config`        | JSON settings. |
+| `config`        | JSON settings. `config/frozen` is fixed for the experiments. |
 | `deploy`        | Docker files and Prometheus settings. |
 | `experiments`   | Load scripts and tools to read results. |
 | `results`       | Run records and raw files. |

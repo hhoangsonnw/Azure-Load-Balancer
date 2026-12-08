@@ -1,0 +1,14 @@
+proxy-1  | 2026-12-07T16:29:15.938955846Z 2026/12/07 16:29:15 policy=rr seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-07T16:29:15.942142012Z 2026/12/07 16:29:15 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T16:29:15.942157596Z 2026/12/07 16:29:15 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-07T16:29:17.943099180Z {"event":"readiness_changed","time":"2026-12-07T16:29:17.942860513Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2006,"backend":"worker2"}
+proxy-1  | 2026-12-07T16:29:17.943125055Z 2026/12/07 16:29:17 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T16:29:17.943639888Z 2026/12/07 16:29:17 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T16:29:17.943662513Z 2026/12/07 16:29:17 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-07T16:29:19.943151083Z {"event":"readiness_changed","time":"2026-12-07T16:29:19.942977875Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4006,"backend":"worker1"}
+proxy-1  | 2026-12-07T16:29:19.943175208Z 2026/12/07 16:29:19 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T16:29:19.943667583Z {"event":"readiness_changed","time":"2026-12-07T16:29:19.943585083Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4007,"backend":"worker3"}
+proxy-1  | 2026-12-07T16:29:19.943676750Z 2026/12/07 16:29:19 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T16:29:47.944034347Z 2026/12/07 16:29:47 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-07T16:29:49.945233333Z 2026/12/07 16:29:49 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-07T16:29:51.945499667Z 2026/12/07 16:29:51 backend "worker1" readiness recovering -> healthy

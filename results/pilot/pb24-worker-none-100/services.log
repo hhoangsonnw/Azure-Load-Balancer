@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-07T18:26:59.518825670Z 2026/12/07 18:26:59 policy=rr seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-07T18:26:59.520429462Z 2026/12/07 18:26:59 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-07T18:26:59.520439253Z 2026/12/07 18:26:59 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-07T18:26:59.521846253Z 2026/12/07 18:26:59 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-07T18:27:01.521623171Z 2026/12/07 18:27:01 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-07T18:27:01.521725671Z 2026/12/07 18:27:01 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-07T18:27:01.521789046Z 2026/12/07 18:27:01 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-07T18:27:03.532394589Z {"event":"readiness_changed","time":"2026-12-07T18:27:03.53174263Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4014,"backend":"worker3"}
+proxy-1  | 2026-12-07T18:27:03.532425922Z 2026/12/07 18:27:03 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T18:27:03.532430214Z {"event":"readiness_changed","time":"2026-12-07T18:27:03.532142047Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4015,"backend":"worker1"}
+proxy-1  | 2026-12-07T18:27:03.532434714Z 2026/12/07 18:27:03 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T18:27:03.534466464Z {"event":"readiness_changed","time":"2026-12-07T18:27:03.53419788Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4017,"backend":"worker2"}
+proxy-1  | 2026-12-07T18:27:03.534513922Z 2026/12/07 18:27:03 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-07T18:27:33.532368089Z 2026/12/07 18:27:33 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-07T18:27:35.528608423Z 2026/12/07 18:27:35 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-07T18:27:35.528936256Z 2026/12/07 18:27:35 backend "worker2" readiness recovering -> healthy

@@ -1,0 +1,20 @@
+Pass criterion: valid, >=10000 successes, >=99% success, and within any idle P95 limits.
+run_id=pb24v200-pool-e04-100 rate=100 duration=110s PASS criteria met
+run_id=pb24v200-pool-e04-1100 rate=1100 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-2100 rate=2100 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-3100 rate=3100 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4100 rate=4100 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-5100 rate=5100 duration=60s FAIL invalid: dropped share exceeds 1% (13358 dropped, 292637 attempts)
+run_id=pb24v200-pool-e04-5100-r2 rate=5100 duration=60s FAIL invalid: dropped share exceeds 1% (13455 dropped, 292544 attempts)
+run_id=pb24v200-pool-e04-5100-r3 rate=5100 duration=60s FAIL invalid: dropped share exceeds 1% (13592 dropped, 292409 attempts)
+run_id=pb24v200-pool-e04-4200 rate=4200 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4300 rate=4300 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4400 rate=4400 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4500 rate=4500 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4600 rate=4600 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4700 rate=4700 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4800 rate=4800 duration=60s PASS criteria met
+run_id=pb24v200-pool-e04-4900 rate=4900 duration=60s FAIL invalid: dropped share exceeds 1% (3152 dropped, 290849 attempts)
+run_id=pb24v200-pool-e04-4900-r2 rate=4900 duration=60s FAIL invalid: dropped share exceeds 1% (4281 dropped, 289716 attempts)
+run_id=pb24v200-pool-e04-4900-r3 rate=4900 duration=60s PASS criteria met
+sustainable_rate=4800

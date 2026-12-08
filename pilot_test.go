@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -133,6 +136,26 @@ func TestPilotScript(t *testing.T) {
 		{name: "invalid-target", env: "TARGET=http://other:8080", diagnostic: "TARGET", exit: 2},
 		{name: "invalid-weak", env: "WEAK=b", diagnostic: "WEAK", exit: 2},
 		{name: "invalid-mix", env: "MIX=heavy", diagnostic: "MIX", exit: 2},
+		{name: "prometheus-running", env: "MONITORING=prometheus", diagnostic: "Stop the lab's prometheus", exit: 2},
+		{name: "grafana-running", env: "MONITORING=grafana", diagnostic: "Stop the lab's grafana", exit: 2},
+		{name: "monitoring-unknown", env: "MONITORING=error", diagnostic: "Could not determine whether", exit: 2},
+		{name: "foreign-prometheus-running", env: "FOREIGN_PROMETHEUS=1", diagnostic: "prometheus", exit: 2},
+		{name: "foreign-grafana-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/grafana:latest", diagnostic: "grafana/grafana", exit: 2},
+		{name: "foreign-grafana-digest", env: "FOREIGN_IMAGE=grafana/grafana@sha256:abcdef", diagnostic: "grafana/grafana", exit: 2},
+		{name: "foreign-grafana-oss-running", env: "FOREIGN_IMAGE=grafana/grafana-oss:latest", diagnostic: "grafana/grafana-oss", exit: 2},
+		{name: "foreign-grafana-enterprise-running", env: "FOREIGN_IMAGE=grafana/grafana-enterprise:latest", diagnostic: "grafana/grafana-enterprise", exit: 2},
+		{name: "bitnami-grafana-running", env: "FOREIGN_IMAGE=bitnami/grafana", diagnostic: "bitnami/grafana", exit: 2},
+		{name: "bitnami-prometheus-running", env: "FOREIGN_IMAGE=registry.example:5000/bitnami/prometheus:latest@sha256:abcdef", diagnostic: "bitnami/prometheus", exit: 2},
+		{name: "ubuntu-grafana-running", env: "FOREIGN_IMAGE=ubuntu/grafana:latest", diagnostic: "ubuntu/grafana", exit: 2},
+		{name: "foreign-k6-running", env: "FOREIGN_IMAGE=registry.example:5000/grafana/k6:latest"},
+		{name: "foreign-loki-running", env: "FOREIGN_IMAGE=grafana/loki"},
+		{name: "foreign-pushgateway-running", env: "FOREIGN_IMAGE=prom/pushgateway"},
+		{name: "foreign-quay-prometheus-running", env: "FOREIGN_IMAGE=quay.io/prometheus/prometheus:v3.16.0", diagnostic: "quay.io/prometheus/prometheus", exit: 2},
+		{name: "foreign-node-exporter-running", env: "FOREIGN_IMAGE=prom/node-exporter:latest"},
+		{name: "unreadable-pmset", env: "PMSET_FAIL=1", exit: 1},
+		{name: "sleep-warmup", env: "POWER_EVENT=17:00:15", exit: 1},
+		{name: "sleep-last-second", env: "POWER_EVENT=17:01:30", exit: 1},
+		{name: "sleep-before-record-write", env: "POWER_EVENT=17:01:31", exit: 1},
 		{name: "invalid-seed-hex", env: "SEED=0x2", diagnostic: "SEED", exit: 2},
 		{name: "invalid-seed-underscore", env: "SEED=1_000", diagnostic: "SEED", exit: 2},
 		{name: "invalid-seed-leading-zero", env: "SEED=010", diagnostic: "SEED", exit: 2},
@@ -140,6 +163,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "light-hex-seed", env: "SEED=0x2"},
 		{name: "weak-a", env: "WEAK=a"},
 		{name: "success"},
+		{name: "legacy-driver-artifacts"},
 		{name: "min-success-zero", env: "MIN_SUCCESS=0"},
 		{name: "pilot-results", env: "RESULTS=results/pilot"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
@@ -192,6 +216,32 @@ func TestPilotScript(t *testing.T) {
 			}
 			write(scriptPath, script)
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
+			write(filepath.Join(bin, "caffeinate"), []byte(`#!/bin/bash
+set -eu
+[[ $1 == -is && $2 == -w && $3 =~ ^[0-9]+$ ]]
+printf '%s\n' "$*" > "$CALL_LOG.awake"
+exec /bin/sleep 60
+`))
+			write(filepath.Join(bin, "pmset"), []byte(`#!/bin/bash
+set -eu
+[[ "$*" == "-g log" ]]
+[[ -z ${PMSET_FAIL:-} ]] || exit 23
+printf '%s\n' 'PM ASL data store: /var/log/powermanagement' \
+    "2026-11-30 16:40:23 +0700 Sleep                Entering Sleep state due to 'Clamshell Sleep'"
+if [[ -n ${POWER_EVENT:-} ]]; then
+    printf '%s\n' "2026-11-30 $POWER_EVENT +0700 Sleep Entering Sleep state due to 'Clamshell Sleep'"
+fi
+`))
+			if strings.HasPrefix(tc.name, "sleep-") {
+				write(filepath.Join(bin, "date"), []byte(`#!/bin/bash
+set -eu
+if [[ -f $CALL_LOG.pid ]]; then
+    printf '%s\n' 2026-11-30T10:01:30Z
+else
+    printf '%s\n' 2026-11-30T10:00:00Z
+fi
+`))
+			}
 			// Exercise the native tee with tostop. A Bash wrapper can reset SIGTTOU.
 			if tc.name != "terminal-tostop" {
 				write(filepath.Join(bin, "tee"), []byte(`#!/bin/bash
@@ -226,6 +276,8 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				write(filepath.Join(root, "config", "custom worker.json"), []byte("{}"))
 				extraEnv = append(extraEnv, "TARGET=http://worker2:8080", "MIX=e04", "SEED=0", "RATE=0200", "VUS=050", "WARMUP=60s", "DURATION=060s", "SCENARIO=Smoke.A-1",
 					"PROXY_CONFIG=config/custom proxy.json", "WORKER_CONFIG=config/custom worker.json")
+			case "legacy-driver-artifacts":
+				extraEnv = append(extraEnv, "RATE=2050", "DURATION=70s", "SUCCESS_COUNT=10000")
 			case "locked-project", "pilot-results-locked":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -302,12 +354,25 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				exit = status.ExitCode()
 			}
 			if exit != tc.exit || !strings.Contains(stderr.String(), tc.diagnostic) {
-				t.Fatalf("exit = %d, want %d with %q on stderr; stdout:\n%s\nstderr:\n%s", exit, tc.exit, tc.diagnostic, output, &stderr)
+				calls, _ := os.ReadFile(log)
+				t.Fatalf("exit = %d, want %d with %q on stderr; stdout:\n%s\nstderr:\n%s\nlab calls:\n%s",
+					exit, tc.exit, tc.diagnostic, output, &stderr, calls)
 			}
 			calls, err := os.ReadFile(log)
 			if tc.exit == 2 || tc.name == "locked-project" || tc.name == "pilot-results-locked" {
 				if !os.IsNotExist(err) {
-					t.Fatalf("validation reached Docker or curl: %s (%v)", calls, err)
+					t.Fatalf("validation reached lab setup or curl: %s (%v)", calls, err)
+				}
+				if strings.Contains(tc.env, "MONITORING=") || strings.HasPrefix(tc.env, "FOREIGN_") {
+					monitor, err := os.ReadFile(log + ".monitor")
+					if err != nil || string(monitor) != "ps\n" {
+						t.Fatalf("expected exactly one read-only monitoring check: %q (%v)", monitor, err)
+					}
+					if _, err := os.Stat(log + ".awake"); !os.IsNotExist(err) {
+						t.Fatalf("caffeinate ran after monitoring refusal: %v", err)
+					}
+				} else if _, err := os.Stat(log + ".monitor"); !os.IsNotExist(err) {
+					t.Fatalf("validation reached the monitoring check: %v", err)
 				}
 				if existingPath != "" {
 					if got, err := os.ReadFile(existingPath); err != nil || string(got) != original {
@@ -362,8 +427,14 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				}
 				return
 			}
+			if awake, err := os.ReadFile(log + ".awake"); err != nil || !strings.HasPrefix(string(awake), "-is -w ") {
+				t.Fatalf("missing caffeinate assertion for the pilot PID: %q (%v)", awake, err)
+			}
 			checkPilotEnv(t, runDir, tc.name, weak, trace, tc.k6Exit)
 			checkPilotArtifacts(t, runDir, csvPath, tc.name, trace, string(output), tc.exit)
+			if tc.name == "legacy-driver-artifacts" || tc.name == "sleep-warmup" {
+				checkLegacyPilotReaders(t, runDir, tc.exit == 0)
+			}
 			if tc.name == "signal-during-teardown" {
 				if got, err := os.ReadFile(log + ".down"); err != nil || string(got) != "removed\n" {
 					t.Errorf("Compose down did not finish: %q (%v)", got, err)
@@ -381,6 +452,45 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func checkLegacyPilotReaders(t *testing.T, runDir string, valid bool) {
+	t.Helper()
+	cmd := exec.Command("python3", "-B", "-c", `
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path("experiments/analysis").resolve()))
+import pb50
+import pb51
+import pb52
+
+folder = Path(sys.argv[1])
+valid = sys.argv[2] == "true"
+run = dict(id=folder.name, stage="pilot", scenario="pf6", policy="rr", setting="off",
+           seed=1, faults="", settings_config="config/proxy.compose.json",
+           worker_config="config/worker.json", min_success=10000)
+assert pb50.valid_folder(folder) == valid
+evidence, record = pb52.read_attempt(run, folder)
+assert evidence["valid"] == valid and (record is not None) == valid
+if valid:
+    run_id, path, data = pb51.load_valid_run(folder.parent, run, "fixture")
+    assert run_id == folder.name and path == folder
+    assert pb50.metrics_for(run, data, {})["successes"] == 10000
+    assert pb51.measured_duration(data["summary"], "p(95)", "P95") == 2
+else:
+    try:
+        pb51.load_valid_run(folder.parent, run, "fixture")
+    except ValueError as error:
+        assert "no valid run" in str(error)
+    else:
+        raise AssertionError("PB-51 accepted a run invalidated by sleep")
+assert (folder / "k6_cpu.log").read_text() == "160.00%\n"
+assert len((folder / "k6_cpu.log.times").read_text().splitlines()) == 1
+`, runDir, strconv.FormatBool(valid))
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("PB-50/51/52 readers on the pilot archive: %v\n%s", err, output)
 	}
 }
 
@@ -420,11 +530,92 @@ func TestPilotK6Script(t *testing.T) {
 			t.Errorf("pilot.js is missing %q", want)
 		}
 	}
-	if !regexp.MustCompile(`scenario.name === 'measure' && res.status === 200[^}]*measuredSuccessDuration.add\(res.timings.duration\)`).Match(script) {
+	if !regexp.MustCompile(`scenario.name === 'measure' && res.status === 200\)\s*\{\s*const tags = \{ class: endpoint.slice\(1\) \};\s*measuredSuccessfulRequests.add\(1, tags\);\s*measuredSuccessDuration.add\(res.timings.duration, tags\)`).Match(script) {
 		t.Error("pilot.js must record durations for measured successes only")
 	}
 	if !regexp.MustCompile(`measure:\s*\{[^}]*startTime: __ENV\.WARMUP`).Match(script) {
 		t.Error("pilot.js measure scenario must start after __ENV.WARMUP")
+	}
+}
+
+func TestPilotK6ClassLatencyOffline(t *testing.T) {
+	k6, err := exec.LookPath("k6")
+	if err != nil {
+		t.Skip("k6 is required for the offline summary fixture")
+	}
+	for _, mix := range []string{"light", "cpu", "io", "e04"} {
+		t.Run(mix, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/light", "/cpu":
+					w.WriteHeader(http.StatusOK)
+				case "/io":
+					if mix == "e04" {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					w.WriteHeader(http.StatusOK)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			summary := filepath.Join(t.TempDir(), "summary.json")
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, k6, "run", "--quiet", "--no-usage-report", "--summary-export="+summary,
+				"-e", "TARGET="+server.URL, "-e", "MIX="+mix, "-e", "SEED=1", "-e", "RATE=100", "-e", "VUS=10",
+				"-e", "WARMUP=1s", "-e", "DURATION=1s", "-e", "MIN_SUCCESS=0", "experiments/k6/pilot.js")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("offline k6: %v\n%s", err, output)
+			}
+			data, err := os.ReadFile(summary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				Metrics map[string]struct {
+					Count float64 `json:"count"`
+					Avg   float64 `json:"avg"`
+					P95   float64 `json:"p(95)"`
+				}
+			}
+			if err := json.Unmarshal(data, &result); err != nil {
+				t.Fatal(err)
+			}
+			metrics := result.Metrics
+			measured := metrics["http_reqs{scenario:measure}"].Count
+			successes := metrics["measured_successful_requests"].Count
+			if measured == 0 || metrics["http_reqs"].Count <= measured || successes > measured {
+				t.Fatalf("warmup and measure attempts not separated: all=%v measured=%v successes=%v",
+					metrics["http_reqs"], measured, successes)
+			}
+			var total float64
+			for _, cls := range []string{"light", "cpu", "io"} {
+				suffix := "{class:" + cls + "}"
+				counter, ok := metrics["measured_successful_requests"+suffix]
+				count := counter.Count
+				hasSuccesses := cls == mix || mix == "e04" && cls != "io"
+				if !ok || (count > 0) != hasSuccesses {
+					t.Errorf("class %s count = %v (present %t), want positive %t", cls, count, ok, hasSuccesses)
+				}
+				if hasSuccesses {
+					latency := metrics["measured_success_duration"+suffix]
+					if latency.Avg <= 0 || latency.P95 <= 0 {
+						t.Errorf("class %s latency missing from summary: %v", cls, latency)
+					}
+					measuredAvg := metrics["http_req_duration{scenario:measure}"].Avg
+					if mix == cls && math.Abs(latency.Avg-measuredAvg) > 1e-9*math.Max(math.Abs(latency.Avg), math.Abs(measuredAvg)) {
+						t.Errorf("class %s mean = %v, measured HTTP mean = %v",
+							cls, latency.Avg, measuredAvg)
+					}
+				}
+				total += count
+			}
+			if total != successes || (mix == "e04") != (successes < measured) {
+				t.Errorf("class total = %v, measured successes = %v, attempts = %v", total, successes, measured)
+			}
+		})
 	}
 }
 
@@ -436,6 +627,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 	target, mix := "http://proxy:8080", "light"
 	proxyConfig, workerConfig := "config/proxy.compose.json", "config/worker.json"
 	minSuccess := "10000"
+	wantRate := 200
 	switch name {
 	case "light-hex-seed":
 		seed, wantSeed = "0x2", `"0x2"`
@@ -446,6 +638,8 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		proxyConfig, workerConfig = "config/custom proxy.json", "config/custom worker.json"
 	case "min-success-zero":
 		minSuccess = "0"
+	case "legacy-driver-artifacts":
+		rate, duration, wantRate = "2050", "70s", 2050
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
 		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " -e MIN_SUCCESS=" + minSuccess + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
@@ -462,6 +656,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		GitCommit      string `json:"git_commit"`
 		ConfigHash     string `json:"config_hash"`
 		StartedAt      string `json:"started_at"`
+		EndedAt        string `json:"ended_at"`
 		ExitCode       int    `json:"k6_exit_code"`
 		Docker         struct {
 			ServerVersion string `json:"server_version"`
@@ -497,6 +692,9 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		manifest.GitCommit != fmt.Sprintf("%040d", 1) || len(manifest.ConfigHash) != 64 {
 		t.Errorf("invalid run identity or exit code:\n%s", contents)
 	}
+	if _, err := time.Parse(time.RFC3339, manifest.EndedAt); err != nil || manifest.EndedAt < manifest.StartedAt {
+		t.Errorf("invalid run end: %q", manifest.EndedAt)
+	}
 	if docker := manifest.Docker; docker.ServerVersion != "stub-version" || docker.OS != "Stub \"Docker\"" ||
 		docker.NCPU != 8 || docker.MemTotalBytes != 8589934592 {
 		t.Errorf("unexpected Docker metadata: %+v", docker)
@@ -506,7 +704,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		minSuccessValue = 0
 	}
 	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed || load.MinSuccess != minSuccessValue ||
-		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != 200 || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
+		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != wantRate || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
 		load.Faults == nil || *load.Faults != "" || load.ProxyConfig != proxyConfig || load.WorkerConfig != workerConfig {
 		t.Errorf("unexpected load metadata: %+v", load)
 	}
@@ -616,16 +814,31 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		t.Errorf("event log = %q; trace:\n%s", got, trace)
 	}
 	var result struct {
-		Samples int      `json:"generator_cpu_samples"`
-		Peak    any      `json:"generator_cpu_peak_pct"`
-		Dropped any      `json:"dropped_share"`
-		Valid   bool     `json:"run_valid"`
-		Reasons []string `json:"invalid_reasons"`
+		Samples      int            `json:"generator_cpu_samples"`
+		Peak         any            `json:"generator_cpu_peak_pct"`
+		Dropped      any            `json:"dropped_share"`
+		Valid        bool           `json:"run_valid"`
+		Reasons      []string       `json:"invalid_reasons"`
+		ClassLatency map[string]any `json:"class_latency"`
+		WorkerCPU    map[string]any `json:"worker_cpu_cores"`
 	}
 	data := read(filepath.Join(runDir, "checks.json"))
 	if err := json.Unmarshal([]byte(data), &result); err != nil || result.Samples != strings.Count(wantSamples, "\n") ||
 		result.Peak != wantPeak || result.Valid != (exit == 0) || (name == "measure-never-started" && result.Dropped != "unavailable") {
 		t.Errorf("unexpected checks: %v, %s", err, data)
+	}
+	if name == "success" {
+		light, ok := result.ClassLatency["light"].(map[string]any)
+		if !ok || light["count"] != 100.0 || light["mean_ms"] != 1.5 ||
+			light["p50_ms"] != 1.0 || light["p95_ms"] != 2.0 || light["p99_ms"] != 3.0 ||
+			result.ClassLatency["cpu"] != "unavailable" || result.ClassLatency["io"] != "unavailable" {
+			t.Errorf("unexpected class latency in checks: %v", result.ClassLatency)
+		}
+		for _, name := range []string{"worker1", "worker2", "worker3"} {
+			if result.WorkerCPU[name] != "unavailable" {
+				t.Errorf("expected missing %s CPU capture, got %v", name, result.WorkerCPU[name])
+			}
+		}
 	}
 	if got := read(filepath.Join(runDir, "k6_cpu.log")); got != wantSamples ||
 		strings.Count(trace, "stats measure\n") != wantStats || strings.Contains(trace, "stats warmup") {
@@ -649,6 +862,10 @@ func checkPilotArtifacts(t *testing.T, runDir, csvPath, name, trace, output stri
 		wantReason = "proxy log has no readiness_changed event"
 	case name == "stats-failed", name == "inspect-failed":
 		wantReason = "CPU sampling failed"
+	case name == "unreadable-pmset":
+		wantReason = "sleep check unavailable: could not read pmset -g log"
+	case strings.HasPrefix(name, "sleep-"):
+		wantReason = "system entered sleep"
 	case strings.HasPrefix(name, "stopped-worker"), name == "missing-worker", name == "uninspectable-worker", name == "missing-cpuset":
 		wantReason = "lab check failed"
 	case name == "k6-threshold-failed":
@@ -667,6 +884,16 @@ terminal_signals() {
     PILOT_RAISE_STUB_SIGNALS=yes GORACE=atexit_sleep_ms=0 "$PILOT_SIGNAL_STUB" -test.run='^TestPilotSignalStub$'
 }
 case "$1" in
+    ps)
+        [[ $2 == --format && $3 == *'{{.Image}}'* && $# == 3 ]]
+        printf 'ps\n' >> "$CALL_LOG.monitor"
+        if [[ -n ${FOREIGN_PROMETHEUS:-} ]]; then printf 'prom/prometheus:v3.16.0\n'; fi
+        if [[ -n ${FOREIGN_IMAGE:-} ]]; then printf '%s\n' "$FOREIGN_IMAGE"; fi
+        case ${MONITORING:-} in
+            prometheus|grafana) printf 'custom-image %s\n' "$MONITORING" ;;
+            error) exit 76 ;;
+        esac
+        ;;
     compose)
         [[ $2 == -f && $3 == */deploy/compose.yaml ]]
         root=${3%/deploy/compose.yaml}
@@ -715,7 +942,8 @@ case "$1" in
                         printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":0},"measured_successful_requests":{"count":0},"dropped_iterations{scenario:measure}":{"count":0}}}' > "$out"
                         exit 0
                     fi
-                    printf '%s\n' '{"metrics":{"http_reqs{scenario:measure}":{"count":100},"measured_successful_requests":{"count":100},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}' > "$out"
+                    successes=${SUCCESS_COUNT:-100}
+                    printf '{"metrics":{"http_reqs{scenario:measure}":{"count":%d},"measured_successful_requests":{"count":%d},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3},"measured_successful_requests{class:light}":{"count":%d},"measured_successful_requests{class:cpu}":{"count":0},"measured_successful_requests{class:io}":{"count":0},"measured_success_duration{class:light}":{"avg":1.5,"p(50)":1,"p(95)":2,"p(99)":3}}}\n' "$successes" "$successes" "$successes" > "$out"
                     /bin/sleep 0.25
                     touch "$CALL_LOG.measure"
                     printf 'measure_start\n' >&2

@@ -3,8 +3,14 @@ set -eu
 export LC_ALL=C
 
 fail() { printf '%s\n' "$*" >&2; exit "${2:-2}"; }
+if [[ ${2-} == pb24 ]]; then
+    prefix=$1
+    shift 2
+    root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+    exec python3 "$root/experiments/analysis/pb24.py" climb "$prefix" "$@"
+fi
 [[ $# == 2 && $1 =~ ^[a-z0-9][a-z0-9-]*$ && ( $2 == three || $2 == two ) ]] ||
-    fail 'Usage: experiments/climb.sh <prefix> <three|two>'
+    fail 'Usage: experiments/climb.sh <prefix> <three|two> or <prefix> pb24 --help'
 
 prefix=$1
 mode=$2

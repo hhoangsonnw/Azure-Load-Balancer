@@ -34,6 +34,7 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `WARMUP` defaults to `30s` and must be a whole number of seconds written `<n>s` from 30s to 60s (NFR-02).
 - `POLICY` defaults to `rr`.
 - `SEED` defaults to `1`.
+- `MIX` defaults to `light`. Use `cpu` or `io` for a single class, or `e04` for the seeded three-class mix.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
 - `PROXY_CONFIG` defaults to `config/proxy.compose.json`. `WORKER_CONFIG` defaults to `config/worker.json` and applies to all three workers. Both paths must identify existing repository-relative files under `config/`, including after symlink resolution. Compose mounts them read-only and the pilot hashes their contents.
 - `FAULTS` defaults to empty. Set it to comma-separated `worker<1|2|3>:<on>:<off>` windows. Use non-negative decimal seconds below `DURATION`, `start` to activate after the lab is ready and before k6 starts, or `end` to deactivate after measurement. Each off time must follow its on time, and windows on the same worker cannot overlap. Each named service must match one backend URL in the proxy config. The pilot validates the paths and schedule before starting Docker.
@@ -84,14 +85,16 @@ The runner fixes `MIX=e04`, `TARGET=http://proxy:8080`, `WEAK=none`, and `WARMUP
 Outputs are saved to a run folder and appended to a summary table (NFR-03, AC-17):
 
 - Folder `results/raw/<name>/` (replaces flat `results/raw/<name>-*.json` for new runs; existing `pb13-*.json` and `pb16-*.json` stay in place):
-  - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`); `started_at` is taken just before k6 starts.
+  - `env.json`: the PB-16 environment record plus `git_commit`, `config_hash`, `scenario`, and per-container `nano_cpus`, `cpu_quota`, and `cpu_period` (from `docker inspect`). `started_at` and `ended_at` bracket k6, including warm-up.
     The `load` object always records `faults`, `proxy_config`, and `worker_config` as strings so the pilot's inputs can be reused.
   - `summary.json`: k6 `--summary-export` (raw k6 output).
   - `k6.log`: the full k6 console output (raw k6 output), still shown on the terminal.
   - `k6_cpu.log`: one k6 CPU sample per line, percent as `docker stats` prints it (100 = one CPU), measured phase only.
+  - `k6_cpu.log.times`: one UTC timestamp per k6 CPU sample.
   - `services.log`: `docker compose logs --no-color --timestamps` of proxy and the three workers before teardown (the event log).
   - `events.jsonl`: run boundaries and observed workload faults merged by time with proxy health events in sequence order, including with passive health off and `FAULTS` empty.
   - `checks.json`: `generator_cpu_samples`, `generator_cpu_mean_pct`, `generator_cpu_peak_pct`, `generator_cpu_limit_pct`, `dropped_share`, `fallback_rate`, `fallback_flag`, `run_valid`, and `invalid_reasons` (list); unmeasured values are `unavailable`.
+    `class_latency` has count, mean, P50, P95, and P99 in milliseconds for successful measured requests of each class. `worker_cpu_cores` averages each worker's CPU usage between measured-phase Docker stats snapshots.
   - `fallback.json` for HALB runs targeting the proxy: start and end measured-phase snapshots of routing decisions and fallback choices.
 - Table `results/runs.csv`: header has exactly these 25 fields in this order, one row appended per run in which k6 was started (including failed and signal-interrupted runs; a failure before k6 starts writes no row):
   `run_id,utc_start,location,scenario,seed,policy,ingress,cpu_limits,offered_rps,attempts,successes,dropped,p50_ms,p95_ms,p99_ms,cpu_sd,fallback_rate,credits_min,detection_s,repair_s,cost_usd,run_valid,invalid_reason,git_commit,config_hash`
@@ -120,6 +123,8 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - Generator CPU: ANY sample > 80% of k6's CPUs, limit = 80 * number of CPUs in k6's applied cpuset (160 for "0,1"; exactly 160 is valid) (NFR-01).
   - No generator CPU sample at all (not measured).
   - CPU sampling failed while measuring, even if earlier samples were captured.
+  - A measured-phase CPU sample gap exceeds 10 seconds, including from measurement start to the first sample and from the last sample to measurement end.
+  - The Mac entered sleep while k6 ran, or the `pmset -g log` check failed. The pilot holds a `caffeinate` assertion through cleanup.
   - Dropped share: `dropped / (attempts + dropped) > 0.01` (exactly 1% is valid; compared with integers) (NFR-01).
   - k6 exit code not 0 (includes exit 99 when fewer than 10,000 successful requests were recorded in measurement).
   - Lab check failed (the PB-16 checks: a service not running, a container missing, an empty cpuset).
@@ -291,3 +296,108 @@ requires exactly one commit across valid attempts and consistent hashes per
 proxy and worker config pair for an overall `PASS`.
 The scorer also requires `load.target` to be `http://proxy:8080` and `load.weak`
 to be `none` on valid attempts.
+
+## PB-24 calibration
+
+Analyze the archived campaign from the repository root.
+
+```sh
+python3 experiments/analysis/pb24.py values --prefix pb24 --stage-prefix lrt=pb24r1000
+```
+
+Preview the collection stages with
+`python3 experiments/analysis/pb24.py run all --dry-run`. Climb attempts and the
+sweep rate depend on earlier results. Collect runs on one commit with clean
+run inputs in `cmd/`, `internal/`,
+`config/`, `deploy/`, `experiments/`, `go.mod`, and `go.sum`. Keep the Mac on AC
+power with the lid open. The driver waits for a 1-minute load below 6 before
+each pilot. The pilot exits 2 before lab setup if monitoring is running or its
+status is unknown. Keep one `caffeinate -is` assertion across the campaign,
+including waits between pilots and stages.
+
+The archived campaign used the `cost` and `rate-check` stages of
+[`2026-12-08-pb24-cost-runs.py`](../docs/research/2026-12-08-pb24-cost-runs.py)
+at the reviewed commit `3b067b7`. For a fresh sweep, `run lrt` uses 200 VUs at 25% of the
+sustainable E04 pool rate, rounded down (1,000 requests/s for the campaign).
+Idle and reference use 50 VUs. The earlier `pb24-lrt-*` and
+`pb24v200-lrt-*` sweeps were rejected.
+
+CPU costs measure CPU seconds per successful request at 150 requests/s,
+relative to light, after subtracting the idle workers' background CPU.
+`values` rechecks the load parameters, record identity, success counts,
+throttling, and CPU readings. It uses the first accepted attempt in each
+class and block, requires all five blocks, and rounds the median block ratio
+half up with a minimum of 1. Use `--stage-prefix cpucost=PREFIX` to select a
+complete rerun. The old per-class climbs remain archived. If records for
+`PREFIX-cpurate-*` are present, the output includes the diagnostic
+comparisons at 1,000 requests/s. At higher load, light and I/O use less CPU
+per request, increasing the relative cost of CPU requests.
+
+PB-24 climbs test 100, 1100, 2100 requests/s and so on until a step fails.
+If the first step fails, there is no sustainable rate. Otherwise, resume at
+the last passing rate plus 100 and climb in steps of 100 until a step fails or
+the failed coarse rate would be reached. At either spacing, a first-attempt
+failure triggers both retries and the step needs two passes out of three.
+The highest passing rate is the last step below the knee. The lowest failing
+rate is the final step for knee, host network, non-load and lower-bound checks.
+
+Use a fresh prefix for a campaign. The driver refuses existing run names. Any
+non-load invalid reason or host network error in the final step requires a
+new climb name. To retry one climb on the campaign's commit, give the
+command from the stage's `--dry-run` preview a fresh prefix and pass it to
+`values`.
+
+```sh
+experiments/climb.sh pb24-retry-worker-weak pb24 --mix e04 --target worker1 --weak a \
+  --vus 200 --proxy-config config/pb50/proxy-f5-c2000.json
+python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix worker-weak=pb24-retry --stage-prefix lrt=pb24r1000
+```
+
+If you retry the pool E04 climb, pass its `--climb-prefix pool-e04=…` to
+`run lrt` as well. Use `--stage-prefix STAGE=PREFIX` in `run` and `values`
+to select a rerun of just `idle`, `reference` or `lrt`. A new idle run
+requires a fresh knee climb that records that idle run's ID. For example,
+rerun idle and knee and use the existing runs for the remaining stages.
+
+```sh
+caffeinate -is python3 experiments/analysis/pb24.py run idle --stage-prefix idle=pb24-retry
+caffeinate -is python3 experiments/analysis/pb24.py run knee --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
+python3 experiments/analysis/pb24.py values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry --stage-prefix lrt=pb24r1000
+```
+
+A final-step generator CPU reading over its limit makes a climb a lower
+bound. E05 requires every failing run at the final step to show worker1 at
+or above 95% of its CPU limit (0.95 cores unweakened, 0.475 cores weakened)
+and generator peak CPU within its limit. If either climb lacks that evidence,
+`values` reports the rate as a lower bound and derives no E05 load.
+On the knee climb, failing final-step runs with drops still require the
+owner's saturation judgment if the run did not exceed the latency knee or
+its dropped share exceeded 1%. Use `--saturation pb24-knee=saturated` or
+`--saturation pb24-knee=unsaturated`.
+
+Concurrent capacity averages the units from every passing run at the last
+step below the knee, then rounds the result. The PB-56
+`ignore_request_class` values use those same runs with a cost of 10 for
+each class and a shared E04-weighted average of the rounded class reference
+latencies. If 0.1 and 0.5 tie for the lowest LRT median P95 ahead of 0.2, use the owner's
+`--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
+
+### Frozen configurations
+
+Evaluation runs use these files in `config/frozen/`, each with `config/worker.json`.
+`TestFrozenConfig` fails if any of them changes. `pilot.sh` defaults to the lab
+config, which holds early guesses, so set `PROXY_CONFIG` for every evaluation run.
+
+| File | Use |
+| ---- | --- |
+| `proxy.json` | `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` with equal workers. |
+| `proxy-weak-a.json` | The same six policies with the weak worker (`WEAK=a`); adds `wrr` weights 8, 17, 17. |
+| `proxy-lrt-decay.json` | `lrt-decay`, with or without the weak worker. |
+| `proxy-passive-off.json`, `proxy-weak-a-passive-off.json`, `proxy-lrt-decay-passive-off.json` | Matched runs without passive health. |
+| `proxy-halb-fixed-weights.json`, `proxy-halb-ignore-class.json`, `proxy-halb-score-all.json` | HALB ablations. |
+| `proxy-halb-error-off.json`, `proxy-halb-error-off-passive-off.json` | HALB without error awareness, with and without passive health. |
+
+The measured values and their run IDs are in
+[`2026-12-08-pb24-values.json`](../docs/research/2026-12-08-pb24-values.json).
+The E04 load and VU number for evaluation are open questions (OQ-125, OQ-126).
+
