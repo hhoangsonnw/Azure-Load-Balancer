@@ -1134,10 +1134,10 @@ class PB24Tests(unittest.TestCase):
             pb24.run_stage(records, "reference", "case", {}, dry_run=False)
         self.assertFalse(records.calls)
 
-    def amend_stage(self, records, stage, *, dry_run=False):
+    def amend_stage(self, records, stage, *, dry_run=False, prefix="amend"):
         output = io.StringIO()
         with patch.object(pb24, "clean_commit", return_value="abc"), contextlib.redirect_stdout(output):
-            pb24.run_stage(records, stage, "amend", {}, dry_run=dry_run)
+            pb24.run_stage(records, stage, prefix, {}, dry_run=dry_run)
         return output.getvalue()
 
     def amend_report(self, records):
@@ -1328,6 +1328,175 @@ class PB24Tests(unittest.TestCase):
         self.assertIn("-r5", preview)
         self.assertEqual(records.calls, [])
         self.assertEqual(list(records.results.iterdir()), [])
+
+    def test_second_adversarial_1_retries_and_independent_medians_at_the_boundaries(self):
+        # Tuple entries are the (successful count, mean ms) for light, CPU and IO.
+        measurements = (
+            ((6000, 3), (2000, 3.5), (2000, 2)),
+            ((5000, 4.222), (2000, 4), (3890, 1)),
+            ((6000, 1), (2000, 5), (2000, 2)),
+            ((6000, 3), (2000, 4.5), (2000, 4)),
+            ((6000, 3), (2000, 4.5), (2000, 20)),
+        )
+        sample_names = ["amend-knee-f-1200", *(f"amend-knee-f-1200-r{i}" for i in range(2, 6))]
+
+        def outcome(name, env):
+            rate = int(env["RATE"])
+            stats = latencies(10)
+            if rate == 1300:
+                stats["cpu"]["p95_ms"] = 20 if name.endswith("-r2") else 21
+            if rate != 1200:
+                return {"class_latency": stats}
+            index = sample_names.index(name)
+            for cls, (count, mean) in zip(pb24.CLASSES, measurements[index]):
+                stats[cls].update(count=count, mean_ms=mean)
+            stats["io"]["p95_ms"] = 35
+            stats["cpu"]["p95_ms"] = 21 if index == 0 else 20
+            return {"class_latency": stats, "successes": 10890 if index == 1 else 10000,
+                    "attempts": 11000 if index == 1 else 10101}
+
+        records = self.lab(outcome)
+        output = self.amend_stage(records, "amend-capacity-second")
+        collected = json.loads(output[output.index("{"):])
+        self.assertEqual([name for name, _ in records.calls], [
+            "amend-idle-f", "amend-knee-f-1100", *sample_names[:3],
+            "amend-knee-f-1300", "amend-knee-f-1300-r2", "amend-knee-f-1300-r3", *sample_names[3:],
+        ])
+        self.assertEqual(collected, self.second_capacity_report(records))
+        self.assertEqual(collected["status"], "accepted")
+        self.assertEqual(collected["runs"], sample_names)
+        self.assertEqual(collected["knee_runs"], ["amend-knee-f-1300", "amend-knee-f-1300-r3"])
+        self.assertEqual(collected["per_run_units"], [2, 137 / 60, 2.5, 152 / 60, 184 / 60])
+        # Weighted work's median is r3 (2.5); equal-cost work's median is r2 (5.5).
+        self.assertEqual((collected["units"], collected["ignore_class_units"]), (3, 6))
+
+    def test_second_adversarial_1_invalid_crossings_do_not_confirm_a_knee(self):
+        def outcome(name, env):
+            if env["RATE"] == "1200":
+                return {"class_latency": latencies(21), "valid": not name.endswith(("-r2", "-r3")),
+                        "invalid_reason": "k6 exit code 99"}
+            return {"class_latency": latencies(10)}
+
+        records = self.lab(outcome)
+        self.amend_stage(records, "amend-capacity-second")
+        capacity = self.second_capacity_report(records)
+        self.assertEqual(capacity["status"], "no knee")
+        self.assertEqual(capacity["knee_runs"], ["amend-knee-f-1200"])
+        self.assertIsNone(capacity["units"])
+        self.assertEqual(capacity["declared_limit_units"], 7)
+        self.assertEqual([env["RATE"] for _, env in records.calls], ["20", "1100", "1200", "1200", "1200"])
+
+    def test_second_adversarial_2_and_6_same_prefix_reports_are_independent(self):
+        first = self.amend_capacity_lab()
+        second = self.second_capacity_lab(knee=1300)
+
+        def outcome(name, env):
+            if name.startswith("amend-pool-e04-"):
+                return {"successes": 9999 if int(env["RATE"]) >= 4100 else 10500}
+            if name == "amend-idle-f" or name.startswith("amend-knee-f-"):
+                return second.outcome(name, env)
+            return first.outcome(name, env)
+
+        records = self.lab(outcome)
+        self.amend_stage(records, "amend-capacity")
+        self.amend_stage(records, "amend-pool")
+        original = self.amend_report(records)
+        self.assertEqual(original["capacity"]["status"], "accepted")
+        self.assertEqual(original["e04_pool"]["offered_rps"], 2000)
+        self.amend_stage(records, "amend-capacity-second")
+        self.assertEqual(self.amend_report(records), original)
+        capacity = self.second_capacity_report(records)
+        self.assertEqual(capacity["status"], "accepted")
+        self.assertEqual(capacity["runs"][0], "amend-knee-f-1200")
+        (records.results / "amend-idle" / "env.json").write_text("{")
+        self.assertEqual(self.second_capacity_report(records), capacity)
+
+    def test_second_adversarial_3_partial_archive_refused_even_with_a_complete_climb(self):
+        records = self.second_capacity_lab()
+        self.amend_stage(records, "amend-capacity-second")
+        self.assertEqual(self.second_capacity_report(records)["status"], "accepted")
+        for path, diagnostic in (
+            (records.results / "amend-knee-f-top-up.log", "completed top-up log"),
+            (records.results / "amend-knee-f-1100-r5" / "checks.json", "checks.json"),
+        ):
+            with self.subTest(path=path.name):
+                backup = path.with_suffix(".bak")
+                path.rename(backup)
+                try:
+                    capacity = self.second_capacity_report(records, refused=True)
+                    self.assertEqual(capacity["status"], "refused")
+                    self.assertIn(diagnostic, capacity["reason"])
+                    self.assertIsNone(capacity["units"])
+                finally:
+                    backup.rename(path)
+
+    def test_second_adversarial_4_same_prefix_refuses_to_collect_again(self):
+        records = self.second_capacity_lab()
+        self.amend_stage(records, "amend-capacity-second")
+        calls = records.calls.copy()
+        report = self.second_capacity_report(records)
+        with self.assertRaisesRegex(FileExistsError, "refusing existing run amend-idle-f"):
+            self.amend_stage(records, "amend-capacity-second")
+        self.assertEqual(records.calls, calls)
+        self.assertEqual(self.second_capacity_report(records), report)
+
+    def test_second_adversarial_4_different_prefix_must_not_enable_a_third_attempt(self):
+        records = self.second_capacity_lab(knee=1100)
+        self.amend_stage(records, "amend-capacity-second")
+        self.assertEqual(self.second_capacity_report(records)["status"], "no knee")
+        records.outcome = self.second_capacity_lab().outcome
+        calls_before = len(records.calls)
+        try:
+            result = self.amend_stage(records, "amend-capacity-second", prefix="another")
+        except (FileExistsError, ValueError) as error:
+            result = str(error)
+        started = len(records.calls) - calls_before
+        if started:
+            report = result[result.index("{"):] if "{" in result else result
+            self.fail(f"Section F ran again using --prefix another: started {started} pilots\n{report}")
+
+    def test_second_adversarial_5_marker_write_error_must_leave_a_replayable_result(self):
+        records = self.second_capacity_lab(slow=(1,))
+        marker = records.results / "amend-knee-f-top-up.log"
+        final_run = records.results / "amend-knee-f-1100-r5"
+        original_open = Path.open
+
+        def open_path(path, mode="r", *args, **kwargs):
+            if path == marker and mode == "x" and final_run.is_dir():
+                raise OSError("injected completion log write failure")
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", open_path):
+            try:
+                self.amend_stage(records, "amend-capacity-second")
+            except OSError as error:
+                self.assertIn("injected completion log write failure", str(error))
+        self.assertEqual([name for name, _ in records.calls[-2:]],
+                         ["amend-knee-f-1100-r4", "amend-knee-f-1100-r5"])
+        self.assertTrue((final_run / "checks.json").is_file())
+        with self.assertRaises(FileExistsError):
+            self.amend_stage(records, "amend-capacity-second")
+        capacity = pb24.amend_values(records, "amend", second_attempt=True)["capacity"]
+        self.assertEqual(capacity["status"], "accepted", capacity.get("reason"))
+
+    def test_second_adversarial_5_can_replay_after_transient_read_error_after_top_ups(self):
+        records = self.second_capacity_lab(slow=(1,))
+        marker = records.results / "amend-knee-f-top-up.log"
+        final_checks = records.results / "amend-knee-f-1100-r5" / "checks.json"
+        original_read = Path.read_text
+
+        def read_path(path, *args, **kwargs):
+            if path == final_checks and marker.is_file():
+                raise OSError("injected post-collection read failure")
+            return original_read(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", read_path):
+            try:
+                self.amend_stage(records, "amend-capacity-second")
+            except OSError as error:
+                self.assertIn("injected post-collection read failure", str(error))
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.second_capacity_report(records)["status"], "accepted")
 
     def amend_capacity_lab(self, *, knee=1200, above=3, top_up=None):
         def outcome(name, env):
