@@ -1,5 +1,6 @@
 """Run and score the PB-24 pilot calibration stages."""
 import argparse
+from copy import copy
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
@@ -650,7 +651,7 @@ def second_attempt_report(result):
         result.update(declared_limit_units=7, declared_limit_confirmed=False)
     return dict(result, second_attempt_after_first_result=True,
                 first_attempt={"status": "no accepted value", "evidence": "EV-217",
-                               "per_run_units_approx": [24, 25, 38.5]})
+                               "per_run_units_approx": [25.19, 23.82, 38.50]})
 
 
 def amend_capacity(records, name, idle_name, idle, replay, config_hashes, *, collect, second=False):
@@ -669,15 +670,6 @@ def amend_capacity(records, name, idle_name, idle, replay, config_hashes, *, col
     if collect:
         for attempt in names[1 if len(passing) == 1 else 3:]:
             records.pilot(attempt, env)
-    if second:
-        # The last pilot can archive its record before the driver receives an interrupt.
-        top_up_log = records.results / f"{name}-top-up.log"
-        completed = "completed=" + ",".join(names) + "\n"
-        if collect:
-            with top_up_log.open("x") as log:
-                log.write(completed)
-        elif not top_up_log.is_file() or top_up_log.read_text() != completed:
-            raise ValueError(f"{name}: missing or inconsistent completed top-up log")
     runs = [records.read(attempt, env, config_hashes=config_hashes) for attempt in names]
     costs = dict(zip(CLASSES, (1, 14, 1)))
     work, failures, cpu_failures = [], [], []
@@ -775,8 +767,17 @@ def run_amend_stage(records, stage, prefix, dry_run):
         second_climb = climb_names.pop(SECOND_CAPACITY)
         if stage == SECOND_CAPACITY:
             idle_name = f"{prefix}-{SECOND_IDLE}"
+            log_suffix = f"-{AMEND_CLIMBS[SECOND_CAPACITY][0]}-climb.log"
+            archived = copy(records)
+            for log in sorted(records.results.glob(f"*{log_suffix}")):
+                archived_prefix = log.name.removesuffix(log_suffix)
+                archived.commit = None
+                status = amend_values(archived, archived_prefix, second_attempt=True)["capacity"]["status"]
+                if status in ("accepted", "no knee", "no accepted value"):
+                    raise FileExistsError(f"refusing existing run {archived_prefix}-{SECOND_IDLE}: "
+                                          f"section F for prefix {archived_prefix} completed with status {status}")
             require_campaign_commit(records, {idle_name, second_climb})
-            records.refuse_existing((idle_name, f"{second_climb}-top-up.log"), (second_climb,), attempt_count=5)
+            records.refuse_existing((idle_name,), (second_climb,), attempt_count=5)
         else:
             require_campaign_commit(records, {idle_name, *climb_names.values()})
             records.refuse_existing((idle_name,) if stage == "amend-capacity" else (), (climb_names[stage],))
@@ -790,8 +791,7 @@ def run_amend_stage(records, stage, prefix, dry_run):
 def amend_values(records, prefix, *, second_attempt=False):
     if second_attempt:
         name = f"{prefix}-{AMEND_CLIMBS[SECOND_CAPACITY][0]}"
-        existing = records.existing_run((f"{prefix}-{SECOND_IDLE}", f"{name}-top-up.log"),
-                                        (name,), attempt_count=5)
+        existing = records.existing_run((f"{prefix}-{SECOND_IDLE}",), (name,), attempt_count=5)
         if not existing:
             result = capacity_report("not collected", reason=f"{prefix}: no second-attempt runs collected")
         else:

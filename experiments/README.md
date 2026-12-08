@@ -437,11 +437,13 @@ fill the remaining names through `-r5`. All five runs must be valid, record
 at least 10,000 successes and reach 99% success. At least four must meet the
 CPU P95 limit, and at least four values must fall within 20% of their median.
 Report that median and the median with equal class costs, both rounded half up.
-The top-up log records completion so an interrupted collection is refused.
+The five complete run records are required for replay below a confirmed knee.
 
-The report includes the result of the first attempt. If the second attempt
-finds no knee or yields no accepted value, report the frozen capacity of 7
-as an unconfirmed declared limit. Section F is the final capacity attempt.
+The report includes the first attempt's values in run order (25.19, 23.82,
+38.50 units). If the second attempt finds no knee or yields no accepted value,
+report the frozen capacity of 7 as an unconfirmed declared limit. An accepted
+result, no knee, or no accepted value under any prefix blocks further Section F
+collection before the idle run. A refused replay permits a fresh prefix.
 
 ### Frozen configurations
 
