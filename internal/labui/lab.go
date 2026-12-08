@@ -3,6 +3,7 @@ package labui
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -276,19 +277,37 @@ func (l *lab) workerSettings(c container) settings {
 	return settings{}
 }
 
-func (l *lab) directory() (string, error) {
-	dir := filepath.Join(l.root, ".labui")
-	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
+func (l *lab) directory() (*os.Root, error) {
+	path := filepath.Join(l.root, ".labui")
+	if err := os.Mkdir(path, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
 	}
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.IsDir() {
-		return "", errors.New(".labui must be a directory in this checkout")
+		return nil, errors.New(".labui must be a directory in this checkout")
+	}
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	if err != nil || !os.SameFile(opened, info) {
+		dir.Close()
+		return nil, errors.New(".labui changed while opening generated settings")
 	}
 	return dir, nil
+}
+
+func checkDirectory(dir *os.Root) error {
+	info, err := os.Lstat(dir.Name())
+	opened, statErr := dir.Stat(".")
+	if err != nil || statErr != nil || !os.SameFile(info, opened) {
+		return errors.New(".labui changed while generating settings")
+	}
+	return nil
 }
 
 func (l *lab) writeSettings(s settings) (string, error) {
@@ -303,6 +322,7 @@ func (l *lab) writeSettings(s settings) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer dir.Close()
 	base, err := os.ReadFile(filepath.Join(l.root, "config/worker.json"))
 	if err != nil {
 		return "", err
@@ -320,18 +340,22 @@ func (l *lab) writeSettings(s settings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info, err := os.Lstat(path); err == nil {
+	if err := checkDirectory(dir); err != nil {
+		return "", err
+	}
+	name := filepath.Base(path)
+	if info, err := dir.Lstat(name); err == nil {
 		if !info.Mode().IsRegular() {
 			return "", errors.New("The worker settings path is occupied.")
 		}
-		existing, err := os.ReadFile(path)
+		existing, err := dir.ReadFile(name)
 		if err != nil {
 			return "", err
 		}
 		if !bytes.Equal(existing, data) {
 			return "", errors.New("The worker settings file has unexpected content.")
 		}
-		return path, nil
+		return path, checkDirectory(dir)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -341,20 +365,23 @@ func (l *lab) writeSettings(s settings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp)
-	return path, os.Link(tmp, path)
+	defer dir.Remove(tmp)
+	if err := dir.Link(tmp, name); err != nil {
+		return "", err
+	}
+	return path, checkDirectory(dir)
 }
 
-func writeTemp(dir string, data []byte) (string, error) {
-	tmp, err := os.CreateTemp(dir, "write-*.json")
+func writeTemp(dir *os.Root, data []byte) (string, error) {
+	name := "write-" + rand.Text() + ".json"
+	tmp, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
-	name := tmp.Name()
 	_, writeErr := tmp.Write(data)
 	modeErr := tmp.Chmod(0o644)
 	if err := errors.Join(writeErr, modeErr, tmp.Close()); err != nil {
-		_ = os.Remove(name)
+		_ = dir.Remove(name)
 		return "", err
 	}
 	return name, nil
@@ -379,6 +406,13 @@ func (l *lab) writeOverride(service, source, target string, option overrideServi
 	if err != nil {
 		return "", err
 	}
+	defer dir.Close()
+	name := service + ".override.json"
+	if info, err := dir.Lstat(name); err == nil && !info.Mode().IsRegular() {
+		return "", errors.New("The Compose override path is occupied.")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
 	option.Volumes = []bindMount{{
 		Type: "bind", Source: strings.ReplaceAll(source, "$", "$$"), Target: target,
 		ReadOnly: true, Bind: json.RawMessage(`{"create_host_path":false}`),
@@ -391,9 +425,11 @@ func (l *lab) writeOverride(service, source, target string, option overrideServi
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp)
-	path := filepath.Join(dir, service+".override.json")
-	return path, os.Rename(tmp, path)
+	defer dir.Remove(tmp)
+	if err := dir.Rename(tmp, name); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir.Name(), name), checkDirectory(dir)
 }
 
 func frozenConfig(policy string, passive bool) string {

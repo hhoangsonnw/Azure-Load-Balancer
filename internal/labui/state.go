@@ -355,7 +355,10 @@ func (l *lab) readLogs(ctx context.Context, service string, c container, old log
 	for raw := range strings.Lines(string(data)) {
 		ts, text, ok := strings.Cut(strings.TrimSuffix(raw, "\n"), " ")
 		when, err := time.Parse(time.RFC3339Nano, ts)
-		if !ok || err != nil || when.Before(old.since) {
+		if !ok || err != nil {
+			return old, nil, fmt.Errorf("Docker returned a log line without a valid timestamp for %s", service)
+		}
+		if when.Before(old.since) {
 			continue
 		}
 		if when.Equal(old.since) {
@@ -389,16 +392,23 @@ func (l *lab) workerLogs(ctx context.Context, name string, c container, old logS
 		case "readiness fault set=false":
 			next.notReady, text = false, "Readiness fault cleared"
 		default:
+			if strings.HasPrefix(line.text, "readiness fault set=") {
+				return old, nil, fmt.Errorf("Docker returned an unreadable readiness log for %s", name)
+			}
+			if !strings.HasPrefix(strings.TrimSpace(line.text), "{") {
+				continue
+			}
 			var entry struct{ Event string }
-			if json.Unmarshal([]byte(line.text), &entry) == nil {
-				switch entry.Event {
-				case "workload_fault_activate":
-					next.active, text = true, "Workload fault activated"
-				case "workload_fault_deactivate":
-					next.active, text = false, "Workload fault deactivated"
-				case "workload_fault_burst_used_up":
-					text = "Workload fault burst used up"
-				}
+			if err := json.Unmarshal([]byte(line.text), &entry); err != nil {
+				return old, nil, fmt.Errorf("Docker returned an unreadable structured log for %s: %w", name, err)
+			}
+			switch entry.Event {
+			case "workload_fault_activate":
+				next.active, text = true, "Workload fault activated"
+			case "workload_fault_deactivate":
+				next.active, text = false, "Workload fault deactivated"
+			case "workload_fault_burst_used_up":
+				text = "Workload fault burst used up"
 			}
 		}
 		if text != "" {

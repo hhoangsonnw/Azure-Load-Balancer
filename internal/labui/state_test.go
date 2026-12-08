@@ -68,7 +68,9 @@ func TestLabUIStateShape(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := Server{hostPort: "18090", current: tc.state}
 			w := httptest.NewRecorder()
-			s.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:18090/api/state", nil))
+			r := httptest.NewRequest("GET", "/api/state", nil)
+			r.Host = "localhost:18090"
+			s.ServeHTTP(w, r)
 			var compact bytes.Buffer
 			if err := json.Compact(&compact, []byte(tc.golden)); err != nil {
 				t.Fatal(err)

@@ -15,8 +15,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
 )
 
 func TestLabUIAdversarialDeathDuringMutation(t *testing.T) {
@@ -111,8 +109,8 @@ func TestLabUIAdversarialDeathDuringMutation(t *testing.T) {
 				if err := cmd.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != sig {
 					t.Fatalf("helper did not die from SIGKILL: %v", err)
 				}
-				if w := post(f.server, "retry", "{}"); w.Code != 200 {
-					t.Errorf("after helper death, the still-running fake Compose child owns the descriptor: %d %s", w.Code, w.Body)
+				if w := post(f.server, "retry", "{}"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "lab is locked by lab UI") {
+					t.Errorf("retry should be refused while the fake Compose child owns the lock: %d %s", w.Code, w.Body)
 				}
 			} else {
 				awaitFile(t, filepath.Join(f.home, "traffic-canceled"))
@@ -158,14 +156,19 @@ func TestLabUIAdversarialUnreadableLogsDropCachedFields(t *testing.T) {
 	if got.NotReadySet == nil || !*got.NotReadySet || got.FaultActive == nil || !*got.FaultActive {
 		t.Fatalf("fixture did not record the active faults: %+v", got)
 	}
-	for _, unavailable := range []string{"failed docker logs", "unreadable timestamp on successful read"} {
-		t.Run(unavailable, func(t *testing.T) {
-			if unavailable == "failed docker logs" {
+	for _, tc := range []struct{ name, logs string }{
+		{"failed docker logs", ""},
+		{"unreadable timestamp on successful read", "invalid-time readiness fault set=false\ninvalid-time {\"Event\":\"workload_fault_deactivate\"}\n"},
+		{"unreadable readiness event", "2026-12-08T10:00:03Z readiness fault set=\n"},
+		{"unreadable workload event", "2026-12-08T10:00:03Z {\"Event\":\"workload_fault_deactivate\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.logs == "" {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				put(t, path, "invalid-time readiness fault set=false\ninvalid-time {\"Event\":\"workload_fault_deactivate\"}\n")
+				put(t, path, tc.logs)
 			}
 			s.sample(t.Context())
 			got := s.current.Workers[0]
@@ -249,6 +252,27 @@ func TestLabUIAdversarialGeneratedSettingsStayInCheckoutScratch(t *testing.T) {
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(frozen, "target.json")
+	put(t, target, "original")
+	for _, tc := range []struct{ name, operation, body, errorText string }{
+		{"proxy.override.json", "proxy", `{"policy":"rr","passive":false}`, "Compose override path is occupied"},
+		{"worker-slow-1.json", "fault", `{"worker":"worker1","fault":"slow","delay_ms":1}`, "worker settings path is occupied"},
+	} {
+		name := filepath.Join(dir, tc.name)
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
+		assertOperation(t, s, tc.operation, tc.body, 409, tc.errorText)
+		if link, err := os.Readlink(name); err != nil || link != target || read(t, target) != "original" {
+			t.Fatalf("refused operation changed the symlink or its target: %q, %v", link, err)
+		}
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	source := filepath.Join(f.root, "config/worker.json")
 	if err := os.Remove(source); err != nil {
 		t.Fatal(err)
@@ -297,7 +321,9 @@ func TestLabUIAdversarialGeneratedSettingsStayInCheckoutScratch(t *testing.T) {
 	if err := input.Close(); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	if status := <-done; status != http.StatusConflict {
+		t.Errorf("fault request returned %d after .labui was replaced", status)
+	}
 	entries, err := os.ReadDir(frozen)
 	if err != nil {
 		t.Fatal(err)

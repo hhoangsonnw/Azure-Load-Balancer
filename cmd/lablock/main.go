@@ -11,8 +11,15 @@ import (
 )
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == "verify" {
+		path, err := lablock.Path()
+		if err != nil {
+			return err
+		}
+		return lablock.Verify(path)
+	}
 	if len(args) < 4 || args[0] != "exec" || args[1] == "" || args[2] != "--" {
-		return errors.New("usage: lablock exec <kind> -- <command> [args...]")
+		return errors.New("usage: lablock verify | lablock exec <kind> -- <command> [args...]")
 	}
 	checkout := os.Getenv("CLOUDADAPT_LAB_LOCK_CHECKOUT")
 	if checkout == "" {

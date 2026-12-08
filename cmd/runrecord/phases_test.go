@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -42,7 +44,7 @@ func TestFaultPhases(t *testing.T) {
 				var signals []string
 				var signalReturns []time.Time
 				var once bool
-				err := runPhases(ctx, plan, path, &tape, func() error {
+				err := runPhases(ctx, plan, path, &tape, func() bool { return false }, func() error {
 					if !slices.Equal(signals, []string{"worker1:ALRM"}) {
 						t.Fatalf("signals before k6 = %v", signals)
 					}
@@ -117,5 +119,66 @@ func TestFaultPhases(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestFaultPhasesOrphanBeforeStart(t *testing.T) {
+	if dir := os.Getenv("CLOUDADAPT_TEST_ORPHAN_PHASES"); dir != "" {
+		if err := capturePhases(filepath.Join(dir, "plan"), filepath.Join(dir, "k6.log"),
+			filepath.Join(dir, "journal"), filepath.Join(dir, "ready")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "finished"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	plan, err := json.Marshal(runrecord.FaultPlan{
+		Duration: time.Second,
+		Windows:  []runrecord.FaultWindow{{Service: "worker1", Off: time.Second}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plan"), plan, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pilot := exec.CommandContext(t.Context(), "/bin/bash", "-c", `CLOUDADAPT_PILOT_PID=$$ "$@" & wait`,
+		"pilot", os.Args[0], "-test.run=^TestFaultPhasesOrphanBeforeStart$")
+	pilot.Env = append(os.Environ(), "CLOUDADAPT_TEST_ORPHAN_PHASES="+dir,
+		"DOCKER_HOST=unix://"+filepath.Join(dir, "no-engine"), "DOCKER_CONTEXT=")
+	pilot.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := pilot.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Kill(-pilot.Process.Pid, syscall.SIGKILL)
+		_ = pilot.Wait()
+	}()
+	await := func(name string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return
+			} else if !errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+				t.Fatalf("waiting for %s: %v", name, err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	await("ready")
+	if _, err := os.Stat(filepath.Join(dir, "finished")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fault capture finished before the pilot died: %v", err)
+	}
+	if err := pilot.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = pilot.Wait()
+	await("finished")
+	journal, err := os.ReadFile(filepath.Join(dir, "journal"))
+	if err != nil || len(journal) != 0 {
+		t.Fatalf("orphan activated a fault before measurement: %q, %v", journal, err)
 	}
 }

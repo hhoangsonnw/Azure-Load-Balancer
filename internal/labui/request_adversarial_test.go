@@ -43,6 +43,8 @@ func TestLabUIAdversarialWireGuards(t *testing.T) {
 		{"preflight", "OPTIONS /api/worker", host + foreign + "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n", "", 405},
 		{"absolute-form foreign origin", "POST http://localhost:18090/api/worker", host + foreign + jsonContent, workerBody, 403},
 		{"absolute-form conflicting authority", "POST http://localhost:18090/api/worker", "Host: other.invalid:18090\r\n" + origin + jsonContent, workerBody, 400},
+		{"absolute-form same authority", "POST http://localhost:18090/api/worker", host + origin + jsonContent, workerBody, 400},
+		{"absolute-form GET", "GET http://localhost:18090/api/state", host, "", 400},
 		{"CONNECT authority-form", "CONNECT localhost:18090", host + origin, "", 405},
 		{"duplicate Host", "POST /api/worker", host + "Host: other.invalid:18090\r\n" + origin + jsonContent, workerBody, 400},
 		{"duplicate Origin", "POST /api/worker", host + origin + foreign + jsonContent, workerBody, 403},
@@ -125,7 +127,7 @@ func TestLabUIAdversarialRejectsUnlistedArgumentsAndPaths(t *testing.T) {
 }
 
 func TestLabUIAdversarialConcurrentRequests(t *testing.T) {
-	for _, action := range []string{"reset", "retry"} {
+	for _, action := range []string{"reset", "retry", "worker"} {
 		t.Run(action, func(t *testing.T) {
 			f := newFakeLab(t)
 			s := f.server
@@ -143,7 +145,11 @@ func TestLabUIAdversarialConcurrentRequests(t *testing.T) {
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(metricFixture))}, nil
 				})
 			} else {
-				body = `{"confirm":true}`
+				if action == "reset" {
+					body = `{"confirm":true}`
+				} else {
+					body = `{"worker":"worker1","action":"stop"}`
+				}
 				put(t, filepath.Join(f.home, "block"), "")
 			}
 			s.traffic.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
@@ -157,8 +163,11 @@ func TestLabUIAdversarialConcurrentRequests(t *testing.T) {
 				if w := <-done; w.Code != 200 {
 					t.Errorf("first %s returned %d: %s", action, w.Code, w.Body)
 				}
+				if got := s.traffic.read(); *got.Rate != 0 || *got.Sent != 0 {
+					t.Error("traffic ran after the active operation finished")
+				}
 			}()
-			if action == "reset" {
+			if action != "retry" {
 				awaitFile(t, filepath.Join(f.home, "blocked"))
 			} else {
 				select {
@@ -170,6 +179,13 @@ func TestLabUIAdversarialConcurrentRequests(t *testing.T) {
 			assertOperation(t, s, action, body, 409, "busy")
 			assertOperation(t, s, "worker", `{"worker":"worker1","action":"stop"}`, 409, "busy")
 			assertOperation(t, s, "traffic", `{"rate":200,"mix":"light"}`, 409, "busy")
+			s.mu.Lock()
+			pending := s.pendingTraffic
+			s.mu.Unlock()
+			if pending != nil {
+				t.Error("the refused traffic change was queued")
+			}
+			assertOperation(t, s, "traffic", `{"rate":0,"mix":"io"}`, 200, "updated")
 		})
 	}
 }

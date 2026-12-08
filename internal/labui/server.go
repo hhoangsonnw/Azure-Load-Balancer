@@ -119,6 +119,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		switch {
+		case !strings.HasPrefix(r.RequestURI, "/"):
+			replyError(w, http.StatusBadRequest, "Use an origin-form request target.")
 		case r.URL.Path == "/api/state":
 			s.mu.Lock()
 			out := s.current
@@ -242,6 +244,10 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 		replyError(w, http.StatusForbidden, "Invalid request origin.")
 		return
 	}
+	if !strings.HasPrefix(r.RequestURI, "/") {
+		replyError(w, http.StatusBadRequest, "Use an origin-form request target.")
+		return
+	}
 	if types := r.Header.Values("Content-Type"); len(types) != 1 || types[0] != "application/json" {
 		replyError(w, http.StatusUnsupportedMediaType, "Use application/json.")
 		return
@@ -263,13 +269,18 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case s.closing:
 		err = errors.New("The helper is shutting down.")
+	case op.path == "/api/traffic" && op.rate == 0:
+		s.pendingTraffic = nil
+		s.traffic.set(0, op.mix)
+		s.mu.Unlock()
+		replyOK(w, "Traffic updated.")
+		return
+	case s.current.Busy != "":
+		err = errors.New("busy")
 	case !s.current.Ownership.Held && op.path != "/api/retry":
 		err = errors.New(s.current.Ownership.Detail)
 	case op.path == "/api/traffic":
 		s.pendingTraffic = &op
-		if op.rate == 0 {
-			s.traffic.set(0, op.mix)
-		}
 		s.mu.Unlock()
 		if s.gate.TryLock() {
 			s.checkTraffic(r.Context())
@@ -284,8 +295,6 @@ func (s *Server) post(w http.ResponseWriter, r *http.Request) {
 			replyOK(w, "Traffic updated.")
 		}
 		return
-	case s.current.Busy != "":
-		err = errors.New("busy")
 	default:
 		s.current.Busy = strings.TrimPrefix(op.path, "/api/")
 		s.current.LastError = ""
@@ -330,8 +339,8 @@ func (s *Server) acquire(ctx context.Context) ownership {
 	return own
 }
 
-// checkTraffic runs under the gate. If a mutation is in progress, its next
-// sample checks the labels and applies the queued setting instead.
+// checkTraffic runs under the gate. If a sample holds the gate, that sample
+// checks the labels and applies the accepted setting instead.
 func (s *Server) checkTraffic(ctx context.Context) {
 	if s.lab.lock == nil || s.isClosing() {
 		return

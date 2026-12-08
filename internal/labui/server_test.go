@@ -67,7 +67,9 @@ func TestLabUIGuardsStaticFiles(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			f.server.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:18090"+tc.path, nil))
+			r := httptest.NewRequest("GET", tc.path, nil)
+			r.Host = "localhost:18090"
+			f.server.ServeHTTP(w, r)
 			if w.Code != tc.code {
 				t.Fatalf("%s: %s, want %d", tc.path, w.Body, tc.code)
 			}
