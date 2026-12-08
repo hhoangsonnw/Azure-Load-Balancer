@@ -38,7 +38,7 @@ func TestFrozenConfig(t *testing.T) {
 
 	halb := router.HALBConfig{
 		ReferenceLatencyMS: router.ClassValues[float64]{Light: 1.4, CPU: 5.5, IO: 23.8},
-		CapacityUnits:      7,
+		CapacityUnits:      29,
 		CostUnits:          router.ClassValues[int]{Light: 1, CPU: 14, IO: 1},
 		ErrorAwareness:     true,
 		SlowStartMS:        30000,
@@ -47,7 +47,7 @@ func TestFrozenConfig(t *testing.T) {
 	fixed.FixedWeights = true
 	ignore := halb
 	ignore.ReferenceLatencyMS = router.ClassValues[float64]{Light: 4.5, CPU: 4.5, IO: 4.5}
-	ignore.CapacityUnits = 16
+	ignore.CapacityUnits = 80
 	ignore.CostUnits = router.ClassValues[int]{Light: 10, CPU: 10, IO: 10}
 	ignore.IgnoreRequestClass = true
 	scoreAll := halb
@@ -59,65 +59,64 @@ func TestFrozenConfig(t *testing.T) {
 
 	cases := []struct {
 		name, configHash, fileHash string
-		alpha                      float64
 		passive                    *router.PassiveHealthConfig
 		halb                       *router.HALBConfig
 		weights                    []int
 	}{
 		{
-			name: "proxy.json", alpha: 0.1, passive: passive, halb: &halb,
-			configHash: "cd00191a844bff19be6ddd5b5ea4e687ad67885a370f4aaca7bb0ff7cdab599c",
-			fileHash:   "8407f63811cbff179764abc04522f05a50c12f9e18ec999b73f962f525e74daf",
+			name: "proxy.json", passive: passive, halb: &halb,
+			configHash: "35a64a4a8d2e56c9d54977c3769cf3463368c01b13841c2cd38e8ca5d1b981f3",
+			fileHash:   "309b849c87973ca45350e49c658e046d45386a0a418065826449c7f7d016a52b",
 		},
 		{
-			name: "proxy-lrt-decay.json", alpha: 0.2, passive: passive, halb: &halb,
-			configHash: "da46360625388688e07c8bd890f1b219a50d46e896e5204dd3b933f3c480b8b0",
-			fileHash:   "cb5b601ad2b204a445afc4489e94ed408bde3fd5f3ef3686775ee6b6e5db4687",
+			name: "proxy-lrt-decay.json", passive: passive, halb: &halb,
+			configHash: "35a64a4a8d2e56c9d54977c3769cf3463368c01b13841c2cd38e8ca5d1b981f3",
+			fileHash:   "309b849c87973ca45350e49c658e046d45386a0a418065826449c7f7d016a52b",
 		},
 		{
-			name: "proxy-passive-off.json", alpha: 0.1, passive: nil, halb: &halb,
-			configHash: "99be04c3b4bf9eb8cded6cc30ff61b13fca9c8b66ecf542bef8e162f1b7f4fde",
-			fileHash:   "2f3951a81a2601f7217d06d9441c526124721e5ac4ca9e285f8cc2358941c9de",
+			name: "proxy-passive-off.json", passive: nil, halb: &halb,
+			configHash: "abb1e122ddebf236efc229d17a2d3e4f7b996cf8a3bc6b94f9fd90033ace353b",
+			fileHash:   "bc0629a827deac942657db6fa227eca6263b5dc1173b3822ad8c492a02705fff",
 		},
 		{
-			name: "proxy-lrt-decay-passive-off.json", alpha: 0.2, passive: nil, halb: &halb,
-			configHash: "1ea641942122f75d1fa0586c832ecc031ed13c2ae53091c7893edd5f583654ef",
-			fileHash:   "f8fbbe26c0a7da63a4ad57265f5489946b2357b8979af77e3596800f2903ee89",
+			name: "proxy-lrt-decay-passive-off.json", passive: nil, halb: &halb,
+			configHash: "abb1e122ddebf236efc229d17a2d3e4f7b996cf8a3bc6b94f9fd90033ace353b",
+			fileHash:   "bc0629a827deac942657db6fa227eca6263b5dc1173b3822ad8c492a02705fff",
 		},
 		{
-			name: "proxy-halb-fixed-weights.json", alpha: 0.1, passive: passive, halb: &fixed,
-			configHash: "2c56a7ebdc8054391d16dff9c8834329fb5a7f9b6e18ce0ad9f23ecb1dddb5cf",
-			fileHash:   "7aabd2f0f302f961bb0bb15dd9d8c0d4b4895f4409ec792133f7b80891e59b5e",
+			name: "proxy-halb-fixed-weights.json", passive: passive, halb: &fixed,
+			configHash: "071bd35fe1aa1aa89c88d9c7f546d4b76e9ba1ada8861ea31bb596e3fed8c496",
+			fileHash:   "f97883fab12ac5cb30f5f188e5d8e6f68b7501ea759670afe3ceb72ddb7239b2",
 		},
 		{
-			name: "proxy-halb-ignore-class.json", alpha: 0.1, passive: passive, halb: &ignore,
-			configHash: "f1339b4d5c0dcc9ed877c65e76dbc9f6fa3241c24b1e0b696c67bb2b9331d6b9",
-			fileHash:   "f999c35dfb25836c6c3e9ef8fc3a59e078f35fe3507616115a99e01e3bb9544b",
+			name: "proxy-halb-ignore-class.json", passive: passive, halb: &ignore,
+			configHash: "841b59e8bb9546c50a45a9757490663005e3cab341e54eb86d79eb05af149f36",
+			fileHash:   "cfec835a80ef216c5234c680d2127cd67c78098829bfb28ba8c77875d47c2096",
 		},
 		{
-			name: "proxy-halb-score-all.json", alpha: 0.1, passive: passive, halb: &scoreAll,
-			configHash: "3cd1a869a83042fab834ec060d7270fee04b0ea3ff2f4720e4a05ca9d6a3e4f4",
-			fileHash:   "720939574e934b0ed988c77e0a5b6a855a49fb7a32e16a07d36e400f9f123d9b",
+			name: "proxy-halb-score-all.json", passive: passive, halb: &scoreAll,
+			configHash: "0170d8a0f9a4f0ff66a884f99a327fedff82ca8b6e64bf2c1c524e3349dd9147",
+			fileHash:   "ba23ed0397691d17482b3c2674f8ee430efd9e07734a9d75a05ffcc46237e907",
 		},
 		{
-			name: "proxy-halb-error-off.json", alpha: 0.1, passive: passive, halb: &errorOff,
-			configHash: "a9e13e044720a293775e421c0268cdc7b65d26fa64ad806ea77ce1b5b4337908",
-			fileHash:   "287fa5d7520381d7ffa26bab49a3b2954b46fd0a03afa7ea0ddba4d4aaaee6c5",
+			name: "proxy-halb-error-off.json", passive: passive, halb: &errorOff,
+			configHash: "a9fe1019f8f63a1ecb9ab58f35e6e5737017830ef1644b47f3344727212c4dc6",
+			fileHash:   "500db1d1beaf08d4b15c91988c2c1062fa970cd1b758e0dce661e1af468278ce",
 		},
 		{
-			name: "proxy-halb-error-off-passive-off.json", alpha: 0.1, passive: nil, halb: &errorOff,
-			configHash: "56e877729825058dd7fc76291062a723f5706c9699295133c639e755000a3bb9",
-			fileHash:   "b2ad19b5c22d0b01ecf24da2874f2fff14ad2360e5c79cc95c1b9733ef42464d",
+			name: "proxy-halb-error-off-passive-off.json", passive: nil, halb: &errorOff,
+			configHash: "b1d731298de3a1b28d3eada1e83d085141138d0965b2f495434b844a26893332",
+			fileHash:   "e29f8db55f5639934965edfcd72066378b6ae71bf75ac181768587a9fc9a33ca",
 		},
 		{
-			name: "proxy-weak-a.json", alpha: 0.1, passive: passive, halb: &halb, weights: weakWeights,
-			configHash: "75a630f724c4c2c0ecde3d10afdec805cedc0b953dadf9babc3206b1217d419d",
-			fileHash:   "a44a130b970fae38a622f4dfa9ec0045c741e1532d7e971d16f05b787aa80e2f",
+			name: "proxy-weak-a.json", passive: passive, halb: &halb, weights: weakWeights,
+			configHash: "0779810b75b1760fb4428a6e680192f24835563e0d2673975b1e328f8d97f7e3",
+			fileHash:   "243f81f4076dcfae43853492c5fa5cf5f2339ec7ff79fc5fa8426b892cd1c5e5",
 		},
 		{
-			name: "proxy-weak-a-passive-off.json", alpha: 0.1, passive: nil, halb: &halb, weights: weakWeights,
-			configHash: "ddb9d61de35b6b05ac65b2c55b56e023729bfd87b27139c267ab8c740f542134",
-			fileHash:   "40bbee07876d7cf394d4aa7ca37a1c0fa54bf708fb774b0498c951c188ba52e5",
+			name: "proxy-weak-a-passive-off.json", passive: nil, halb: &halb, weights: weakWeights,
+			configHash: "c7a2d1307a4ae397b276fd15a6eaff07cd0188db2cb1fa2c4d343fbbba808d8b",
+			fileHash:   "3845399af1a8ac23962b3a71bc6a0428a031676deea5dc99210c1cb0cbf31397",
 		},
 	}
 
@@ -150,7 +149,7 @@ func TestFrozenConfig(t *testing.T) {
 			data := read(t, path)
 			got := load(t, path, data)
 			want := primary
-			want.LRTEWMAAlpha = tc.alpha
+			want.LRTEWMAAlpha = 0.2
 			want.PassiveHealth = tc.passive
 			want.HALB = tc.halb
 			want.LRTDecay = &router.LRTDecayConfig{IdleMS: 10000}
