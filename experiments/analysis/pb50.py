@@ -18,6 +18,8 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+import lablock
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SETTINGS = ["off"] + [f"f{f}-c{c}" for f in (2, 3, 5) for c in (2000, 5000, 10000)]
@@ -522,7 +524,8 @@ def wait_for_pilot(args, *, cwd, env, stdout=None, stderr=None):
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         previous[signum] = signal.signal(signum, forward)
     try:
-        process = subprocess.Popen(args, cwd=cwd, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
+        process = subprocess.Popen(args, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
+                                   start_new_session=True, pass_fds=lablock.pass_fds())
         if received:
             relay(received[0])
         while True:
@@ -888,11 +891,15 @@ def state_seconds(events):
     return result
 
 
-def main():
+def parse_args():
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=("plan","run","score"));parser.add_argument("stage",choices=("screening","selection"))
     parser.add_argument("--prefix",default="pb50");parser.add_argument("--results",default="results/pilot",choices=("results/pilot","results/raw"));parser.add_argument("--match")
-    args=parser.parse_args()
+    return parser.parse_args()
+
+
+def main(args=None):
+    args = parse_args() if args is None else args
     try:
         if args.command=="plan":
             advanced=None
@@ -910,4 +917,8 @@ def main():
         print(f"pb50: {exc}",file=sys.stderr);return 1
     return 0
 
-if __name__=="__main__":sys.exit(main())
+if __name__ == "__main__":
+    args = parse_args()
+    if args.command == "run":
+        lablock.hold("pb50")
+    sys.exit(main(args))

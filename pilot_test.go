@@ -100,6 +100,8 @@ func TestPilotScript(t *testing.T) {
 	if bytes.Contains(script, []byte("set -m")) || bytes.Contains(script, []byte("set +m")) {
 		t.Fatal("pilot.sh must not use Bash job control")
 	}
+	lockScript := mustRead(t, "experiments/lab-lock.sh")
+	lockTool := buildLabTestTool(t, "./cmd/lablock")
 	recordTool := filepath.Join(t.TempDir(), "runrecord")
 	if output, err := exec.Command("go", "build", "-o", recordTool, "./cmd/runrecord").CombinedOutput(); err != nil {
 		t.Fatalf("build runrecord: %v\n%s", err, output)
@@ -215,6 +217,7 @@ func TestPilotScript(t *testing.T) {
 				}
 			}
 			write(scriptPath, script)
+			write(filepath.Join(root, "experiments", "lab-lock.sh"), lockScript)
 			write(filepath.Join(bin, "docker"), []byte(pilotDockerStub))
 			write(filepath.Join(bin, "caffeinate"), []byte(`#!/bin/bash
 set -eu
@@ -255,7 +258,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			write(filepath.Join(bin, "sleep"), []byte("#!/bin/bash\nprintf 'sleep %s\\n' \"$*\" >> \"$CALL_LOG\"\n"))
 			write(filepath.Join(root, "config", "proxy.compose.json"), []byte("{}"))
 			write(filepath.Join(root, "config", "worker.json"), []byte("{}"))
-			write(filepath.Join(bin, "go"), []byte("#!/bin/bash\n[[ $1 == build && $2 == -o && $4 == ./cmd/runrecord ]] && cp \"$RECORD_TOOL\" \"$3\"\n"))
+			write(filepath.Join(bin, "go"), []byte(fixtureGo))
 			write(filepath.Join(bin, "git"), []byte("#!/bin/bash\ncase $1 in rev-parse) printf '%040d\\n' 1;; status) :;; *) exit 1;; esac\n"))
 			args := []string{tc.name}
 			var extraEnv []string
@@ -336,6 +339,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Dir = dir
 			cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"HOME=" + filepath.Join(dir, "home"), "LABLOCK_TOOL=" + lockTool,
 				"CALL_LOG=" + log, "RECORD_TOOL=" + recordTool, "PILOT_SIGNAL_STUB=" + signalStub,
 				"RATE=200", "VUS=50", "DURATION=60s", "DOCKER_HOST=unix://" + filepath.Join(dir, "missing.sock"),
 				fmt.Sprintf("K6_EXIT=%d", tc.k6Exit)}, extraEnv...)

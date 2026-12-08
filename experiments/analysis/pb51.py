@@ -24,6 +24,7 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
+import lablock
 import pb50
 from pb50 import execute, fault_parameters, load_run, parse_time, valid_folder
 
@@ -256,7 +257,7 @@ def score_stage(stage, root, results, prefix="pb51"):
     print(f"PF6 every seed within T: {'no' if outside_t else 'yes'} (seeds {seeds})")
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("plan", "run", "score"))
     parser.add_argument("stage", choices=SEEDS)
@@ -266,7 +267,11 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.prefix):
         parser.error("--prefix must match [a-z0-9][a-z0-9-]*")
+    return parser, args
 
+
+def main(parsed=None):
+    parser, args = parse_args() if parsed is None else parsed
     try:
         if args.command == "plan":
             runs = plan(args.stage, args.prefix)
@@ -282,4 +287,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parsed = parse_args()
+    if parsed[1].command == "run":
+        lablock.hold("pb51")
+    main(parsed)

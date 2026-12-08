@@ -15,6 +15,8 @@ fi
 prefix=$1
 mode=$2
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$root/experiments/lab-lock.sh"
+hold_lab climb "$BASH" "$root/experiments/climb.sh" "$@"
 pilot=${PILOT_COMMAND:-$root/experiments/pilot.sh}
 results=$root/results/pilot
 log=$results/$prefix-climb.log

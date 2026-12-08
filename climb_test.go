@@ -63,6 +63,10 @@ func runClimb(t *testing.T, mode, pilotCase string, extra ...string) (string, st
 	if err := os.WriteFile(filepath.Join(experiments, "climb.sh"), mustRead(t, "experiments/climb.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeLabFixture(t, filepath.Join(experiments, "lab-lock.sh"), mustRead(t, "experiments/lab-lock.sh"))
+	bin := filepath.Join(dir, "bin")
+	writeLabFixture(t, filepath.Join(bin, "go"), []byte(fixtureGo))
+	tool := buildLabTestTool(t, "./cmd/lablock")
 	stub := filepath.Join(dir, "pilot-stub.sh")
 	if err := os.WriteFile(stub, []byte(climbPilotStub), 0o755); err != nil {
 		t.Fatal(err)
@@ -73,7 +77,8 @@ func runClimb(t *testing.T, mode, pilotCase string, extra ...string) (string, st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/bash", filepath.Join(experiments, "climb.sh"), "climb", mode)
 	cmd.Dir = dir
-	env := []string{"PATH=" + os.Getenv("PATH"), "PILOT_COMMAND=" + stub,
+	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "PILOT_COMMAND=" + stub,
+		"HOME=" + filepath.Join(dir, "home"), "LABLOCK_TOOL=" + tool,
 		"CLIMB_CAPTURE=" + capture, "CLIMB_CSV=" + filepath.Join(results, "runs.csv"), "CLIMB_CASE=" + pilotCase,
 		"RESULTS=wrong", "TARGET=wrong", "MIX=wrong", "WEAK=a", "WARMUP=55s", "POLICY=halb", "SEED=44",
 		"VUS=1", "FAULTS=worker1:1:2", "PROXY_CONFIG=wrong", "WORKER_CONFIG=wrong", "ASSIGNMENT_LOG=true",
