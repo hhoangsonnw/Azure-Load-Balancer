@@ -48,3 +48,22 @@ NFR-01 is unchanged: such a run stays `run_valid=false`, is kept and is listed u
   dropped share and success rate; report its latency apart and never compare it as equal.
 
 Every policy gets the same load. No policy gets a lower rate.
+
+## F. Second capacity attempt (written after the result of A was seen; EV-218)
+
+Section A ran once and gave no accepted value (EV-217): two runs at 1,200 requests/s gave about 24 and 25 units
+and the third 38.5. This section is therefore **not blind to data**. Every report of a capacity from it must say so
+and give the result of A beside it. Approved by the owner before any run under it.
+
+1. Fresh collection under its own run names: idle run and knee climb exactly as A.1 to A.4. The existing rules for
+   host or setup faults in a climb stay.
+2. At the step below the knee, five runs in total: the climb's own attempts there plus further attempts up to `-r5`.
+3. All five must be `run_valid` with at least 10,000 successes and at least 99% success. At least four of the five
+   must have `cpu` class P95 at or below L.
+4. Each run's value as A.6. Capacity = the **median** of the five, rounded half up. Accept only if at least four of
+   the five are within 20% of that median.
+5. Ignore-request-class capacity = the median of the same five runs with costs 10 / 10 / 10, rounded half up.
+6. **No third attempt.** If this gives no knee or no accepted value, the frozen capacity stays 7 and is reported
+   as a declared limit that was not confirmed by measurement.
+
+Section B (E04 pool) is not repeated. Section D is applied afterwards, as one freeze.
