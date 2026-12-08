@@ -62,10 +62,11 @@ type workerState struct {
 }
 
 type event struct {
-	Time   time.Time `json:"time"`
-	Source string    `json:"source"`
-	Text   string    `json:"text"`
-	seq    uint64
+	Time     time.Time `json:"time"`
+	Source   string    `json:"source"`
+	Text     string    `json:"text"`
+	proxyRun uint64
+	seq      uint64
 }
 
 type monitoring struct {
@@ -84,6 +85,7 @@ func unread(own ownership) state {
 type tracker struct {
 	logs       map[string]logState
 	proxyStart string
+	proxyRun   uint64
 	passive    [3]passiveWorker
 	events     []event
 	window     []scrape
@@ -128,8 +130,8 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 	next.Proxy.Config, next.Proxy.Passive = config, passive
 	if start := p.startKey(); start != t.proxyStart {
 		t.proxyStart = start
+		t.proxyRun++
 		t.passive, t.window = [3]passiveWorker{}, nil
-		t.events = slices.DeleteFunc(t.events, func(e event) bool { return e.Source == "proxy" })
 	}
 	if p.State.Status == "running" {
 		t.observeProxy(ctx, l, p, &next)
@@ -145,11 +147,7 @@ func (t *tracker) observe(ctx context.Context, l *lab, containers map[string]con
 		if cfg.mode == "slow" {
 			w.DelayMS = new(cfg.delay)
 		}
-		previous := t.logs[name]
-		if previous.start != c.startKey() {
-			t.events = slices.DeleteFunc(t.events, func(e event) bool { return e.Source == name })
-		}
-		logs, events, err := l.workerLogs(ctx, name, c, previous)
+		logs, events, err := l.workerLogs(ctx, name, c, t.logs[name])
 		if err == nil {
 			t.logs[name] = logs
 			t.events = append(t.events, events...)
@@ -188,8 +186,13 @@ func (t *tracker) orderEvents() {
 			proxy = append(proxy, e)
 		}
 	}
-	// Events can be logged out of order by concurrent requests.
-	slices.SortStableFunc(proxy, func(a, b event) int { return cmp.Compare(a.seq, b.seq) })
+	// Concurrent requests can log out of order, and proxy sequence numbers restart with the process.
+	slices.SortStableFunc(proxy, func(a, b event) int {
+		if a.proxyRun != b.proxyRun {
+			return cmp.Compare(a.proxyRun, b.proxyRun)
+		}
+		return cmp.Compare(a.seq, b.seq)
+	})
 	for i, e := range t.events {
 		if e.Source == "proxy" {
 			t.events[i], proxy = proxy[0], proxy[1:]
@@ -391,6 +394,7 @@ type passiveEvent struct {
 	Event, Backend, Outcome string
 	Time                    time.Time
 	Seq                     uint64
+	Ready                   *bool
 }
 
 func (t *tracker) trackPassive(entries []passiveEvent) {
@@ -404,7 +408,9 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 		switch e.Event {
 		case "ejected":
 			text, mode = "set aside", "set_aside"
-		case "half_open", "probe_start":
+		case "half_open":
+			mode = "being_tried"
+		case "probe_start":
 			text, mode = "being tried", "being_tried"
 		case "probe_result":
 			if e.Outcome == "backend_failure" {
@@ -418,6 +424,13 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 			text = "ejection blocked"
 		case "readiness_changed":
 			text = "readiness changed"
+			if e.Ready != nil {
+				if *e.Ready {
+					text = "passed its readiness check"
+				} else {
+					text = "failed its readiness check"
+				}
+			}
 		case "fail_open_start":
 			text = "fail-open routing started"
 		case "fail_open_end":
@@ -430,7 +443,7 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 			if i >= 0 {
 				text = e.Backend + " " + text
 			}
-			t.events = append(t.events, event{Time: e.Time.UTC(), Source: "proxy", Text: text, seq: e.Seq})
+			t.events = append(t.events, event{Time: e.Time.UTC(), Source: "proxy", Text: text, proxyRun: t.proxyRun, seq: e.Seq})
 		}
 	}
 }
@@ -496,15 +509,18 @@ func deriveGets(s *state, passive [3]passiveWorker, now time.Time, cooldown time
 		switch {
 		case w.Readiness == nil:
 		case *w.Readiness == "unhealthy":
-			w.Gets, w.GetsReason = new("no"), new("The proxy readiness check makes this worker ineligible.")
+			w.Gets, w.GetsReason = new("no"), new("Not ready: the proxy's readiness check fails.")
 		case modes[i] == "off" || modes[i] == "normal":
 			w.Gets, w.GetsReason = new("yes"), new("")
 		case modes[i] == "being_tried" && (closed || open):
-			w.Gets, w.GetsReason = new("test_only"), new("Eligible for one passive health test at a time.")
+			w.Gets, w.GetsReason = new("test_only"), new("The proxy sends one passive health test request at a time.")
 		case modes[i] == "set_aside" && closed:
 			w.Gets, w.GetsReason = new("no"), new("Passive health set this worker aside.")
 		case modes[i] != "" && !unknown:
-			w.Gets, w.GetsReason = new("fail_open"), new("No eligible worker is in the normal passive health state.")
+			w.Gets, w.GetsReason = new("fail_open"), new("No ready worker is available for normal routing.")
+		}
+		if w.Process != nil && *w.Process == "stopped" {
+			w.GetsReason = new("Stopped.")
 		}
 	}
 }

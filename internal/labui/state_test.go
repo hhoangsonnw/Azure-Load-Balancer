@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,6 +140,149 @@ func TestLabUIStateUnread(t *testing.T) {
 	}
 }
 
+func TestLabUITimelineSurvivesRestarts(t *testing.T) {
+	f := newFakeLab(t)
+	l := &f.server.lab
+	if own := l.acquire(); !own.Held {
+		t.Fatal(own)
+	}
+	f.setContainer(t, "proxy", "running", frozenConfig("rr", true), "", 0)
+	containers, monitor, own := l.inspect(t.Context())
+	if !own.Held {
+		t.Fatal(own)
+	}
+	writeLogs := func(service, logs string) {
+		t.Helper()
+		put(t, filepath.Join(f.home, dockerName(service)+".logs"), logs)
+	}
+	restart := func(service string) {
+		c := containers[service]
+		c.State.StartedAt = c.State.StartedAt.Add(time.Minute)
+		containers[service] = c
+	}
+	writeLogs("proxy", `2026-12-08T10:00:01Z {"event":"ejected","backend":"worker1","time":"2026-12-08T10:00:01Z","seq":9}
+`)
+	writeLogs("worker1", `2026-12-08T10:00:02Z readiness fault set=true
+2026-12-08T10:00:02Z {"event":"workload_fault_activate"}
+`)
+	var tr tracker
+	before := tr.observe(t.Context(), l, containers, monitor)
+	w := before.Workers[0]
+	if len(before.Events) != 3 || w.Passive == nil || *w.Passive != "set_aside" ||
+		w.NotReadySet == nil || !*w.NotReadySet || w.FaultActive == nil || !*w.FaultActive {
+		t.Fatalf("initial events %v, worker %+v", before.Events, w)
+	}
+	restart("proxy")
+	writeLogs("proxy", `2026-12-08T10:01:01Z {"event":"ejection_blocked","backend":"worker1","time":"2026-12-08T10:01:01Z","seq":1}
+`)
+	afterProxy := tr.observe(t.Context(), l, containers, monitor)
+	if w := afterProxy.Workers[0]; w.Passive == nil || *w.Passive != "normal" {
+		t.Fatalf("proxy restart did not clear passive mode: %+v", w)
+	}
+	restart("worker1")
+	// A stop/start can leave the previous process's logs in the same container.
+	afterWorker := tr.observe(t.Context(), l, containers, monitor)
+	if w := afterWorker.Workers[0]; w.NotReadySet == nil || *w.NotReadySet || w.FaultActive == nil || *w.FaultActive {
+		t.Fatalf("worker restart did not clear readiness setting and workload fault: %+v", w)
+	}
+	next := tr.observe(t.Context(), l, containers, monitor)
+	for _, observed := range []state{afterProxy, afterWorker, next} {
+		got := observed.Events
+		if len(got) != 4 || !slices.Equal(got[:3], before.Events) || got[3].Text != "worker1 ejection blocked" {
+			t.Fatalf("expected the previous events followed by one new proxy event, got %v", got)
+		}
+	}
+}
+
+func TestLabUITimelineCap(t *testing.T) {
+	var tr tracker
+	start := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	for i := range maxRate + 1 {
+		tr.events = append(tr.events, event{Time: start.Add(time.Duration(i) * time.Second), Source: "worker1"})
+	}
+	tr.orderEvents()
+	if len(tr.events) != maxRate {
+		t.Fatalf("got %d events, want %d", len(tr.events), maxRate)
+	}
+	if got := tr.events[0].Time; !got.Equal(start.Add(time.Second)) {
+		t.Fatalf("oldest retained event at %v, want %v", got, start.Add(time.Second))
+	}
+}
+
+func TestLabUIReadinessEvents(t *testing.T) {
+	for _, tc := range []struct{ name, field, want string }{
+		{"passed", `,"ready":true`, "worker2 passed its readiness check"},
+		{"failed", `,"ready":false`, "worker2 failed its readiness check"},
+		{"unknown", "", "worker2 readiness changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var entry passiveEvent
+			raw := `{"event":"readiness_changed","backend":"worker2","time":"2026-12-08T10:00:00Z","seq":1` + tc.field + "}"
+			if err := json.Unmarshal([]byte(raw), &entry); err != nil {
+				t.Fatal(err)
+			}
+			var tr tracker
+			tr.trackPassive([]passiveEvent{entry})
+			if len(tr.events) != 1 || tr.events[0].Text != tc.want {
+				t.Fatalf("got %v, want %q", tr.events, tc.want)
+			}
+		})
+	}
+}
+
+func TestLabUIRetryShowsOneEventPerProbe(t *testing.T) {
+	var tr tracker
+	when := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	tr.trackPassive([]passiveEvent{{Event: "half_open", Backend: "worker2", Time: when, Seq: 1}})
+	if got := tr.passive[1].mode; got != "being_tried" {
+		t.Fatalf("half-open mode = %q, want being_tried", got)
+	}
+	tr.trackPassive([]passiveEvent{
+		{Event: "probe_start", Backend: "worker2", Time: when, Seq: 2},
+		{Event: "probe_result", Backend: "worker2", Outcome: "client", Time: when, Seq: 3},
+		{Event: "probe_start", Backend: "worker2", Time: when, Seq: 4},
+	})
+	var got []string
+	for _, e := range tr.events {
+		got = append(got, e.Text)
+	}
+	want := []string{"worker2 being tried", "worker2 test request incomplete", "worker2 being tried"}
+	if !slices.Equal(got, want) || tr.passive[1].seq != 4 {
+		t.Fatalf("events %q, mode %+v; want events %q and mode at sequence 4", got, tr.passive[1], want)
+	}
+}
+
+func TestLabUIGetsReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		process, readiness *string
+		passive, peer      string
+		gets, reason       string
+	}{
+		{"stopped", new("stopped"), new("unhealthy"), "off", "normal", "no", "Stopped."},
+		{"stopped with unread readiness", new("stopped"), nil, "off", "normal", "", "Stopped."},
+		{"unhealthy", new("running"), new("unhealthy"), "off", "normal", "no", "Not ready: the proxy's readiness check fails."},
+		{"test request", new("running"), new("healthy"), "being_tried", "normal", "test_only", "The proxy sends one passive health test request at a time."},
+		{"fail open", new("running"), new("healthy"), "set_aside", "set_aside", "fail_open", "No ready worker is available for normal routing."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := state{Workers: [3]workerState{
+				{Process: tc.process, Readiness: tc.readiness, Passive: new(tc.passive)},
+				{Readiness: new("healthy"), Passive: new(tc.peer)},
+				{Readiness: new("unhealthy")},
+			}}
+			deriveGets(&s, [3]passiveWorker{}, time.Time{}, 0)
+			w := s.Workers[0]
+			if tc.gets == "" && w.Gets != nil || tc.gets != "" && (w.Gets == nil || *w.Gets != tc.gets) {
+				t.Fatalf("routing status = %v, want %q", w.Gets, tc.gets)
+			}
+			if w.GetsReason == nil || *w.GetsReason != tc.reason {
+				t.Fatalf("routing reason = %v, want %q", w.GetsReason, tc.reason)
+			}
+		})
+	}
+}
+
 func TestLabUIStateWindow(t *testing.T) {
 	first, err := parseMetrics(strings.NewReader(metricFixture))
 	if err != nil {
@@ -243,7 +387,7 @@ func TestLabUIGetsMatchesRouter(t *testing.T) {
 			return
 		}
 		outcome := map[router.OutcomeKind]string{router.OutcomeSuccess: "success", router.OutcomeBackendFailure: "backend_failure", router.OutcomeClient: "client"}
-		pending = append(pending, passiveEvent{string(e.Kind), e.Outcome.Backend.Name, outcome[e.Outcome.Kind], e.Time, e.Seq})
+		pending = append(pending, passiveEvent{Event: string(e.Kind), Backend: e.Outcome.Backend.Name, Outcome: outcome[e.Outcome.Kind], Time: e.Time, Seq: e.Seq})
 	}))
 	request := func() string {
 		w := httptest.NewRecorder()
