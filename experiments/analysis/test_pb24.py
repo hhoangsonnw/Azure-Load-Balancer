@@ -594,7 +594,7 @@ class PB24Tests(unittest.TestCase):
             ("throttled_periods", 1, "throttled"),
             ("throttled_periods", missing, "throttled"),
             ("worker1", 0.70001, "above 0.7"),
-            ("worker1", 10**309, "above 0.7"),
+            ("worker1", 10**309, "invalid values"),
             ("worker2", missing, "missing CPU"),
             ("worker2", None, "missing CPU"),
             ("worker2", float("nan"), "missing CPU"),

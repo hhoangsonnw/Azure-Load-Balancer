@@ -628,8 +628,7 @@ def cpu_measurement(records, run, rate, core_limit):
     samples = [workers.get(worker, {}) for worker in ("worker1", "worker2", "worker3")]
     cores = [sample.get("cpu_cores") if isinstance(sample, dict) else None for sample in samples]
     if not all(is_cpu_number(value) and value >= 0 for value in cores):
-        raise ValueError(f"missing CPU readings or invalid values: {cores}. "
-                         f"Cannot check whether worker1 is above {core_limit} cores.")
+        raise ValueError(f"missing CPU readings or invalid values: {cores}.")
     throttled = samples[0].get("throttled_periods")
     if type(throttled) is not int or throttled != 0:
         raise ValueError("worker1 was throttled or its throttled-period count is missing")

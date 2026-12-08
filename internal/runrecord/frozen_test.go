@@ -52,13 +52,17 @@ func TestFrozenConfig(t *testing.T) {
 	ignore.IgnoreRequestClass = true
 	scoreAll := halb
 	scoreAll.ScoreAllWorkers = true
+	errorOff := halb
+	errorOff.ErrorAwareness = false
 	passive := &router.PassiveHealthConfig{ConsecutiveFailures: 5, CooldownMS: 2000, MaxEjected: 1}
+	weakWeights := []int{8, 17, 17}
 
 	cases := []struct {
 		name, configHash, fileHash string
 		alpha                      float64
 		passive                    *router.PassiveHealthConfig
 		halb                       *router.HALBConfig
+		weights                    []int
 	}{
 		{
 			name: "proxy.json", alpha: 0.1, passive: passive, halb: &halb,
@@ -95,6 +99,26 @@ func TestFrozenConfig(t *testing.T) {
 			configHash: "3cd1a869a83042fab834ec060d7270fee04b0ea3ff2f4720e4a05ca9d6a3e4f4",
 			fileHash:   "720939574e934b0ed988c77e0a5b6a855a49fb7a32e16a07d36e400f9f123d9b",
 		},
+		{
+			name: "proxy-halb-error-off.json", alpha: 0.1, passive: passive, halb: &errorOff,
+			configHash: "a9e13e044720a293775e421c0268cdc7b65d26fa64ad806ea77ce1b5b4337908",
+			fileHash:   "287fa5d7520381d7ffa26bab49a3b2954b46fd0a03afa7ea0ddba4d4aaaee6c5",
+		},
+		{
+			name: "proxy-halb-error-off-passive-off.json", alpha: 0.1, passive: nil, halb: &errorOff,
+			configHash: "56e877729825058dd7fc76291062a723f5706c9699295133c639e755000a3bb9",
+			fileHash:   "b2ad19b5c22d0b01ecf24da2874f2fff14ad2360e5c79cc95c1b9733ef42464d",
+		},
+		{
+			name: "proxy-weak-a.json", alpha: 0.1, passive: passive, halb: &halb, weights: weakWeights,
+			configHash: "75a630f724c4c2c0ecde3d10afdec805cedc0b953dadf9babc3206b1217d419d",
+			fileHash:   "a44a130b970fae38a622f4dfa9ec0045c741e1532d7e971d16f05b787aa80e2f",
+		},
+		{
+			name: "proxy-weak-a-passive-off.json", alpha: 0.1, passive: nil, halb: &halb, weights: weakWeights,
+			configHash: "ddb9d61de35b6b05ac65b2c55b56e023729bfd87b27139c267ab8c740f542134",
+			fileHash:   "40bbee07876d7cf394d4aa7ca37a1c0fa54bf708fb774b0498c951c188ba52e5",
+		},
 	}
 
 	entries, err := os.ReadDir(filepath.Join(root, dir))
@@ -130,6 +154,12 @@ func TestFrozenConfig(t *testing.T) {
 			want.PassiveHealth = tc.passive
 			want.HALB = tc.halb
 			want.LRTDecay = &router.LRTDecayConfig{IdleMS: 10000}
+			want.Backends = slices.Clone(primary.Backends)
+			for i, weight := range tc.weights {
+				backend := *want.Backends[i]
+				backend.Weight = weight
+				want.Backends[i] = &backend
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s parsed config differs from primary with the expected settings", path)
 			}
