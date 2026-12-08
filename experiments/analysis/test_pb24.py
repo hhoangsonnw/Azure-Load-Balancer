@@ -1150,6 +1150,185 @@ class PB24Tests(unittest.TestCase):
             self.assertEqual(pb24.main(), 0)
         return json.loads(output.getvalue())
 
+    def second_capacity_report(self, records, *, refused=False):
+        reader = pb24.Records(records.root)
+        output, error = io.StringIO(), io.StringIO()
+        with (patch.object(pb24, "Records", return_value=reader),
+              patch.object(reader, "current_config_hash", side_effect=records.current_config_hash),
+              patch.object(sys, "argv", ["pb24.py", "amend-values", "--prefix", "amend", "--second-attempt"]),
+              contextlib.redirect_stdout(output), contextlib.redirect_stderr(error)):
+            if refused:
+                with self.assertRaises(SystemExit) as stopped:
+                    pb24.main()
+                self.assertEqual(stopped.exception.code, 1)
+            else:
+                self.assertEqual(pb24.main(), 0)
+        capacity = json.loads(output.getvalue())["capacity"]
+        if refused:
+            self.assertIn(capacity["reason"], error.getvalue())
+        return capacity
+
+    def second_capacity_lab(self, *, knee=1200, slow=(), io_means=(2,) * 5, bad_run=None):
+        def outcome(name, env):
+            rate = int(env["RATE"])
+            if rate == 20:
+                return {"class_latency": latencies(10)}
+            attempt = int(name[-1]) if name[-3:-1] == "-r" else 1
+            if rate >= knee:
+                stats = latencies(10)
+                stats["cpu"]["p95_ms"] = 21
+                return {"class_latency": stats}
+            stats = latencies(35, count=7000, mean=3)
+            stats["cpu"].update(count=2000, p95_ms=21 if attempt in slow else 20, mean_ms=4.5)
+            stats["io"].update(count=1500, mean_ms=io_means[attempt - 1])
+            return {"class_latency": stats} | (bad_run if attempt == 5 and bad_run else {})
+
+        return self.lab(outcome)
+
+    def test_second_capacity_accepts_one_outlier_at_exact_twenty_percent_and_rounds_both_medians_half_up(self):
+        records = self.second_capacity_lab(slow=(2,), io_means=(1, 2, 2, 22, 100))
+        self.amend_stage(records, "amend-capacity-second")
+        capacity = self.second_capacity_report(records)
+        self.assertEqual(capacity["status"], "accepted")
+        self.assertEqual(capacity["per_run_units"], [2.475, 2.5, 2.5, 3.0, 4.95])
+        self.assertEqual((capacity["units"], capacity["ignore_class_units"]), (3, 6))
+        self.assertEqual(capacity["runs"], ["amend-knee-f-1100", "amend-knee-f-1100-r2", "amend-knee-f-1100-r3",
+                                           "amend-knee-f-1100-r4", "amend-knee-f-1100-r5"])
+        self.assertEqual((capacity["idle_run"], capacity["cpu_limit_ms"]), ("amend-idle-f", 20))
+        self.assertEqual(capacity["knee_runs"], ["amend-knee-f-1200", "amend-knee-f-1200-r2", "amend-knee-f-1200-r3"])
+        self.assertTrue(capacity["second_attempt_after_first_result"])
+        self.assertEqual(capacity["first_attempt"], {"status": "no accepted value", "evidence": "EV-217",
+                                                    "per_run_units_approx": [24, 25, 38.5]})
+
+    def test_second_capacity_retains_all_three_climb_attempts_and_accepts_one_over_cpu_limit(self):
+        records = self.second_capacity_lab(slow=(1,))
+        self.amend_stage(records, "amend-capacity-second")
+        self.assertEqual([name for name, env in records.calls if env["RATE"] == "1100"], [
+            "amend-knee-f-1100", "amend-knee-f-1100-r2", "amend-knee-f-1100-r3",
+            "amend-knee-f-1100-r4", "amend-knee-f-1100-r5",
+        ])
+        self.assertEqual([name for name, _ in records.calls[-2:]], ["amend-knee-f-1100-r4", "amend-knee-f-1100-r5"])
+        capacity = self.second_capacity_report(records)
+        self.assertEqual(capacity["status"], "accepted")
+        self.assertEqual(capacity["per_run_units"], [2.5] * 5)
+
+    def test_second_capacity_rejects_two_over_cpu_limit_or_two_outliers(self):
+        for settings, diagnostic in (
+            ({"slow": (2, 5)}, "CPU P95"),
+            ({"io_means": (1, 2, 2, 22.1, 100)}, "median"),
+        ):
+            with self.subTest(settings=settings):
+                records = self.second_capacity_lab(**settings)
+                self.amend_stage(records, "amend-capacity-second")
+                capacity = self.second_capacity_report(records)
+                self.assertEqual(capacity["status"], "no accepted value")
+                self.assertIn(diagnostic, capacity["reason"])
+                self.assertEqual(len(capacity["per_run_units"]), 5)
+                self.assertIsNone(capacity["units"])
+                self.assertEqual(capacity["declared_limit_units"], 7)
+                self.assertFalse(capacity["declared_limit_confirmed"])
+
+    def test_second_capacity_requires_every_run_to_meet_base_criteria(self):
+        for bad_run, diagnostic in (
+            ({"valid": False}, "invalid"),
+            ({"successes": 9999, "attempts": 9999}, "below 10000"),
+            ({"successes": 10000}, "below 99%"),
+        ):
+            with self.subTest(bad_run=bad_run):
+                records = self.second_capacity_lab(bad_run=bad_run)
+                self.amend_stage(records, "amend-capacity-second")
+                capacity = self.second_capacity_report(records)
+                self.assertEqual(capacity["status"], "no accepted value")
+                self.assertIn(diagnostic, capacity["reason"])
+                self.assertEqual(capacity["per_run_units"], [2.5, 2.5, 2.5, 2.5, None])
+
+    def test_second_capacity_without_a_knee_collects_no_top_ups(self):
+        records = self.second_capacity_lab(knee=1100)
+        self.amend_stage(records, "amend-capacity-second")
+        capacity = self.second_capacity_report(records)
+        self.assertEqual(capacity["status"], "no knee")
+        self.assertEqual(capacity["reason"], "the first step failed")
+        self.assertEqual(capacity["declared_limit_units"], 7)
+        self.assertEqual([env["RATE"] for _, env in records.calls], ["20", "1100", "1100", "1100"])
+
+    def test_second_capacity_refuses_an_interrupted_final_top_up_even_if_archived(self):
+        records = self.second_capacity_lab()
+        reader = pb24.Records(records.root)
+
+        def launch(args, *, cwd, env):
+            name = args[-1]
+            records.write(name, env, **records.outcome(name, env))
+            return 0, signal.SIGTERM if name == "amend-knee-f-1100-r5" else None
+
+        with (patch.object(pb24, "wait_for_host"),
+              patch.object(reader, "current_config_hash", side_effect=records.current_config_hash),
+              patch.object(pb24, "wait_for_pilot", side_effect=launch),
+              self.assertRaises(SystemExit) as stopped):
+            self.amend_stage(reader, "amend-capacity-second")
+        self.assertEqual(stopped.exception.code, 143)
+        self.assertTrue((records.results / "amend-knee-f-1100-r5" / "checks.json").is_file())
+        capacity = self.second_capacity_report(records, refused=True)
+        self.assertEqual(capacity["status"], "refused")
+        self.assertIn("top-up", capacity["reason"])
+
+    def test_second_capacity_refuses_foreign_top_up_commit_config_or_load(self):
+        records = self.second_capacity_lab()
+        self.amend_stage(records, "amend-capacity-second")
+        name = "amend-knee-f-1100-r5"
+        path = records.results / name / "env.json"
+        original = json.loads(path.read_text())
+        for field, changed, diagnostic in (
+            ("git_commit", "foreign", "git_commit"),
+            ("config_hash", "foreign", "config_hash"),
+            ("load", original["load"] | {"vus": "50"}, "recorded load differs"),
+        ):
+            with self.subTest(field=field):
+                path.write_text(json.dumps(original | {field: changed}))
+                if field != "load":
+                    self.update_row(records, name, **{field: changed})
+                capacity = self.second_capacity_report(records, refused=True)
+                self.assertEqual(capacity["status"], "refused")
+                self.assertIn(diagnostic, capacity["reason"])
+                if field != "load":
+                    self.update_row(records, name, **{field: original[field]})
+
+    def test_second_capacity_refuses_existing_fourth_or_fifth_attempt_before_running_idle(self):
+        for attempt in ("r4", "r5"):
+            with self.subTest(attempt=attempt):
+                records = self.second_capacity_lab()
+                (records.results / f"amend-knee-f-1100-{attempt}").mkdir()
+                with self.assertRaisesRegex(FileExistsError, "amend-knee-f"):
+                    self.amend_stage(records, "amend-capacity-second")
+                self.assertEqual(records.calls, [])
+
+    def test_capacity_rules_cannot_read_each_others_records(self):
+        first = self.amend_capacity_lab()
+        self.amend_stage(first, "amend-capacity")
+        absent = self.second_capacity_report(first)
+        self.assertEqual(absent["status"], "not collected")
+        self.assertTrue(absent["reason"])
+
+        second = self.second_capacity_lab()
+        self.amend_stage(second, "amend-capacity-second")
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            self.amend_report(second)
+        self.assertIn("no amendment runs collected", error.getvalue())
+        self.amend_stage(second, "amend-capacity")
+        self.assertEqual(self.amend_report(second)["capacity"]["runs"],
+                         ["amend-knee-1100", "amend-knee-1100-r2", "amend-knee-1100-r3"])
+        self.assertEqual(self.second_capacity_report(second)["runs"][-1], "amend-knee-f-1100-r5")
+
+    def test_second_capacity_dry_run_previews_section_f_only(self):
+        records = self.second_capacity_lab()
+        preview = self.amend_stage(records, "amend-capacity-second", dry_run=True)
+        self.assertIn("amend-idle-f", preview)
+        self.assertIn("RATE=20 DURATION=530s", preview)
+        self.assertIn("amend-knee-f-1100", preview)
+        self.assertIn("RATE=1100 DURATION=60s", preview)
+        self.assertIn("-r5", preview)
+        self.assertEqual(records.calls, [])
+        self.assertEqual(list(records.results.iterdir()), [])
+
     def amend_capacity_lab(self, *, knee=1200, above=3, top_up=None):
         def outcome(name, env):
             rate = int(env["RATE"])
