@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-12-08 (PB-57 interactive lab done, EV-209 to EV-211; PB-24 accepted by the owner with preliminary decisions, EV-207)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-24 amendment is `doing` on branch `pb-24-amendment` (EV-213, `docs/research/2026-12-08-pb24-amendment.md`): new capacity rule, E04 pool climb, alpha 0.2, new freeze. PB-25 is **not started** and needs the owner's approval. Push or merge only on the owner's word.
+**Next ready item:** the PB-24 amendment is in progress on branch `pb-24-amendment` (EV-213, `docs/research/2026-12-08-pb24-amendment.md`): new capacity rule, E04 pool climb, alpha 0.2, new freeze. PB-25 is **not started** and needs the owner's approval. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
