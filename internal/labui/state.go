@@ -58,6 +58,7 @@ type workerState struct {
 	Gets        *string  `json:"gets"`
 	GetsReason  *string  `json:"gets_reason"`
 	Routed      *float64 `json:"routed"`
+	NewRouted   *float64 `json:"new_routed"`
 	Share       *float64 `json:"share"`
 	AvgMS       *float64 `json:"avg_ms"`
 	Errors      *float64 `json:"errors"`
@@ -827,7 +828,7 @@ func (t *tracker) recordMetrics(next *state, current scrape) {
 	if len(t.window) < 2 {
 		return
 	}
-	before := t.window[0]
+	before, previous := t.window[0], t.window[len(t.window)-2]
 	next.Proxy.UnroutedErrors = delta(current.unrouted, before.unrouted)
 	var total float64
 	allRouted := true
@@ -835,6 +836,7 @@ func (t *tracker) recordMetrics(next *state, current scrape) {
 		old := before.workers[i]
 		w := &next.Workers[i]
 		w.Routed, w.Errors = delta(after.routed, old.routed), delta(after.errors, old.errors)
+		w.NewRouted = delta(after.routed, previous.workers[i].routed)
 		if w.Routed != nil {
 			total += *w.Routed
 		} else {

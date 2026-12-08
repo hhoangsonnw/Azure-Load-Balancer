@@ -1,0 +1,161 @@
+package router
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
+func (s *sandbox) cpuReading(b *Backend) (float64, bool) {
+	switch s.cpu[sandboxIndex(b)] {
+	case "low":
+		return .2, true
+	case "high":
+		return .9, true
+	default:
+		return 0, false
+	}
+}
+
+func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *SandboxHistoryItem) *Backend {
+	// Each replay owns its policy. Clone the mutable fields that admit and score read.
+	shadow := HALB{
+		registry: p.registry, config: p.config, sampler: s.samplerCopy(), now: p.now,
+		latencies: maps.Clone(p.latencies), errors: maps.Clone(p.errors), ramps: maps.Clone(p.ramps),
+		poolError: p.poolError, hasPoolError: p.hasPoolError, intervalEnd: p.intervalEnd,
+		intervalSampled: p.intervalSampled, degraded: p.degraded, degradedStreak: p.degradedStreak,
+	}
+	var ramps [3]string
+	if len(eligible) > 1 {
+		shadow.mu.Lock()
+		for _, b := range eligible {
+			if fraction := shadow.rampFraction(b, s.now); fraction < 1 {
+				ramps[sandboxIndex(b)] = sandboxNumber(100*fraction) + "%"
+			}
+		}
+		shadow.mu.Unlock()
+	}
+	admitted := shadow.admit(eligible)
+	for _, b := range eligible {
+		if ramp := ramps[sandboxIndex(b)]; ramp != "" {
+			status := "admitted"
+			if !slices.Contains(admitted, b) {
+				status = "skipped"
+			}
+			entry.Notes = append(entry.Notes, fmt.Sprintf("Slow start: %s was %s at a %s ramp.", sandboxName(b), status, ramp))
+		}
+	}
+	if shadow.degraded {
+		entry.Notes = append(entry.Notes, "Degraded mode is on.")
+	}
+	if len(admitted) == 1 {
+		b := admitted[0]
+		entry.Sampled = append(entry.Sampled, b.Name)
+		entry.Summary = sandboxName(b) + " is the only admitted worker."
+		return b
+	}
+
+	a, b := shadow.sampler.draw(admitted)
+	entry.Sampled = append(entry.Sampled, a.Name, b.Name)
+	cpuA, okA := s.cpuReading(a)
+	cpuB, okB := s.cpuReading(b)
+	if !okA || !okB {
+		for _, candidate := range []*Backend{a, b} {
+			if _, ok := s.cpuReading(candidate); !ok {
+				entry.Notes = append(entry.Notes, sandboxName(candidate)+" has no CPU reading.")
+			}
+		}
+		fallback := LeastRequests{registry: p.registry, order: p.fallback.order, next: p.fallback.next}
+		picked, _ := fallback.Pick(class, admitted)
+		entry.row("In flight", admitted, s.active)
+		entry.Summary = "Fallback: Least Requests selects " + sandboxName(picked) + "."
+		return picked
+	}
+
+	w := shadow.pickWeights(class)
+	totalA, totalB := shadow.scoreCandidates(class, a, b, w, cpuA, cpuB, true)
+	baseA, baseB := shadow.scoreCandidates(class, a, b, w, cpuA, cpuB, false)
+	picked := a
+	if totalB < totalA {
+		picked = b
+	}
+	if totalA == totalB {
+		entry.Summary = sandboxName(a) + " wins the tie as the first sampled worker."
+	} else {
+		entry.Summary = sandboxName(picked) + " has the lower score."
+	}
+	base := [3]float64{}
+	base[sandboxIndex(a)], base[sandboxIndex(b)] = baseA, baseB
+	total := [3]float64{}
+	total[sandboxIndex(a)], total[sandboxIndex(b)] = totalA, totalB
+	candidates := []*Backend{a, b}
+
+	// No other operation uses the shadow. Hold its lock for the scoring helpers.
+	shadow.mu.Lock()
+	defer shadow.mu.Unlock()
+	var estimates [3]float64
+	var hasError [3]bool
+	for _, candidate := range candidates {
+		i := sandboxIndex(candidate)
+		estimates[i], hasError[i] = shadow.errorEstimate(candidate, s.now)
+		if !hasError[i] {
+			w.error = 0
+			entry.Notes = append(entry.Notes, "Error term omitted: "+candidate.Name+" has no recent outcome.")
+		}
+	}
+	for _, term := range []struct {
+		label  string
+		weight float64
+		one    halbWeights
+		raw    func(*Backend) string
+	}{
+		{"CPU", w.cpu, halbWeights{cpu: 1}, func(candidate *Backend) string {
+			cpu, _ := s.cpuReading(candidate)
+			return sandboxNumber(cpu)
+		}},
+		{"Latency", w.latency, halbWeights{latency: 1}, func(candidate *Backend) string {
+			value, _, _ := s.average(class, candidate)
+			return value
+		}},
+		{"Active work", w.active, halbWeights{active: 1}, func(candidate *Backend) string {
+			return sandboxNumber(s.registry.ActiveUnits(candidate.Name)) + " units"
+		}},
+		{"Error", w.error, halbWeights{error: 1}, func(candidate *Backend) string {
+			i := sandboxIndex(candidate)
+			if !hasError[i] {
+				return "Unmeasured"
+			}
+			return sandboxNumber(estimates[i])
+		}},
+	} {
+		entry.row(term.label+" raw", candidates, term.raw)
+		entry.row(term.label+" normalized", candidates, func(candidate *Backend) string {
+			i := sandboxIndex(candidate)
+			if term.one.error != 0 && !hasError[i] {
+				return ""
+			}
+			cpu, _ := s.cpuReading(candidate)
+			return sandboxNumber(shadow.score(class, candidate, term.one, cpu, estimates[i], s.now))
+		})
+		entry.row(term.label+" weight", candidates, func(*Backend) string { return sandboxNumber(term.weight) })
+		entry.row(term.label+" points", candidates, func(candidate *Backend) string {
+			cpu, _ := s.cpuReading(candidate)
+			one := term.one
+			one.cpu *= term.weight
+			one.latency *= term.weight
+			one.active *= term.weight
+			one.error *= term.weight
+			return sandboxNumber(shadow.score(class, candidate, one, cpu, estimates[sandboxIndex(candidate)], s.now))
+		})
+	}
+	if shadow.degraded && w.error != 0 {
+		entry.row("Degraded multiplier", candidates, func(candidate *Backend) string {
+			i := sandboxIndex(candidate)
+			return sandboxNumber(total[i] / base[i])
+		})
+	}
+	entry.row("Total score", candidates, func(candidate *Backend) string {
+		return sandboxNumber(total[sandboxIndex(candidate)])
+	})
+	return picked
+}
