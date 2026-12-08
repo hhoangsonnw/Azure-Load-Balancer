@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -17,8 +18,39 @@ import (
 )
 
 func capturePhases(planPath, k6Log, journal, readyFile string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	signaled, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(signaled)
+	defer cancel()
+	var pilot int
+	if value := os.Getenv("CLOUDADAPT_PILOT_PID"); value != "" {
+		pid, err := strconv.Atoi(value)
+		if err != nil || pid <= 1 {
+			return errors.New("invalid pilot PID for fault capture")
+		}
+		pilot = pid
+	}
+	pilotGone := func() bool {
+		if pilot == 0 || syscall.Getppid() == pilot {
+			return false
+		}
+		cancel()
+		return true
+	}
+	if pilot != 0 {
+		// runrecord exec replaces the background subshell, leaving the pilot as our parent.
+		go func() {
+			tick := time.NewTicker(100 * time.Millisecond)
+			defer tick.Stop()
+			for !pilotGone() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+	}
 	plan, err := runrecord.LoadFaultPlan(planPath)
 	if err != nil {
 		return err
@@ -31,14 +63,14 @@ func capturePhases(planPath, k6Log, journal, readyFile string) error {
 	if len(plan.Windows) != 0 {
 		sources = runrecord.FindWorkers(ctx)
 	}
-	err = runPhases(ctx, plan, k6Log, file,
+	err = runPhases(ctx, plan, k6Log, file, pilotGone,
 		func() error { return os.WriteFile(readyFile, nil, 0o644) },
 		sources.SignalWorker)
 	return errors.Join(err, file.Close())
 }
 
 func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, journal io.Writer,
-	markReady func() error, signalWorker func(service, signal string) error) (err error) {
+	pilotGone func() bool, markReady func() error, signalWorker func(service, signal string) error) (err error) {
 	var started, ended time.Time
 	active := make(map[string]time.Duration)
 	encoder := json.NewEncoder(journal)
@@ -91,7 +123,7 @@ func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, jour
 	}
 	var actions []action
 	for _, window := range plan.Windows {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || pilotGone() {
 			return err
 		}
 		if window.BeforeLoad {
@@ -123,12 +155,15 @@ func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, jour
 		}
 		return err
 	}
+	if pilotGone() {
+		return err
+	}
 	started = time.Now()
 	record(runrecord.PhaseEvent{Event: "run_start", Time: started.UTC()})
 	deadline := started.Add(plan.Duration)
 	for _, action := range actions {
 		at := started.Add(action.offset)
-		if !waitUntil(ctx, at) || !time.Now().Before(deadline) {
+		if !waitUntil(ctx, at) || pilotGone() || !time.Now().Before(deadline) {
 			break
 		}
 		if action.on {

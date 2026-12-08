@@ -16,6 +16,7 @@ here exists and that none is missing.
 | Baselines | Six policies behave as specified | AC-10, AC-14, AC-15, AC-21 | PB-09, PB-14, PB-15, PB-20 | E01–E04 | EV-37, EV-53, EV-58, EV-124 (partial) |
 | Delivery | Estimates reviewed after P1.1 | AC-12 | PB-12 | — | EV-42 |
 | Failure handling | Shared passive health works as designed and no baseline is silently weakened | AC-43, AC-44, AC-45, AC-46, AC-47, AC-48, AC-49, AC-51, AC-52, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-49, PB-50, PB-51, PB-52, PB-53, PB-54 | PF1–PF6 pilots | EV-99 (forwarding deadline only, partial), EV-108, EV-124 (AC-54 only, partial), EV-147, EV-150, EV-151, EV-160, EV-166, EV-168, EV-170, EV-171, EV-173, EV-175, EV-176; EV-181 to EV-183 (PB-52 stage 4; three cases not shown, accepted) |
+| Interactive lab (owner) | The lab can be watched and changed from a local page without touching measured work | AC-57, AC-58, AC-59, AC-60 | PB-57 | — | EV-205, EV-209, EV-210, EV-211 |
 
 ## B. NFRs → work
 | NFR | AC | PB | Evidence |
@@ -37,7 +38,7 @@ here exists and that none is missing.
 | NFR-15 | AC-20, AC-22, AC-23 | PB-19, PB-21, PB-23 | EV-118, EV-129, EV-144 |
 | NFR-16 | AC-34 | PB-33, PB-34, PB-35, PB-38 | |
 | NFR-17 | AC-02, AC-34, AC-36 | PB-02, PB-33, PB-34, PB-35, PB-37, PB-38 | EV-21 (partial) |
-| NFR-18 | AC-05, AC-46 | PB-04, PB-05, PB-06, PB-49 | EV-25, EV-27, EV-29, EV-147 |
+| NFR-18 | AC-05, AC-46, AC-58 | PB-04, PB-05, PB-06, PB-49, PB-57 | EV-25, EV-27, EV-29, EV-147, EV-210, EV-211 |
 | NFR-19 | AC-37 | PB-39 | |
 | NFR-20 | AC-34, AC-39 | PB-33, PB-34, PB-35, PB-38, PB-42 | |
 | NFR-21 | AC-33 | PB-32 | |
@@ -49,3 +50,5 @@ here exists and that none is missing.
 | NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | EV-108, EV-124 (partial), EV-180, EV-181, EV-183 |
 | NFR-28 | AC-29, AC-46, AC-50, AC-55 | PB-27, PB-29, PB-49, PB-52 | EV-147, EV-180, EV-181, EV-183 |
 | NFR-29 | AC-51 | PB-53 | EV-99 |
+| NFR-30 | AC-57 | PB-57 | EV-205, EV-209, EV-210, EV-211 |
+| NFR-31 | AC-58, AC-59, AC-60 | PB-57 | EV-205, EV-209, EV-210, EV-211 |

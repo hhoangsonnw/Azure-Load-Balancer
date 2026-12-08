@@ -8,6 +8,24 @@ import (
 	"testing"
 )
 
+func benchmarkEnv(t *testing.T, home string) []string {
+	t.Helper()
+	names := []string{"GOCACHE", "GOMODCACHE", "GOPATH"}
+	output, err := exec.Command("go", append([]string{"env"}, names...)...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := strings.Split(strings.TrimSuffix(string(output), "\n"), "\n")
+	if len(values) != len(names) {
+		t.Fatalf("unexpected go env output: %q", output)
+	}
+	env := append(os.Environ(), "HOME="+home)
+	for i, name := range names {
+		env = append(env, name+"="+values[i])
+	}
+	return env
+}
+
 func runBenchmark(t *testing.T, seed, failPolicy, failStatus string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
@@ -18,7 +36,7 @@ func runBenchmark(t *testing.T, seed, failPolicy, failStatus string) (string, er
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "benchmark.sh", "fixed")
-	cmd.Env = append(os.Environ(), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
+	cmd.Env = append(benchmarkEnv(t, dir), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
 		"CALL_LOG="+logPath, "SEED="+seed, "FAIL_POLICY="+failPolicy, "FAIL_STATUS="+failStatus)
 	output, err := cmd.CombinedOutput()
 	if data, readErr := os.ReadFile(logPath); readErr == nil {
@@ -79,7 +97,7 @@ func TestBenchmarkOverridesInheritedPilotSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "benchmark.sh", "fixed")
-	cmd.Env = append(os.Environ(), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
+	cmd.Env = append(benchmarkEnv(t, dir), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
 		"CALL_LOG="+logPath, "TARGET=http://worker1:8080", "WEAK=a", "WARMUP=0s", "MIX=hostile")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("benchmark: %v\n%s", err, output)
@@ -140,7 +158,7 @@ func TestBenchmarkStopsOnSignalReceivedWhilePilotRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command("bash", "benchmark.sh", "fixed")
-			cmd.Env = append(os.Environ(), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
+			cmd.Env = append(benchmarkEnv(t, dir), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
 				"CALL_LOG="+logPath, "SEED=9")
 			output, err := cmd.CombinedOutput()
 			calls, readErr := os.ReadFile(logPath)

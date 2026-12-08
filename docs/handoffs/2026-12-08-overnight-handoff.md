@@ -1,16 +1,16 @@
 # Overnight handoff, 2026-12-08
 
 Living document. Written while you were away; times are local (+07).
-**Last updated:** 07:16, PB-24 values frozen and verified; independent risk review running.
+**Last updated:** 07:59, PB-24 merged and pushed; interactive UI (PB-57) planned, security review running.
 
 ## Executive summary
 - **Calibration:** all runs finished 05:26. The campaign ended 03:18 (4 h 45 min); the `lrt` sweep
   passed on its third load setting (1,000 requests/s, 200 VUs, 15 of 15).
 - **Cost units measured:** `light` 1, `cpu` **14**, `io` **1** (provisional 1 / 4 / 2).
 - **PB-56 ablations:** done, independent review PASS.
-- **PB-24:** values frozen in `config/frozen/`; QA, adversarial tests and two fix rounds done; final
-  review running. **Merge and push not done yet.**
-- **Interactive UI:** not started. Design written; ten draft screens, never rendered.
+- **PB-24:** done. Merged into `main` and pushed (`6584557`, local equals remote). Second review's two
+  text edits applied; it gave no third pass (EV-202).
+- **Interactive UI (PB-57):** backlog, requirements and plan committed; **nothing built yet**.
 
 ## Your instruction for this shift (summary of your message, about 00:50)
 Work unattended: A finish the campaign, B complete PB-24, C merge, push and clean up only after the
@@ -26,9 +26,9 @@ ablations, and taking further bounded methodological decisions within that scope
 | Phase | State | What happens |
 |---|---|---|
 | A. Finish campaign | done | |
-| B. Complete PB-24 | review | Code, PB-56, values, freeze, QA, adversarial done. Review, then records |
-| C. Merge, push, clean up | waiting | Only if PB-24 passes its gates |
-| D. Interactive UI | waiting | After C. If PB-24 stays blocked: independent UI work only, no merge |
+| B. Complete PB-24 | done | EV-196 to EV-202 |
+| C. Merge, push, clean up | done | `make check` passed on the merged tree before the push |
+| D. Interactive UI | doing | Branch `pb-57-interactive-lab-ui`, risky tier |
 
 ## PB-24 calibration results
 Campaign 2026-12-07 22:33:15 to 2026-12-08 03:18, `git_commit` 3b067b7. All pilot data.
@@ -103,7 +103,9 @@ sweep cannot tell the factors apart. The rule is applied as written. Because `lr
 still holds the old provisional values: it was not part of the freeze and was not changed.
 
 ## Interactive UI
-- Design: `docs/superpowers/specs/2026-12-07-interactive-lab-ui-design.md` (untracked).
+- Design: `docs/superpowers/specs/2026-12-07-interactive-lab-ui-design.md`.
+- Plan: `docs/superpowers/plans/2026-12-08-interactive-lab-ui.md`; criteria AC-57 to AC-60; NFR-30, NFR-31.
+- Planning calls to check: EV-204 (port 18090, frozen files for method changes, no open-request number).
 - Draft screens (public canvas, made-up data, **not rendered or reviewed**): https://claude.ai/artifact/6nNLxLrjoJBsACdwVef7aW
 - Implementation, security controls, isolation, screenshots, run instructions: nothing exists yet.
 
@@ -115,14 +117,14 @@ still holds the old provisional values: it was not part of the freeze and was no
 - Last full check at c712cf4: `make check` exit 0, `gofmt -l .` empty.
 
 ## Git and repository status
-- Branch `pb-24-calibrate-freeze`: all calibration data was taken at 3b067b7; evidence committed after.
-  Nothing pushed.
-- Uncommitted on purpose: `.gitignore`, `results/runs.csv` (yours); the UI design (Phase D);
+- `main`: local and `origin/main` agree at `6584557` (PB-24 merge). README conflict with your rewrite was
+  resolved by keeping your rewrite and adding the calibration facts.
+- Removed: seven helper worktrees and nine merged branches. Left: one evidence folder from an earlier item
+  under the Orca workspaces folder.
+- Uncommitted on purpose: `.gitignore`, `results/runs.csv` (yours);
   `results/pilot/pb24v200-lrt.log` (its traceback holds your home folder path; public repo).
 - Found, not touched: about 6.7 GB of untracked `pb50b` and `pb51` run folders under `results/pilot`
   and small `pb50qa`, `pb51smoke` folders under `results/raw` from earlier items.
-- Child worktrees `pb-24-exec`, `pb-24-fix1` to `fix4` still present.
-- `origin/main` has the README commit `c4dc4b4` pushed on 2026-12-07; local `main` is one commit behind.
 
 ## Cost-calibration method: why it failed and what replaces it
 `light` on one worker: the worker used 0.28 of a core while k6 reached its 200 virtual users and,
@@ -177,11 +179,12 @@ Nothing blocking. Before any evaluation run, decide whether you accept:
 4. (OQ-127) `lrt` at 0.1 on a difference inside run-to-run noise, or keeping 0.2 instead.
 5. (OQ-127) The `lrt` sweep ran at 25% of the pool rate, not the 50% you approved (1,000 instead of
    2,000 requests/s).
-6. (OQ-128) Weighted RR weights 8 / 17 / 17 and two error-off files, added after the review.
+6. (OQ-128) Weighted RR weights 8 / 17 / 17 and two error-off files, added after the review. Weak-worker
+   runs therefore use `proxy-weak-a.json`, a second exception to the one frozen `config_hash`.
 7. **OQ-125 and OQ-126 block the evaluation design (PB-25):** pool capacities are limits of the test
    setup, and plain `lrt` gave no valid run at the 2,000 requests/s an E04 comparison would use.
 
 ## Next steps
-1. Finish the PB-24 review and records.
-2. Merge into `main`, push, verify, clean up (only if the review passes).
-3. Interactive UI: backlog item, acceptance criteria, security review, build, screenshots.
+1. Interactive UI: close the security review findings, build, QA, adversarial tests, screenshots, review.
+2. Merge and push it only if AC-57 to AC-60 pass.
+3. Stop before PB-25.

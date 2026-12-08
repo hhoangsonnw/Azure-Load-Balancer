@@ -51,6 +51,7 @@ Record actual hours when an item is done.
 | PB-52 | EP-05 | Integrated-system validation and passive-health generality check on all policies (stage 4) | 3 | done | AC-49, AC-55 | PB-23, PB-50, PB-51 | 4.1 |
 | PB-56 | EP-04 | HALB ablation switches: fixed weights, no request classes, minimum over all workers (exact definitions asked at planning; OQ-119) | 2 | done | AC-27 | PB-22 | 0.8 |
 | PB-24 | EP-05 | Pilot calibration (capacity, cost units, reference latencies) and freeze config_hash | 4 | done | AC-27 | PB-16, PB-23, PB-47, PB-51, PB-52, PB-56 | 5.2 |
+| PB-57 | EP-10 | Interactive lab: one lab lock for every entry point, a local helper and a page that show and change the `make lab` stack (owner, EV-203) | 4 | done | AC-57, AC-58, AC-59, AC-60 | PB-24 | 4.5 |
 | PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | todo | AC-28 | PB-24 | |
 | PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | todo | AC-28 | PB-24 | |
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | todo | AC-29 | PB-24 | |

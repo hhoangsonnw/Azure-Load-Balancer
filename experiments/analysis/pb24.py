@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+import lablock
 from pb50 import host_ready, wait_for_pilot
 from runs import Missing, read_runs
 
@@ -813,7 +814,7 @@ def saturation_options(items):
     return options
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     stage = commands.add_parser("run")
@@ -839,7 +840,11 @@ def main():
     limits = single.add_mutually_exclusive_group()
     limits.add_argument("--idle-run", type=identifier)
     limits.add_argument("--idle-p95", nargs=3, metavar=("LIGHT", "CPU", "IO"))
-    args = parser.parse_args()
+    return parser, parser.parse_args()
+
+
+def main(parsed=None):
+    parser, args = parse_args() if parsed is None else parsed
     records = Records(ROOT)
     try:
         if args.command == "climb":
@@ -878,4 +883,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parsed = parse_args()
+    args = parsed[1]
+    if args.command in ("run", "climb") and not args.dry_run:
+        lablock.hold("pb24")
+    sys.exit(main(parsed))

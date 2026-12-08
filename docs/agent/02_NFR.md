@@ -36,6 +36,8 @@ Do not change a value here without the owner's approval and an EV entry.
 | NFR-16 | Network exposure is minimal | NSGs admit worker port, metrics and SSH only from `client_ip_cidr` and the AzureLoadBalancer probe tag (Phase 3: App Gateway subnet / AzureFrontDoor.Backend) | AC-34 (plan review) | §03 |
 | NFR-17 | No secrets in git | Credentials, `.env`, `*.tfvars`, Terraform state never committed; SSH keys only; Reader-only service principal for discovery | `.gitignore` (AC-02), AC-34, AC-36 | §03 |
 | NFR-18 | No public control surface | No public fault-injection or workload-control endpoint; fault flags are reachable only locally (including the workload fault flag, approved EV-64) | AC-05, AC-46 | §03 |
+| NFR-30 | Lab isolation | A measured run and an interactive use of the lab never overlap for one user on one machine: every project entry point that uses the lab takes one exclusive kernel lock before it checks or changes anything, refuses at once when another holds it, and the lock frees when the holder dies; existing run validity rules are not weakened (owner, EV-203) | AC-57 | Design spec, EV-203 |
+| NFR-31 | Local control only | The lab page helper listens on loopback only, rejects other Host and Origin values before any action, runs only named operations on allowlisted services with validated values, and its traffic stops when it exits (owner, EV-203) | AC-58 | Design spec, EV-203 |
 
 ## Cost, quota and gates
 | ID | Requirement | Target | Checked by | Source |

@@ -1,0 +1,356 @@
+package repo_test
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
+)
+
+func buildLabTestTool(t *testing.T, target string) string {
+	t.Helper()
+	tool := filepath.Join(t.TempDir(), filepath.Base(target))
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", tool, target).CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", target, err, out)
+	}
+	return tool
+}
+
+const fixtureGo = `#!/bin/bash
+set -eu
+if [[ $1 == test && -n ${LABLOCK_INTEGRATION_TEST:-} ]]; then
+    [[ "$*" == "test -tags integration -count=1 -run TestStoppedWorkerExcluded -v ." ]] || exit 71
+    exec "$LABLOCK_INTEGRATION_TEST" -test.run='^TestStoppedWorkerExcluded$' -test.v
+fi
+[[ $1 == build && $2 == -o ]]
+case $4 in
+    ./cmd/lablock) cp "$LABLOCK_TOOL" "$3"; chmod +x "$3" ;;
+    ./cmd/runrecord) cp "$RECORD_TOOL" "$3" ;;
+    *) exit 71 ;;
+esac
+`
+
+func writeLabFixture(t *testing.T, name string, body []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, body, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type labFixture struct {
+	root, home, tool, calls string
+	env                     []string
+}
+
+func newLabFixture(t *testing.T, tool string) labFixture {
+	t.Helper()
+	dir := t.TempDir()
+	f := labFixture{
+		root: filepath.Join(dir, "fixture repo"), home: filepath.Join(dir, "home"),
+		tool: tool, calls: filepath.Join(dir, "calls"),
+	}
+	bin := filepath.Join(dir, "bin")
+	pilot := filepath.Join(bin, "pilot")
+	writeLabFixture(t, filepath.Join(bin, "go"), []byte(fixtureGo))
+	writeLabFixture(t, filepath.Join(bin, "docker"), []byte("#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$CALL_LOG\"\nexit 71\n"))
+	writeLabFixture(t, pilot, []byte("#!/bin/bash\nprintf 'pilot\\n' >> \"$CALL_LOG\"\nexit 71\n"))
+	probe := filepath.Join(bin, "host-probe")
+	writeLabFixture(t, probe, []byte("#!/bin/bash\n echo '{\"ac_power\": true, \"load1\": 0}'\n"))
+	f.env = append(os.Environ(),
+		"HOME="+f.home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"LABLOCK_TOOL="+tool, "CALL_LOG="+f.calls, "PILOT_COMMAND="+pilot, "HOST_PROBE="+probe,
+		"DOCKER_HOST=unix://"+filepath.Join(dir, "no-docker.sock"), "PYTHONDONTWRITEBYTECODE=1",
+		"RATE=1", "VUS=1", "DURATION=1s", "MIN_SUCCESS=0", "CLOUDADAPT_LAB_LOCK_PID=")
+	for _, file := range []string{
+		"Makefile", "experiments/pilot.sh", "experiments/benchmark.sh", "experiments/climb.sh",
+		"experiments/analysis/runs.py", "experiments/analysis/pb24.py", "experiments/analysis/pb50.py",
+		"experiments/analysis/pb51.py", "experiments/analysis/pb52.py",
+		"experiments/lab-lock.sh", "experiments/analysis/lablock.py",
+	} {
+		writeLabFixture(t, filepath.Join(f.root, file), mustRead(t, file))
+	}
+	return f
+}
+
+func (f labFixture) command(t *testing.T, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := contextWithTimeout(t)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir, cmd.Env = f.root, f.env
+	return cmd
+}
+
+func (f labFixture) hold(t *testing.T) {
+	t.Helper()
+	cmd := exec.Command(f.tool, "exec", "other checkout campaign", "--", "/bin/sh", "-c", "echo held; read -r line")
+	cmd.Dir, cmd.Env = filepath.Dir(f.root), f.env
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	if ready, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || ready != "held\n" {
+		t.Fatalf("holder readiness = %q, %v", ready, err)
+	}
+}
+
+func TestLabLockEntryPointIsolation(t *testing.T) {
+	tool := buildLabTestTool(t, "./cmd/lablock")
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"pilot", "/bin/bash", []string{"experiments/pilot.sh", "isolation"}},
+		{"benchmark", "/bin/bash", []string{"experiments/benchmark.sh", "isolation"}},
+		{"climb", "/bin/bash", []string{"experiments/climb.sh", "isolation", "three"}},
+		{"make lab", "make", []string{"lab"}},
+		{"make lab-down", "make", []string{"lab-down"}},
+		{"make test-integration", "make", []string{"test-integration"}},
+		{"lablock helper", tool, []string{"exec", "blocked run", "--", "/bin/true"}},
+		{"pb24 run", "python3", []string{"experiments/analysis/pb24.py", "run", "idle"}},
+		{"pb24 climb", "python3", []string{"experiments/analysis/pb24.py", "climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json"}},
+		{"pb50 run", "python3", []string{"experiments/analysis/pb50.py", "run", "screening"}},
+		{"pb51 run", "python3", []string{"experiments/analysis/pb51.py", "run", "pilot"}},
+		{"pb52 run", "python3", []string{"experiments/analysis/pb52.py", "run", "integrated"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLabFixture(t, tool)
+			if tc.name == "make test-integration" {
+				binary := filepath.Join(t.TempDir(), "integration.test")
+				build := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags", "integration", "-o", binary, ".")
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("build tagged integration test: %v\n%s", err, out)
+				}
+				f.env = append(f.env, "LABLOCK_INTEGRATION_TEST="+binary)
+			}
+			f.hold(t)
+			output, err := f.command(t, tc.command, tc.args...).CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "other checkout campaign") {
+				t.Errorf("exit = %v, want lock conflict naming holder\n%s", err, output)
+			}
+			for _, path := range []string{f.calls, filepath.Join(f.root, "results")} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("unexpected side effect at %s: %v", path, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPB24DryRunIsolation(t *testing.T) {
+	f := newLabFixture(t, buildLabTestTool(t, "./cmd/lablock"))
+	f.hold(t)
+	for _, args := range [][]string{
+		{"run", "idle", "--dry-run"},
+		{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json", "--dry-run"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			args := append([]string{"experiments/analysis/pb24.py"}, args...)
+			if out, err := f.command(t, "python3", args...).CombinedOutput(); err != nil {
+				t.Fatalf("dry run needs no lock: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestLabLockCampaignIsolationNested(t *testing.T) {
+	tool := buildLabTestTool(t, "./cmd/lablock")
+	for _, name := range []string{"pb51", "pb52"} {
+		t.Run(name, func(t *testing.T) {
+			f := newLabFixture(t, tool)
+			pilot := filepath.Join(f.root, "experiments", "pilot-stub.sh")
+			writeLabFixture(t, pilot, []byte(`#!/bin/bash
+set -eu
+source experiments/lab-lock.sh
+hold_lab pilot "$0" "$@"
+grep -q '"Kind":"outer campaign"' "$HOME/.cloudadapt/lab.lock"
+printf '%s\n' "$SCENARIO" > "$CALL_LOG"
+`))
+			f.env = append(f.env, "PILOT_COMMAND=experiments/pilot-stub.sh", "PYTHONPATH="+filepath.Join(f.root, "experiments", "analysis"))
+			script := `
+import sys
+from pathlib import Path
+from unittest.mock import patch
+import pb51
+import pb52
+
+root = Path.cwd()
+if sys.argv[1] == "pb51":
+    command = pb51.plan("pilot")[0]
+    sys.exit(pb51.execute_run(command, {"root": root, "results": "results/pilot"}))
+run = pb52.plan(pb52.STAGE)[0]
+with patch.object(pb52, "plan", return_value=[run]), \
+     patch.object(pb52, "read_attempt", return_value=({"exposed": True}, {})):
+    pb52.run_stage(pb52.STAGE, root, "results/pilot")
+`
+			output, err := f.command(t, tool, "exec", "outer campaign", "--", "python3", "-c", script, name).CombinedOutput()
+			if err != nil {
+				t.Fatalf("nested campaign: %v\n%s", err, output)
+			}
+			if calls, err := os.ReadFile(f.calls); err != nil || !strings.HasPrefix(string(calls), name+"-") {
+				t.Fatalf("nested pilot got scenario %q, %v", calls, err)
+			}
+		})
+	}
+}
+
+func TestLabLockIntegrationIsolation(t *testing.T) {
+	tool := buildLabTestTool(t, "./cmd/lablock")
+	binary := filepath.Join(t.TempDir(), "integration.test")
+	build := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags", "integration", "-o", binary, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build tagged integration test: %v\n%s", err, out)
+	}
+	t.Run("held", func(t *testing.T) {
+		f := newLabFixture(t, tool)
+		f.hold(t)
+		out, err := f.command(t, binary, "-test.run=^TestStoppedWorkerExcluded$").CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "other checkout campaign") {
+			t.Errorf("integration = %v, want holder diagnostic\n%s", err, out)
+		}
+		if _, err := os.Stat(f.calls); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("integration called Docker while lock was held: %v", err)
+		}
+	})
+	t.Run("monitoring", func(t *testing.T) {
+		f := newLabFixture(t, tool)
+		docker := filepath.Join(filepath.Dir(f.root), "bin", "docker")
+		writeLabFixture(t, docker, []byte(`#!/bin/bash
+printf '%s\n' "$1" >> "$CALL_LOG"
+[[ $1 == ps ]] || exit 71
+printf '%s\n' 'custom-image grafana'
+`))
+		out, err := f.command(t, binary, "-test.run=^TestStoppedWorkerExcluded$").CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "grafana") || string(mustRead(t, f.calls)) != "ps\n" {
+			t.Errorf("integration = %v, want monitoring refusal before Compose\n%s", err, out)
+		}
+	})
+	t.Run("compose inherits lock", func(t *testing.T) {
+		f := newLabFixture(t, tool)
+		docker := filepath.Join(filepath.Dir(f.root), "bin", "docker")
+		writeLabFixture(t, docker, []byte(`#!/bin/bash
+set -eu
+if [[ $1 == ps ]]; then exit 0; fi
+[[ $1 == compose && $4 == up ]]
+python3 -c 'import os; assert os.path.samestat(os.fstat(3), os.stat(os.path.expanduser("~/.cloudadapt/lab.lock")))'
+echo 'fake compose received the lock' >&2
+exit 71
+`))
+		out, err := f.command(t, binary, "-test.run=^TestStoppedWorkerExcluded$").CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "fake compose received the lock") {
+			t.Errorf("integration = %v, want Compose to inherit lock\n%s", err, out)
+		}
+	})
+}
+
+func TestPilotIsolationKilledWhileK6Runs(t *testing.T) {
+	f := newLabFixture(t, buildLabTestTool(t, "./cmd/lablock"))
+	bin := filepath.Join(filepath.Dir(f.root), "bin")
+	for name, body := range map[string]string{
+		"curl":       "printf 200",
+		"caffeinate": "exec /bin/sleep 60",
+		"git":        "case $1 in rev-parse) printf '%040d\\n' 1;; status) :;; *) exit 1;; esac",
+		"docker": `case $1 in
+    ps) exit 0 ;;
+    compose)
+        if [[ $8 == run ]]; then
+            : > "$K6_READY"
+            until [[ -f $K6_RELEASE ]]; do /bin/sleep 0.02; done
+        fi ;;
+    *) exit 1 ;;
+esac`,
+	} {
+		writeLabFixture(t, filepath.Join(bin, name), []byte("#!/bin/bash\n"+body+"\n"))
+	}
+	for _, file := range []string{"proxy.compose.json", "worker.json"} {
+		writeLabFixture(t, filepath.Join(f.root, "config", file), []byte("{}"))
+	}
+	ready, release := filepath.Join(f.root, "ready"), filepath.Join(f.root, "release")
+	// Keep the fixture's commands in the pilot's process group so cleanup can
+	// kill the whole tree even after SIGKILL prevents the pilot's EXIT trap.
+	record := filepath.Join(bin, "runrecord")
+	writeLabFixture(t, record, []byte(`#!/bin/bash
+if [[ $1 == exec ]]; then
+    shift
+    exec "$@"
+fi
+exec "$RECORD_BINARY" "$@"
+`))
+	f.env = append(f.env, "RECORD_TOOL="+record, "RECORD_BINARY="+buildLabTestTool(t, "./cmd/runrecord"),
+		"K6_READY="+ready, "K6_RELEASE="+release)
+	pilot := f.command(t, "/bin/bash", "experiments/pilot.sh", "killed")
+	pilot.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	log, err := os.Create(filepath.Join(f.root, "pilot-output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	pilot.Stdout, pilot.Stderr = log, log
+	if err := pilot.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Kill(-pilot.Process.Pid, syscall.SIGKILL)
+		_ = pilot.Wait()
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+			t.Fatalf("fake k6 did not start: %v\n%s", err, mustRead(t, log.Name()))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := pilot.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = pilot.Wait()
+	path := filepath.Join(f.home, ".cloudadapt", "lab.lock")
+	file, err := lablock.Acquire(path, lablock.Info{Kind: "incoming"})
+	if file != nil {
+		_ = file.Close()
+	}
+	var held *lablock.HeldError
+	if !errors.As(err, &held) || held.Holder.Kind != "pilot" {
+		t.Fatalf("lab lock while orphaned k6 runs = %v", err)
+	}
+	writeLabFixture(t, release, nil)
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		file, err := lablock.Acquire(path, lablock.Info{Kind: "incoming"})
+		if err == nil {
+			_ = file.Close()
+			break
+		}
+		if !errors.As(err, &held) || time.Now().After(deadline) {
+			t.Fatalf("lock did not release when k6 finished: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

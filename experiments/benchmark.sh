@@ -13,6 +13,9 @@ SCENARIO=${SCENARIO:-benchmark}
 export SEED SCENARIO MIX=e04 TARGET=http://proxy:8080 WEAK=none WARMUP=30s
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$root/experiments/lab-lock.sh"
+# Keep the caller's Bash version for the seeded RANDOM sequence.
+hold_lab benchmark "$BASH" "$root/experiments/benchmark.sh" "$@"
 pilot=${PILOT_COMMAND:-$root/experiments/pilot.sh}
 policies=(rr wrr lr lrt p2c halb)
 RANDOM=$SEED

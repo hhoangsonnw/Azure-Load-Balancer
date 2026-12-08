@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 # The command's generated files belong under the results directory.
 sys.dont_write_bytecode = True
+import lablock
 import pb50
 
 STAGE = "integrated"
@@ -327,7 +328,7 @@ def markdown(result):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "run", "score"))
     parser.add_argument("stage", choices=(STAGE,))
@@ -336,7 +337,11 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.prefix):
         parser.error("--prefix must match [a-z0-9][a-z0-9-]*")
+    return parser, args
 
+
+def main(parsed=None):
+    parser, args = parse_args() if parsed is None else parsed
     try:
         if args.command == "plan":
             runs = plan(args.stage, args.prefix)
@@ -355,4 +360,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parsed = parse_args()
+    if parsed[1].command == "run":
+        lablock.hold("pb52")
+    main(parsed)
