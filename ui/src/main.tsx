@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Explain, Inspector, methods } from "./Inspector";
-import { canSubmit, observes, resetStages, restarting, routeSample, send, workerLabel } from "./lab";
+import { canSubmit, observes, resetStages, restarting, routeSample, send, stateAfterReply, workerLabel } from "./lab";
 import type { Command, Lab, Policy } from "./lab";
 import { timeText, Topology } from "./Topology";
 import type { Selection } from "./Topology";
@@ -137,6 +137,7 @@ function App() {
   const pollSequence = useRef(0);
   const pendingCommand = useRef<Command | null>(null);
   const lab = reading.lab;
+  const progressLab = operation ? stateAfterReply(reading, operation.after) : lab;
   const stopCommand: Command = { path: "/api/traffic", body: { rate: 0, mix: lab?.traffic.mix ?? "mixed" } };
 
   useEffect(() => {
@@ -172,11 +173,11 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (operation?.after == null || reading.sequence <= operation.after || !lab || !observes(lab, operation.command)) return;
+    if (!operation || !progressLab || !observes(progressLab, operation.command)) return;
     setNote(operation.note || "Change observed.");
     setOperation(null);
     pendingCommand.current = null;
-  }, [lab, operation, reading.sequence]);
+  }, [operation, progressLab]);
 
   async function submit(command: Command) {
     const previous = pendingCommand.current;
@@ -220,8 +221,8 @@ function App() {
     ? operation.restart ? "Restarting " + operation.restart + ". Some requests can fail during the restart." : "Sending change…"
     : "Change accepted. Waiting for the lab to show it.");
   const actionDisabled = lab == null || !lab.ownership.held || !!lab.busy || operation !== null;
-  const observedRestarts = [lab?.proxy.process === "restarting" && "the proxy",
-    ...(lab?.workers ?? []).filter(({ process }) => process === "restarting").map(({ name }) => workerLabel(name))].filter(Boolean);
+  const observedRestarts = [progressLab?.proxy.process === "restarting" && "the proxy",
+    ...(progressLab?.workers ?? []).filter(({ process }) => process === "restarting").map(({ name }) => workerLabel(name))].filter(Boolean);
   const activity = observedRestarts.length > 0
     ? "Restarting " + observedRestarts.join(", ") + ". Some requests can fail during the restart."
     : pending || (lab?.busy && "Lab busy · " + lab.busy);
@@ -231,7 +232,7 @@ function App() {
     <div role="status">
       {status && <p className="feedback">{status}</p>}
       {operation?.command.path === "/api/reset" && <ul className="reset-steps">
-        {resetStages(lab).map(([stage, observed]) => <li key={stage}>{stage} · {observed ? "Observed" : "Waiting"}</li>)}
+        {resetStages(progressLab).map(([stage, observed]) => <li key={stage}>{stage} · {observed ? "Observed" : "Waiting"}</li>)}
       </ul>}
     </div>
     {(error || lab?.last_error) && <p role="alert" className="feedback attention">{error || lab?.last_error}</p>}

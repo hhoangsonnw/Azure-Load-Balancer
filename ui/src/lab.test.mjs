@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canSubmit, observes, restarting, routeSample, send } from "./lab.ts";
+import { canSubmit, observes, resetStages, restarting, routeSample, send, stateAfterReply } from "./lab.ts";
 
 const worker = { name: "worker1", process: "running", capacity: "full", fault_mode: "none", fault_active: false, not_ready_set: false, routed: 4 };
 const lab = {
@@ -47,6 +47,16 @@ test("changes require ownership, an idle helper and matching observed settings",
   assert.equal(observes(lab, reset), true);
   assert.equal(observes({ ...lab, reset_needed: null }, reset), false);
   assert.equal(observes({ ...lab, workers: [worker] }, reset), false);
+});
+
+test("reset stages wait for a state poll started after the helper reply", () => {
+  const reading = { lab, sequence: 2 };
+  for (const after of [null, 2, 3]) {
+    assert.deepEqual(resetStages(stateAfterReply(reading, after)).map(([, observed]) => observed), [false, false, false]);
+  }
+  const next = { ...reading, sequence: 3, lab: { ...lab, workers: [worker] } };
+  assert.deepEqual(resetStages(stateAfterReply(next, 2)).map(([, observed]) => observed), [true, true, false]);
+  assert.deepEqual(resetStages(stateAfterReply({ ...next, lab }, 2)).map(([, observed]) => observed), [true, true, true]);
 });
 
 test("a reachable helper can receive a traffic stop while other changes are blocked", () => {

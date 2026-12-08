@@ -98,13 +98,16 @@ func TestPassiveEventsLogsConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	var eventsSeen, assignmentsSeen int
-	for line := range bytes.SplitSeq(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+	for line := range bytes.SplitSeq(bytes.TrimSuffix(logs.Bytes(), []byte("\n")), []byte("\n")) {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(line, &fields); err != nil || string(fields["backend"]) != `"worker"` {
 			t.Fatalf("malformed line %s (%v)", line, err)
 		}
 		switch {
 		case string(fields["event"]) == `"probe_result"`:
+			if !bytes.HasPrefix(line, []byte(`{"event":`)) {
+				t.Errorf("probe result must start with the lab helper's event prefix: %q", line)
+			}
 			if string(fields["outcome"]) != `"rejected"` || string(fields["generation"]) != "0" || fields["since_start_ms"] == nil {
 				t.Errorf("incomplete probe result: %s", line)
 			}
