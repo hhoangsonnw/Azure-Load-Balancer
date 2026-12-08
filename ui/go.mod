@@ -1,0 +1,1 @@
+module cloudadapt-ui-assets
