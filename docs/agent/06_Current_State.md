@@ -4,7 +4,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 
 **Last updated:** 2026-12-08 (PB-57 interactive lab done, EV-209 to EV-211; PB-24 accepted by the owner with preliminary decisions, EV-207)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** the PB-24 amendment is in progress on branch `pb-24-amendment` (EV-213, `docs/research/2026-12-08-pb24-amendment.md`): new capacity rule, E04 pool climb, alpha 0.2, new freeze. PB-25 is **not started** and needs the owner's approval. Push or merge only on the owner's word.
+**Next ready item:** none starts without the owner. PB-24 amendment on branch `pb-24-amendment`: runs done (EV-217): E04 pool 4,800 (testbed limit, E04 load 2,400); capacity **no accepted value**. Owner to decide capacity; the alpha 0.2 freeze waits for that decision. PB-25 is **not started**. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -44,4 +44,4 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
 | OQ-99 | A worker that is down when the proxy starts and first becomes ready later is treated as the startup join and joins at full weight; only a later recovery ramps. Should it ramp? | PB-28 | Keep: startup join at full weight (EV-133) | open |
-| OQ-127 | Accept for evaluation: concurrent capacity 7 from a knee on the noisy `light` P95 (one in-flight `cpu` request, 14 units, exceeds it); cost units measured at low load; `lrt` 0.1 chosen on a difference inside noise, in a sweep run at 25% of the pool rate instead of the approved 50%, with 200 VUs instead of 50? **Owner (EV-207): cost units and the sweep accepted with limits; capacity 7 not accepted (amendment with fresh runs to be proposed); common alpha 0.2 preferred, frozen files not yet changed.** | PB-25 | Keep the frozen values (EV-197, EV-198) | open |
+| OQ-127 | Concurrent capacity: the amendment gave no accepted value (EV-217); frozen files still hold 7, which the owner has not accepted (EV-207). What next: a second written amendment with fresh runs, or keep 7 as a declared limit? Cost units and the alpha sweep were accepted with limits (EV-207). | PB-25 | Keep the frozen values (EV-197, EV-198) | open |
