@@ -197,6 +197,17 @@ place, so press **Reset lab** first, or run `make lab-down` afterwards.
 > The page listens only on your own computer and refuses requests from other websites. It does not
 > protect against other programs or users on the same computer.
 
+Limits of the page:
+
+- At the 200 setting it sends about 181 requests per second.
+- After a restart of the page server on a very large proxy log, older timeline entries can be missing.
+- If Docker takes more than 1 second to list the containers, the page stops the traffic and releases
+  the lab. Press **Try again**.
+- If the page server is force-killed during a change, the lab stays locked until that Docker command
+  ends.
+- Do not delete or replace `~/.cloudadapt/lab.lock` while something holds it: a second program could
+  then take the lab.
+
 ## How it works
 
 1. A request arrives at the proxy.
