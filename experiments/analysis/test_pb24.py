@@ -1321,6 +1321,35 @@ class PB24Tests(unittest.TestCase):
             self.amend_stage(records, "amend-pool")
         self.assertTrue(all("-pool-e04-" not in name for name, _ in records.calls))
 
+    def test_amend_pool_requires_fresh_prefix_after_non_load_or_host_failure(self):
+        for kind in ("non-load", "host-network"):
+            with self.subTest(kind=kind):
+                def outcome(name, env):
+                    if env["RATE"] == "4000":
+                        return {}
+                    if kind == "non-load":
+                        return {"valid": False, "invalid_reason": "system entered sleep"}
+                    return {"successes": 9000, "console": "measure_start\ndial tcp: no route to host\n"}
+
+                records = self.lab(outcome)
+                expected = "host network error" if kind == "host-network" else "system entered sleep"
+                with (contextlib.redirect_stdout(io.StringIO()),
+                      self.assertRaisesRegex(ValueError, f"rerun under a new name.*{expected}")):
+                    self.amend_stage(records, "amend-pool")
+                self.assertEqual([name for name, _ in records.calls], [
+                    "amend-pool-e04-4000", "amend-pool-e04-4100",
+                    "amend-pool-e04-4100-r2", "amend-pool-e04-4100-r3",
+                ])
+                self.assertTrue((records.results / "amend-pool-e04-climb.log").read_text().endswith(
+                    "sustainable_rate=unavailable\n"))
+                with self.assertRaisesRegex(FileExistsError, "amend-pool-e04"):
+                    self.amend_stage(records, "amend-pool")
+                with (patch.object(pb24, "clean_commit", return_value="abc"),
+                      contextlib.redirect_stdout(io.StringIO()),
+                      self.assertRaisesRegex(ValueError, "rerun under a new name")):
+                    pb24.run_stage(records, "amend-pool", "fresh", {}, dry_run=False)
+                self.assertEqual(records.calls[4][0], "fresh-pool-e04-4000")
+
     def test_amend_dry_run_previews_both_stages(self):
         records = self.lab(lambda *_: {})
         capacity = self.amend_stage(records, "amend-capacity", dry_run=True)
