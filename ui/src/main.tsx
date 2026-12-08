@@ -37,7 +37,6 @@ function Reset({ disabled, submit }: { disabled: boolean; submit: (command: Comm
           <li>Restart the proxy with Round Robin and passive health off.</li>
           <li>Start all workers at full capacity, with faults and not-ready settings cleared.</li>
         </ul>
-        <p>Replies pause while the proxy and workers restart.</p>
       </div>
       <div className="actions">
         <button ref={cancel} type="button" onClick={() => dialog.current?.close()}>Cancel</button>
@@ -202,13 +201,13 @@ function App() {
   }
 
   const pending = operation && (operation.after == null
-    ? operation.restart ? "Restarting " + operation.restart + ". Replies pause during the restart." : "Sending change…"
+    ? operation.restart ? "Restarting " + operation.restart + ". Some requests can fail during the restart." : "Sending change…"
     : "Change accepted. Waiting for the lab to show it.");
   const actionDisabled = lab == null || !lab.ownership.held || !!lab.busy || operation !== null;
   const observedRestarts = [lab?.proxy.process === "restarting" && "the proxy",
     ...(lab?.workers ?? []).filter(({ process }) => process === "restarting").map(({ name }) => workerLabel(name))].filter(Boolean);
   const activity = observedRestarts.length > 0
-    ? "Restarting " + observedRestarts.join(", ") + ". Replies may pause."
+    ? "Restarting " + observedRestarts.join(", ") + ". Some requests can fail during the restart."
     : pending || (lab?.busy && "Lab busy · " + lab.busy);
   const status = [activity, reading.error].filter(Boolean).join(" ") || note;
 

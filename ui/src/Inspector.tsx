@@ -91,7 +91,7 @@ function Proxy({ proxy }: { proxy: Lab["proxy"] | undefined }) {
     ]} />
     <Explain title="About the proxy and routing"
       what="The proxy selects a worker and forwards each request."
-      change="Choosing a method restarts the proxy and changes how it picks a worker."
+      change="Choosing a method restarts the proxy and changes how it picks a worker. Some requests can fail while the proxy or a worker restarts."
       watch="Watch worker shares and errors after the proxy comes back." />
     <details className="explain">
       <summary>Compare routing methods</summary>
@@ -134,7 +134,7 @@ function WorkerControls({ name, worker, disabled, submit }: {
     <Explain title="About process and active readiness"
       what="Process describes the Docker container. Active readiness describes the proxy’s check of the worker’s readiness endpoint."
       change="Stopping the worker stops replies. Set not ready makes its readiness check fail while the process stays running."
-      watch="A stopped worker can still be picked until two checks fail. Look for recovering when checks start passing again." />
+      watch="A stopped worker can still be picked until two checks fail. After a restart, a worker can briefly show Recovering while it still gets requests." />
     <form onSubmit={(event) => {
       event.preventDefault();
       const capacity = new FormData(event.currentTarget).get("capacity") as Capacity;
