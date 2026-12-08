@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-08 (PB-24 accepted by the owner with preliminary decisions, EV-207; PB-57 interactive lab `doing`, EV-203 to EV-207)
+**Last updated:** 2026-12-08 (PB-57 interactive lab done, EV-209 to EV-211; PB-24 accepted by the owner with preliminary decisions, EV-207)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-57 (interactive lab) is `doing` on branch `pb-57-interactive-lab-ui`, risky tier; plan in `docs/superpowers/plans/`. After it: a proposal for the open calibration and evaluation-design points (EV-207). PB-25 is **not started** and needs the owner's approval; so does any new measurement campaign. Push or merge only on the owner's word (given for PB-24 and PB-57, EV-194, EV-203).
+**Next ready item:** none is started. PB-57 is done (EV-211). Next: the agent's proposal for the open calibration and evaluation-design points (EV-207) for the owner to decide. PB-25 is **not started** and needs the owner's approval; so does any new measurement campaign. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -15,6 +15,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - ADR-11 (passive health) and the PB-50 pilot plan in `docs/research/`.
 - Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
 - Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
+- Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
 
 ## Warnings
 - Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
