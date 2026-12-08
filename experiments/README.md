@@ -384,6 +384,43 @@ each class and a shared E04-weighted average of the rounded class reference
 latencies. If 0.1 and 0.5 tie for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
 
+### Calibration amendment
+
+Use one fresh prefix for both amendment stages and collect them on the same
+clean commit. Preview the commands before collecting.
+
+```sh
+python3 experiments/analysis/pb24.py run amend-capacity --prefix pb24-amend --dry-run
+python3 experiments/analysis/pb24.py run amend-pool --prefix pb24-amend --dry-run
+```
+
+Remove `--dry-run` to collect. `amend-capacity` measures worker1 directly at
+20 requests/s with 50 VUs, then climbs from 1,100 requests/s with 200 VUs.
+Only CPU-class P95 is judged against twice its idle value. A knee requires
+a passing step followed by a failing step with at least two valid runs above
+that limit. The step below the knee needs three passes, using its original
+attempts and any unused `-r2` and `-r3` names. Each of the three capacity
+values must be within 20% of their mean. The report rounds that mean half
+up using costs of 1, 14, and 1 for light, CPU, and I/O, and gives the capacity
+with a cost of 10 for every class. Ask the owner if there is no knee.
+
+`amend-pool` climbs from 4,000 requests/s through the proxy with 200 VUs.
+Both climbs advance by 100 requests/s and use the existing two-retry rule
+after a first-attempt failure. For the pool, the highest passing rate is
+`worker capacity` if every failing run at the final step shows at least
+0.95 cores on each worker and generator CPU within its limit. Otherwise it
+is a `testbed limit`. E04 offers half the passing rate, rounded down. If
+4,000 fails, ask the owner because there is no passing rate.
+
+```sh
+python3 experiments/analysis/pb24.py amend-values --prefix pb24-amend
+```
+
+`amend-values` replays both sections from their records and logs. It reports
+an entirely absent section as `not collected` and rejects incomplete
+collections. The archived command above remains available for the original
+campaign. See the [calibration amendment](../docs/research/2026-12-08-pb24-amendment.md).
+
 ### Frozen configurations
 
 Evaluation runs use these files in `config/frozen/`, each with `config/worker.json`.
