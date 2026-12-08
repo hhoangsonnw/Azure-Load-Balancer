@@ -62,11 +62,12 @@ type workerState struct {
 }
 
 type event struct {
-	Time     time.Time `json:"time"`
-	Source   string    `json:"source"`
-	Text     string    `json:"text"`
-	proxyRun uint64
-	seq      uint64
+	Time           time.Time `json:"time"`
+	Source         string    `json:"source"`
+	Text           string    `json:"text"`
+	proxyRun       uint64
+	seq            uint64
+	blockedThrough uint64
 }
 
 type monitoring struct {
@@ -83,12 +84,13 @@ func unread(own ownership) state {
 }
 
 type tracker struct {
-	logs       map[string]logState
-	proxyStart string
-	proxyRun   uint64
-	passive    [3]passiveWorker
-	events     []event
-	window     []scrape
+	logs         map[string]logState
+	proxyStart   string
+	proxyRun     uint64
+	passive      [3]passiveWorker
+	events       []event
+	trimmedProxy event
+	window       []scrape
 }
 
 func (s *Server) sample(ctx context.Context) {
@@ -193,13 +195,35 @@ func (t *tracker) orderEvents() {
 		}
 		return cmp.Compare(a.seq, b.seq)
 	})
-	for i, e := range t.events {
-		if e.Source == "proxy" {
-			t.events[i], proxy = proxy[0], proxy[1:]
+	kept := t.events[:0]
+	previousProxy := &t.trimmedProxy
+	for _, e := range t.events {
+		if e.Source != "proxy" {
+			kept = append(kept, e)
+			continue
 		}
+		e, proxy = proxy[0], proxy[1:]
+		// Gaps can contain a different proxy event, even if it never gets a timeline row.
+		if e.blockedThrough != 0 && previousProxy.blockedThrough != 0 &&
+			e.proxyRun == previousProxy.proxyRun && e.seq == previousProxy.blockedThrough+1 &&
+			e.Text == previousProxy.Text {
+			previousProxy.blockedThrough = e.blockedThrough
+			continue
+		}
+		kept = append(kept, e)
+		previousProxy = &kept[len(kept)-1]
 	}
+	t.events = kept
 	if len(t.events) > maxRate {
-		t.events = slices.Delete(t.events, 0, len(t.events)-maxRate)
+		excess := len(t.events) - maxRate
+		// Remember the last trimmed proxy row so later reads can extend its run.
+		for _, e := range slices.Backward(t.events[:excess]) {
+			if e.Source == "proxy" {
+				t.trimmedProxy = e
+				break
+			}
+		}
+		t.events = slices.Delete(t.events, 0, excess)
 	}
 }
 
@@ -405,6 +429,7 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 			continue
 		}
 		var text, mode string
+		var blockedThrough uint64
 		switch e.Event {
 		case "ejected":
 			text, mode = "set aside", "set_aside"
@@ -421,7 +446,10 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 		case "closed":
 			text, mode = "returned to normal", "normal"
 		case "ejection_blocked":
-			text = "ejection blocked"
+			text = "was not set aside because the limit of set-aside workers was already reached"
+			if i >= 0 {
+				blockedThrough = e.Seq
+			}
 		case "readiness_changed":
 			text = "readiness changed"
 			if e.Ready != nil {
@@ -443,7 +471,10 @@ func (t *tracker) trackPassive(entries []passiveEvent) {
 			if i >= 0 {
 				text = e.Backend + " " + text
 			}
-			t.events = append(t.events, event{Time: e.Time.UTC(), Source: "proxy", Text: text, proxyRun: t.proxyRun, seq: e.Seq})
+			t.events = append(t.events, event{
+				Time: e.Time.UTC(), Source: "proxy", Text: text,
+				proxyRun: t.proxyRun, seq: e.Seq, blockedThrough: blockedThrough,
+			})
 		}
 	}
 }

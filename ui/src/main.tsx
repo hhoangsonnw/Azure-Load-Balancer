@@ -110,7 +110,7 @@ function Footer({ lab }: { lab: Lab | null }) {
     <details className="events">
       <summary>Event timeline <span>{lab == null ? "No data" : lab.events.length}</span></summary>
       {lab == null ? <p>No data</p> : lab.events.length === 0 ? <p>No events observed yet.</p> :
-        <ol>{lab.events.map((event, index) => <li key={index}>
+        <ol>{lab.events.slice().reverse().map((event, index) => <li key={index}>
           <time dateTime={event.time}>{timeText(event.time)}</time><strong>{event.source}</strong><span>{event.text}</span>
         </li>)}</ol>}
       <Explain title="About events and monitoring"
