@@ -652,16 +652,24 @@ def amend_capacity(records, name, idle_name, idle, replay, config_hashes, *, col
             records.pilot(attempt, env)
     runs = [records.read(attempt, env, config_hashes=config_hashes) for attempt in names]
     costs = dict(zip(CLASSES, (1, 14, 1)))
-    work = [capacity_work(run, costs) if not any(verdict(run, idle)) else None for run in runs]
+    work, failures = [], []
+    for run in runs:
+        base, knee = verdict(run, idle)
+        if base or knee:
+            failures.append(f"{run.name}: {', '.join(base + knee)}")
+            work.append(None)
+        else:
+            work.append(capacity_work(run, costs))
     measured_ms = seconds * 1000
     result.update(status="no accepted value", runs=list(names),
                   per_run_units=[value / measured_ms if value is not None else None for value in work])
-    if None in work:
-        return result
+    if failures:
+        return dict(result, reason="; ".join(failures))
     total = sum(work)
     # Compare against 20% of the mean without rounding either side.
-    if any(5 * abs(3 * value - total) > total for value in work):
-        return result
+    outliers = [name for name, value in zip(names, work) if 5 * abs(3 * value - total) > total]
+    if outliers:
+        return dict(result, reason="per-run value differs from the mean by more than 20%: " + ", ".join(outliers))
     flat_costs = dict.fromkeys(CLASSES, 10)
     flat_work = mean(capacity_work(run, flat_costs) for run in runs)
     return dict(result, status="accepted", units=int(round_half_up(mean(work) / measured_ms)),
@@ -732,16 +740,26 @@ def amend_values(records, prefix):
     if not capacity and not pool:
         raise ValueError(f"{prefix}: no amendment runs collected")
     config_hashes = {}
-    return {
-        "capacity": amend_section(records, "amend-capacity", prefix, config_hashes) if capacity else {
+    report = {
+        "capacity": {
             "status": "not collected", "units": None, "per_run_units": [], "ignore_class_units": None,
             "runs": [], "idle_run": None, "cpu_limit_ms": None, "knee_runs": [],
         },
-        "e04_pool": amend_section(records, "amend-pool", prefix, config_hashes) if pool else {
+        "e04_pool": {
             "status": "not collected", "rate_rps": None, "label": None, "offered_rps": None,
             "runs": [], "terminal_failures": [],
         },
     }
+    for section, stage, collected in (("capacity", "amend-capacity", capacity), ("e04_pool", "amend-pool", pool)):
+        if collected:
+            previous_commit = records.commit
+            try:
+                report[section] = amend_section(records, stage, prefix, config_hashes)
+            except (OSError, ValueError, InvalidOperation, KeyError, subprocess.SubprocessError) as error:
+                # A refused section must not establish the campaign commit.
+                records.commit = previous_commit
+                report[section] = {"status": "refused", "error": str(error)}
+    return report
 
 
 def lrt_winner(sweep, choice):
@@ -1009,7 +1027,11 @@ def main(parsed=None):
             climb(records, args.name, args.mix, args.target, args.weak, args.vus,
                   args.proxy_config, idle, args.dry_run, idle_name=args.idle_run)
         elif args.command == "amend-values":
-            print(json.dumps(amend_values(records, args.prefix), indent=2, default=float))
+            report = amend_values(records, args.prefix)
+            print(json.dumps(report, indent=2, default=float))
+            errors = [section["error"] for section in report.values() if section.get("status") == "refused"]
+            if errors:
+                parser.exit(1, "".join(f"pb24: {error}\n" for error in errors))
         elif args.command == "run" and args.stage in AMEND_CLIMBS:
             if args.climb_prefix or args.stage_prefix or args.saturation:
                 raise ValueError("amendment stages use --prefix only to select run names")

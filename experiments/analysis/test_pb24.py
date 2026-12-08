@@ -1220,6 +1220,28 @@ class PB24Tests(unittest.TestCase):
                 self.assertIsNone(capacity["units"])
                 self.assertIsNone(capacity["ignore_class_units"])
                 self.assertEqual(capacity["per_run_units"], values)
+                diagnostic = "cpu p95 21 ms exceeds twice idle" if case == "latency" else "more than 20%"
+                self.assertIn("amend-knee-1100-r2", capacity["reason"])
+                self.assertIn(diagnostic, capacity["reason"])
+
+    def test_amend_capacity_explains_each_failed_run(self):
+        records = self.amend_capacity_lab()
+        capacity_outcome = records.outcome
+
+        def outcome(name, env):
+            result = capacity_outcome(name, env)
+            if name == "amend-knee-1100-r2":
+                result.update(valid=False, invalid_reason="system entered sleep")
+            if name == "amend-knee-1100-r3":
+                result.update(successes=9900)
+            return result
+
+        records.outcome = outcome
+        self.amend_stage(records, "amend-capacity")
+        capacity = self.amend_report(records)["capacity"]
+        self.assertEqual(capacity["status"], "no accepted value")
+        self.assertIn("amend-knee-1100-r2: invalid: system entered sleep", capacity["reason"])
+        self.assertIn("amend-knee-1100-r3: successes below 10000, success share below 99%", capacity["reason"])
 
     def test_amend_capacity_accepts_value_exactly_twenty_percent_above_mean(self):
         records = self.amend_capacity_lab(top_up="boundary")
@@ -1299,6 +1321,48 @@ class PB24Tests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
             self.amend_report(records)
         self.assertIn("disagrees with climb verdict", error.getvalue())
+
+    def test_amend_values_preserves_each_section_when_the_other_is_refused(self):
+        for refused, preserved, diagnostic in (
+            ("capacity", "e04_pool", "git_commit"),
+            ("e04_pool", "capacity", "amend-pool-e04-climb.log"),
+        ):
+            with self.subTest(refused=refused):
+                records = self.amend_capacity_lab()
+                capacity_outcome = records.outcome
+
+                def outcome(name, env):
+                    if name.startswith("amend-pool-e04-"):
+                        return {"successes": 9000} if int(env["RATE"]) >= 4100 else {}
+                    return capacity_outcome(name, env)
+
+                records.outcome = outcome
+                self.amend_stage(records, "amend-capacity")
+                self.amend_stage(records, "amend-pool")
+                expected = self.amend_report(records)
+                self.assertEqual(expected["capacity"]["status"], "accepted")
+                self.assertEqual(expected["e04_pool"]["rate_rps"], 4000)
+                if refused == "capacity":
+                    idle = records.results / "amend-idle" / "env.json"
+                    idle.write_text(json.dumps(json.loads(idle.read_text()) | {"git_commit": "foreign"}))
+                    self.update_row(records, "amend-idle", git_commit="foreign")
+                else:
+                    (records.results / "amend-pool-e04-climb.log").unlink()
+
+                reader = pb24.Records(records.root)
+                output, error = io.StringIO(), io.StringIO()
+                with (patch.object(pb24, "Records", return_value=reader),
+                      patch.object(reader, "current_config_hash", side_effect=records.current_config_hash),
+                      patch.object(sys, "argv", ["pb24.py", "amend-values", "--prefix", "amend"]),
+                      contextlib.redirect_stdout(output), contextlib.redirect_stderr(error),
+                      self.assertRaises(SystemExit) as stopped):
+                    pb24.main()
+                self.assertEqual(stopped.exception.code, 1)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report[preserved], expected[preserved])
+                self.assertEqual(report[refused]["status"], "refused")
+                self.assertIn(diagnostic, report[refused]["error"])
+                self.assertEqual(error.getvalue(), f"pb24: {report[refused]['error']}\n")
 
     def test_amend_values_refuses_missing_campaign_and_partial_collection(self):
         records = self.amend_capacity_lab()
