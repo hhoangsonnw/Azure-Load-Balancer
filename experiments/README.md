@@ -460,7 +460,19 @@ config, which holds early guesses, so set `PROXY_CONFIG` for every evaluation ru
 | `proxy-halb-fixed-weights.json`, `proxy-halb-ignore-class.json`, `proxy-halb-score-all.json` | HALB ablations. |
 | `proxy-halb-error-off.json`, `proxy-halb-error-off-passive-off.json` | HALB without error awareness, with and without passive health. |
 
-The measured values and their run IDs are in
+The PB-24 amendment freeze raised `capacity_units` from 7 to 29, and from 16 to 80
+in `proxy-halb-ignore-class.json`. It raised `lrt_ewma_alpha` from 0.1 to 0.2
+where needed, so all eleven files use 0.2. The capacity rule for the second attempt
+was written after the first attempt yielded no accepted value (EV-217).
+
+With the shared alpha, `proxy.json` and `proxy-lrt-decay.json` are byte-identical,
+as are `proxy-passive-off.json` and `proxy-lrt-decay-passive-off.json`. The policy
+flag still selects `lrt` or `lrt-decay`.
+
+Both amendment replays and the before-and-after `config_hash` for every file are in
+[`2026-12-08-pb24-amendment-values.json`](../docs/research/2026-12-08-pb24-amendment-values.json).
+The older hashes belong to runs made before this freeze. The original measured
+values and their run IDs are in
 [`2026-12-08-pb24-values.json`](../docs/research/2026-12-08-pb24-values.json).
 The E04 load and VU number for evaluation are open questions (OQ-125, OQ-126).
 
