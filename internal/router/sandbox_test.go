@@ -293,6 +293,19 @@ func TestSandboxWRRExplainsScoresAfterMembershipReset(t *testing.T) {
 	}
 }
 
+func TestSandboxWRRResetsScoresWhenWorkerJoinsEligibleSet(t *testing.T) {
+	entry := sandboxExplore(t, "wrr", "equal", []SandboxAction{
+		{Type: "member", Worker: "worker3", Value: "out"},
+		{Type: "next", Class: ClassLight},
+		{Type: "member", Worker: "worker3", Value: "in"},
+		{Type: "next", Class: ClassLight},
+	}).History[3]
+	if got := sandboxCells(t, entry, "Score before"); got != [3]string{"0", "0", "0"} ||
+		!slices.Contains(entry.Notes, "The eligible set changed. Scores start again at zero.") {
+		t.Fatalf("score inputs after worker joined = %q (%v)", got, entry.Notes)
+	}
+}
+
 func TestSandboxLRTCloseAverages(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"lrt", "lrt-decay"} {
