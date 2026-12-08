@@ -384,6 +384,67 @@ each class and a shared E04-weighted average of the rounded class reference
 latencies. If 0.1 and 0.5 tie for the lowest LRT median P95 ahead of 0.2, use the owner's
 `--lrt-tie-choice 0.1` or `--lrt-tie-choice 0.5` with `values`.
 
+### Calibration amendment
+
+Use one fresh prefix for both amendment stages and collect them on the same
+clean commit. Preview the commands before collecting.
+
+```sh
+python3 experiments/analysis/pb24.py run amend-capacity --prefix pb24-amend --dry-run
+python3 experiments/analysis/pb24.py run amend-pool --prefix pb24-amend --dry-run
+```
+
+Remove `--dry-run` to collect. `amend-capacity` measures worker1 directly at
+20 requests/s with 50 VUs, then climbs from 1,100 requests/s with 200 VUs.
+Only CPU-class P95 is judged against twice its idle value. A knee requires
+a passing step followed by a failing step with at least two valid runs above
+that limit. The step below the knee needs three passes, using its original
+attempts and any unused `-r2` and `-r3` names. Each of the three capacity
+values must be within 20% of their mean. The report rounds that mean half
+up using costs of 1, 14, and 1 for light, CPU, and I/O, and gives the capacity
+with a cost of 10 for every class. Ask the owner if there is no knee.
+
+`amend-pool` climbs from 4,000 requests/s through the proxy with 200 VUs.
+Both climbs advance by 100 requests/s and use the existing two-retry rule
+after a first-attempt failure. For the pool, the highest passing rate is
+`worker capacity` if every failing run at the final step shows at least
+0.95 cores on each worker and generator CPU within its limit. Otherwise it
+is a `testbed limit`. E04 offers half the passing rate, rounded down. If
+4,000 fails, ask the owner because there is no passing rate.
+
+```sh
+python3 experiments/analysis/pb24.py amend-values --prefix pb24-amend
+```
+
+`amend-values` replays both sections from their records and logs. It reports
+an entirely absent section as `not collected` and rejects incomplete
+collections. The archived command above remains available for the original
+campaign. See the [calibration amendment](../docs/research/2026-12-08-pb24-amendment.md).
+
+#### Second capacity attempt
+
+Section F was approved after the first attempt returned no accepted value
+(EV-217). Preview the fresh collection and use `--second-attempt` to report it.
+
+```sh
+python3 experiments/analysis/pb24.py run amend-capacity-second --prefix pb24-amend2 --dry-run
+python3 experiments/analysis/pb24.py amend-values --prefix pb24-amend2 --second-attempt
+```
+
+Remove `--dry-run` to collect. The idle run ends in `-idle-f` and the
+climb uses `-knee-f`. Below a confirmed knee, keep the climb's attempts and
+fill the remaining names through `-r5`. All five runs must be valid, record
+at least 10,000 successes and reach 99% success. At least four must meet the
+CPU P95 limit, and at least four values must fall within 20% of their median.
+Report that median and the median with equal class costs, both rounded half up.
+The five complete run records are required for replay below a confirmed knee.
+
+The report includes the first attempt's values in run order (25.19, 23.82,
+38.50 units). If the second attempt finds no knee or yields no accepted value,
+report the frozen capacity of 7 as an unconfirmed declared limit. An accepted
+result, no knee, or no accepted value under any prefix blocks further Section F
+collection before the idle run. A refused replay permits a fresh prefix.
+
 ### Frozen configurations
 
 Evaluation runs use these files in `config/frozen/`, each with `config/worker.json`.
@@ -399,7 +460,20 @@ config, which holds early guesses, so set `PROXY_CONFIG` for every evaluation ru
 | `proxy-halb-fixed-weights.json`, `proxy-halb-ignore-class.json`, `proxy-halb-score-all.json` | HALB ablations. |
 | `proxy-halb-error-off.json`, `proxy-halb-error-off-passive-off.json` | HALB without error awareness, with and without passive health. |
 
-The measured values and their run IDs are in
+The PB-24 amendment freeze raised `capacity_units` from 7 to 29, and from 16 to 80
+in `proxy-halb-ignore-class.json`. It raised `lrt_ewma_alpha` from 0.1 to 0.2
+where needed, so all eleven files use 0.2. The capacity rule for the second attempt
+was written after the first attempt yielded no accepted value (EV-217). The first
+attempt gave 25.19, 23.82 and 38.50 units; the second gave 29 (EV-219).
+
+With the shared alpha, `proxy.json` and `proxy-lrt-decay.json` are byte-identical,
+as are `proxy-passive-off.json` and `proxy-lrt-decay-passive-off.json`. The policy
+flag still selects `lrt` or `lrt-decay`.
+
+Both amendment replays and the before-and-after `config_hash` for every file are in
+[`2026-12-08-pb24-amendment-values.json`](../docs/research/2026-12-08-pb24-amendment-values.json).
+The older hashes belong to runs made before this freeze. The original measured
+values and their run IDs are in
 [`2026-12-08-pb24-values.json`](../docs/research/2026-12-08-pb24-values.json).
-The E04 load and VU number for evaluation are open questions (OQ-125, OQ-126).
+Evaluation runs use 200 VUs, and E04 offers 2,400 requests/s (EV-213, EV-217).
 

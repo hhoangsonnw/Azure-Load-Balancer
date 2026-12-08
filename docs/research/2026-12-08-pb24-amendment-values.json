@@ -1,0 +1,156 @@
+{
+  "pb24-amend": {
+    "capacity": {
+      "status": "no accepted value",
+      "units": null,
+      "per_run_units": [
+        25.19091836209998,
+        23.81727066523333,
+        38.502711086583375
+      ],
+      "ignore_class_units": null,
+      "runs": [
+        "pb24-amend-knee-1200",
+        "pb24-amend-knee-1200-r2",
+        "pb24-amend-knee-1200-r3"
+      ],
+      "idle_run": "pb24-amend-idle",
+      "cpu_limit_ms": 17.58421599999999,
+      "knee_runs": [
+        "pb24-amend-knee-1300",
+        "pb24-amend-knee-1300-r2"
+      ],
+      "reason": "per-run value differs from the mean by more than 20%: pb24-amend-knee-1200-r3"
+    },
+    "e04_pool": {
+      "rate_rps": 4800,
+      "label": "testbed limit",
+      "offered_rps": 2400,
+      "runs": [
+        "pb24-amend-pool-e04-4800"
+      ],
+      "terminal_failures": [
+        {
+          "run_id": "pb24-amend-pool-e04-4900",
+          "invalid_reason": "dropped share exceeds 1% (8594 dropped, 285401 attempts)",
+          "generator_cpu_peak_pct": 107.1,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 8594,
+          "worker_cpu_cores": {
+            "worker1": 0.9618209638552079,
+            "worker2": 0.9529103402751343,
+            "worker3": 0.9595669211500641
+          }
+        },
+        {
+          "run_id": "pb24-amend-pool-e04-4900-r2",
+          "invalid_reason": "dropped share exceeds 1% (4023 dropped, 289978 attempts)",
+          "generator_cpu_peak_pct": 64.74,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4023,
+          "worker_cpu_cores": {
+            "worker1": 0.960897627535435,
+            "worker2": 0.9615376769355259,
+            "worker3": 0.961451817897623
+          }
+        },
+        {
+          "run_id": "pb24-amend-pool-e04-4900-r3",
+          "invalid_reason": "dropped share exceeds 1% (4518 dropped, 289484 attempts)",
+          "generator_cpu_peak_pct": 59.62,
+          "generator_cpu_limit_pct": 160,
+          "dropped": 4518,
+          "worker_cpu_cores": {
+            "worker1": 0.9746600147494086,
+            "worker2": 0.9577844886966287,
+            "worker3": 0.9480958278131731
+          }
+        }
+      ]
+    }
+  },
+  "pb24-amend2": {
+    "capacity": {
+      "status": "accepted",
+      "units": 29,
+      "per_run_units": [
+        31.168544850216648,
+        31.20100619781668,
+        28.98958319936668,
+        29.1840748658667,
+        28.680453179299903
+      ],
+      "ignore_class_units": 80,
+      "runs": [
+        "pb24-amend2-knee-f-1300",
+        "pb24-amend2-knee-f-1300-r2",
+        "pb24-amend2-knee-f-1300-r3",
+        "pb24-amend2-knee-f-1300-r4",
+        "pb24-amend2-knee-f-1300-r5"
+      ],
+      "idle_run": "pb24-amend2-idle-f",
+      "cpu_limit_ms": 18.740683199999992,
+      "knee_runs": [
+        "pb24-amend2-knee-f-1400",
+        "pb24-amend2-knee-f-1400-r2",
+        "pb24-amend2-knee-f-1400-r3"
+      ],
+      "second_attempt_after_first_result": true,
+      "first_attempt": {
+        "status": "no accepted value",
+        "evidence": "EV-217",
+        "per_run_units_approx": [
+          25.19,
+          23.82,
+          38.5
+        ]
+      }
+    }
+  },
+  "config_hashes": {
+    "config/frozen/proxy-halb-error-off-passive-off.json": {
+      "old": "56e877729825058dd7fc76291062a723f5706c9699295133c639e755000a3bb9",
+      "new": "b1d731298de3a1b28d3eada1e83d085141138d0965b2f495434b844a26893332"
+    },
+    "config/frozen/proxy-halb-error-off.json": {
+      "old": "a9e13e044720a293775e421c0268cdc7b65d26fa64ad806ea77ce1b5b4337908",
+      "new": "a9fe1019f8f63a1ecb9ab58f35e6e5737017830ef1644b47f3344727212c4dc6"
+    },
+    "config/frozen/proxy-halb-fixed-weights.json": {
+      "old": "2c56a7ebdc8054391d16dff9c8834329fb5a7f9b6e18ce0ad9f23ecb1dddb5cf",
+      "new": "071bd35fe1aa1aa89c88d9c7f546d4b76e9ba1ada8861ea31bb596e3fed8c496"
+    },
+    "config/frozen/proxy-halb-ignore-class.json": {
+      "old": "f1339b4d5c0dcc9ed877c65e76dbc9f6fa3241c24b1e0b696c67bb2b9331d6b9",
+      "new": "841b59e8bb9546c50a45a9757490663005e3cab341e54eb86d79eb05af149f36"
+    },
+    "config/frozen/proxy-halb-score-all.json": {
+      "old": "3cd1a869a83042fab834ec060d7270fee04b0ea3ff2f4720e4a05ca9d6a3e4f4",
+      "new": "0170d8a0f9a4f0ff66a884f99a327fedff82ca8b6e64bf2c1c524e3349dd9147"
+    },
+    "config/frozen/proxy-lrt-decay-passive-off.json": {
+      "old": "1ea641942122f75d1fa0586c832ecc031ed13c2ae53091c7893edd5f583654ef",
+      "new": "abb1e122ddebf236efc229d17a2d3e4f7b996cf8a3bc6b94f9fd90033ace353b"
+    },
+    "config/frozen/proxy-lrt-decay.json": {
+      "old": "da46360625388688e07c8bd890f1b219a50d46e896e5204dd3b933f3c480b8b0",
+      "new": "35a64a4a8d2e56c9d54977c3769cf3463368c01b13841c2cd38e8ca5d1b981f3"
+    },
+    "config/frozen/proxy-passive-off.json": {
+      "old": "99be04c3b4bf9eb8cded6cc30ff61b13fca9c8b66ecf542bef8e162f1b7f4fde",
+      "new": "abb1e122ddebf236efc229d17a2d3e4f7b996cf8a3bc6b94f9fd90033ace353b"
+    },
+    "config/frozen/proxy-weak-a-passive-off.json": {
+      "old": "ddb9d61de35b6b05ac65b2c55b56e023729bfd87b27139c267ab8c740f542134",
+      "new": "c7a2d1307a4ae397b276fd15a6eaff07cd0188db2cb1fa2c4d343fbbba808d8b"
+    },
+    "config/frozen/proxy-weak-a.json": {
+      "old": "75a630f724c4c2c0ecde3d10afdec805cedc0b953dadf9babc3206b1217d419d",
+      "new": "0779810b75b1760fb4428a6e680192f24835563e0d2673975b1e328f8d97f7e3"
+    },
+    "config/frozen/proxy.json": {
+      "old": "cd00191a844bff19be6ddd5b5ea4e687ad67885a370f4aaca7bb0ff7cdab599c",
+      "new": "35a64a4a8d2e56c9d54977c3769cf3463368c01b13841c2cd38e8ca5d1b981f3"
+    }
+  }
+}

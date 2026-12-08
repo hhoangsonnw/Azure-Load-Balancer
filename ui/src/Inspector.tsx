@@ -4,7 +4,7 @@ import type { Capacity, Command, Lab, Mix, Policy, Worker, WorkerName } from "./
 import { faultLabels, faultText, getsLabels, numberText, passiveLabels, processLabels, readinessLabels, value } from "./Topology";
 import type { Selection } from "./Topology";
 
-const halbFrozen = "With the frozen files, HALB uses the values frozen after calibration. One of them, concurrent capacity, is still under review. No result shows HALB is better.";
+const halbFrozen = "With the frozen files, HALB uses the values frozen after calibration. Concurrent capacity comes from a second measurement attempt, made after the first gave no value. No result shows HALB is better.";
 
 export const methods: Record<Policy, { name: string; picks: string; limit: string }> = {
   rr: { name: "Round Robin", picks: "Takes each ready worker in turn.", limit: "Ignores how busy or slow a worker is." },
