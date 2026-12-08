@@ -280,6 +280,17 @@ func TestSandboxWRRExplainsScoresAfterMembershipReset(t *testing.T) {
 	if got, want := sandboxCells(t, withPriorPick, "Score before"), sandboxCells(t, freshPick, "Score before"); got != want {
 		t.Fatalf("score inputs after membership reset = %q, want fresh scores %q (%v)", got, want, withPriorPick.Notes)
 	}
+
+	replaced := sandboxExplore(t, "wrr", "unequal", []SandboxAction{
+		out, next,
+		{Type: "member", Worker: "worker2", Value: "out"},
+		{Type: "member", Worker: "worker3", Value: "in"},
+		next,
+	}).History[4]
+	if got := sandboxCells(t, replaced, "Score before"); got != [3]string{"0", "", "0"} ||
+		!slices.Contains(replaced.Notes, "The eligible set changed. Scores start again at zero.") {
+		t.Fatalf("score inputs after worker replacement = %q (%v)", got, replaced.Notes)
+	}
 }
 
 func TestSandboxLRTCloseAverages(t *testing.T) {
@@ -346,7 +357,7 @@ func TestSandboxHALBExplanations(t *testing.T) {
 			len(fallback.Sampled) != 2 || sandboxCells(t, fallback, "In flight") != [3]string{"0", "0", "0"} {
 			t.Fatalf("fallback = %+v", fallback)
 		}
-		if single.Picked != "worker3" || !reflect.DeepEqual(single.Sampled, []string{"worker3"}) ||
+		if single.Picked != "worker3" || !reflect.DeepEqual(single.Sampled, []string{}) ||
 			!strings.Contains(single.Summary, "only admitted worker") {
 			t.Fatalf("single = %+v", single)
 		}
@@ -526,6 +537,18 @@ func TestSandboxHALBScoreBreakdownArithmetic(t *testing.T) {
 		if got := sandboxCells(t, entry, "Total score")[sandboxIndex(workers[i])]; got != sandboxNumber(totals[i]) {
 			t.Errorf("worker %d displayed total = %q, want %q", i, got, sandboxNumber(totals[i]))
 		}
+	}
+}
+
+func TestSandboxP2CDoesNotSampleSoleWorker(t *testing.T) {
+	entry := sandboxExplore(t, "p2c", "equal", []SandboxAction{
+		{Type: "member", Worker: "worker1", Value: "out"},
+		{Type: "member", Worker: "worker2", Value: "out"},
+		{Type: "next", Class: ClassLight},
+	}).History[2]
+	if entry.Picked != "worker3" || !reflect.DeepEqual(entry.Sampled, []string{}) ||
+		!strings.Contains(entry.Summary, "only eligible worker") {
+		t.Fatalf("sole eligible worker = %+v", entry)
 	}
 }
 

@@ -50,7 +50,6 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 	}
 	if len(admitted) == 1 {
 		b := admitted[0]
-		entry.Sampled = append(entry.Sampled, b.Name)
 		entry.Summary = sandboxName(b) + " is the only admitted worker."
 		return b
 	}
