@@ -79,7 +79,8 @@ class FakeLab(pb24.Records):
         (folder / "k6.log").write_text("measure_start\n" if console is None else console)
         row = dict.fromkeys(HEADER, "not_applicable")
         row.update(run_id=name, git_commit=commit, config_hash=config_hash, run_valid=str(valid).lower(), offered_rps=env["RATE"],
-                   scenario=env["SCENARIO"], attempts=attempts, successes=successes, dropped=dropped, p95_ms=p95,
+                   scenario=env["SCENARIO"], seed=env["SEED"], policy=env["POLICY"],
+                   attempts=attempts, successes=successes, dropped=dropped, p95_ms=p95,
                    invalid_reason="not_applicable" if valid else invalid_reason)
         path = self.results / "runs.csv"
         new = not path.exists()
@@ -1360,6 +1361,224 @@ class PB24Tests(unittest.TestCase):
         self.assertIn("VUS=200", pool)
         self.assertIn("-r2", capacity)
         self.assertEqual(records.calls, [])
+
+    def assert_amend_report_refuses(self, records, diagnostic):
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            try:
+                report = self.amend_report(records)
+            except SystemExit as stopped:
+                self.assertEqual(stopped.code, 1, error.getvalue())
+            else:
+                capacity = report["capacity"]
+                self.fail(f"expected rejection ({diagnostic}), got capacity {capacity['status']} "
+                          f"with units={capacity['units']} and pool {report['e04_pool']['label']}")
+        self.assertRegex(error.getvalue(), diagnostic)
+
+    def test_adversarial_1_invalid_cpu_crossings_do_not_confirm_a_knee(self):
+        def outcome(name, env):
+            if int(env["RATE"]) < 1200:
+                return {"class_latency": latencies(10)}
+            return {"class_latency": latencies(21), "valid": not name.endswith(("-r2", "-r3")),
+                    "invalid_reason": "k6 exit code 99"}
+
+        records = self.lab(outcome)
+        self.amend_stage(records, "amend-capacity")
+        capacity = self.amend_report(records)["capacity"]
+        self.assertEqual((capacity["status"], capacity["units"], capacity["ignore_class_units"]),
+                         ("no knee", None, None))
+        self.assertEqual(capacity["knee_runs"], ["amend-knee-1200"])
+        self.assertEqual(records.calls[-1][0], "amend-knee-1200-r3")
+
+    def test_adversarial_1_below_mean_twenty_percent_boundary(self):
+        for mean, expected in ((8, "accepted"), (7.999, "no accepted value")):
+            with self.subTest(mean=mean):
+                def outcome(name, env):
+                    p95 = 21 if env["RATE"] == "1200" else 10
+                    return {"class_latency": latencies(p95, mean=mean if name == "amend-knee-1100-r2" else 11)}
+
+                records = self.lab(outcome)
+                self.amend_stage(records, "amend-capacity")
+                capacity = self.amend_report(records)["capacity"]
+                self.assertEqual(capacity["status"], expected, capacity)
+                self.assertEqual((capacity["units"], capacity["ignore_class_units"]),
+                                 (9, 18) if expected == "accepted" else (None, None))
+
+    def test_adversarial_2_rejects_foreign_top_up_load(self):
+        records = self.amend_capacity_lab()
+        self.amend_stage(records, "amend-capacity")
+        name = "amend-knee-1100-r2"
+        path = records.results / name / "env.json"
+        original = json.loads(path.read_text())
+        for field, altered in (("rate_per_s", 1200), ("vus", 50), ("target", "http://proxy:8080"),
+                               ("mix", "light"), ("seed", 2), ("policy", "lrt"), ("duration", "70s")):
+            with self.subTest(field=field):
+                path.write_text(json.dumps(original | {"load": original["load"] | {field: altered}}))
+                self.assert_amend_report_refuses(records, f"{name}: recorded load differs")
+        path.write_text(json.dumps(original))
+        self.update_row(records, name, offered_rps=1200)
+        self.assert_amend_report_refuses(records, f"{name}: offered rate differs")
+
+    def test_adversarial_2_rejects_conflicting_csv_seed_and_policy(self):
+        records = self.amend_capacity_lab()
+        self.amend_stage(records, "amend-capacity")
+        self.assertEqual(self.amend_report(records)["capacity"]["status"], "accepted")
+        name = "amend-knee-1100-r2"
+        for field, correct, foreign in (("seed", 1, 2), ("policy", "rr", "lrt")):
+            with self.subTest(field=field):
+                self.update_row(records, name, **{field: foreign})
+                try:
+                    self.assert_amend_report_refuses(records, f"{name}: .*{field}|{name}: run record disagrees")
+                finally:
+                    self.update_row(records, name, **{field: correct})
+
+    def test_adversarial_2_rejects_reordered_truncated_duplicated_and_edited_logs(self):
+        records = self.amend_capacity_lab()
+        self.amend_stage(records, "amend-capacity")
+        log = records.results / "amend-knee-climb.log"
+        header, idle, passing, first, second, third, footer = log.read_text().splitlines()
+        self.assertEqual(self.amend_report(records)["capacity"]["status"], "accepted")
+        for case, tail, diagnostic in (
+            ("reordered", [second, first, third, footer], "out-of-order attempt"),
+            ("truncated", [first, second, footer], "incomplete climb"),
+            ("duplicated attempt", [first, second, third, third, footer], "out-of-order attempt"),
+            ("duplicated footer", [first, second, third, footer, footer], "footer|sustainable_rate|malformed"),
+            ("edited reason", [first.split(" FAIL ")[0] + " FAIL criteria met", second, third, footer],
+             "reason|verdict|malformed"),
+        ):
+            with self.subTest(case=case):
+                log.write_text("\n".join([header, idle, passing, *tail]) + "\n")
+                self.assert_amend_report_refuses(records, diagnostic)
+
+    def test_adversarial_3_interrupted_collection_refuses_replay_and_preserves_archives(self):
+        for interrupted, diagnostic in (
+            ("amend-knee-1200-r3", "incomplete or malformed climb log"),
+            ("amend-knee-1100-r2", "amend-knee-1100-r3: expected one CSV row, found 0"),
+            ("amend-knee-1100-r3", "interrupt|incomplete|completion"),
+        ):
+            with self.subTest(interrupted=interrupted):
+                lab = self.amend_capacity_lab()
+                records = pb24.Records(lab.root)
+
+                def launch(args, *, cwd, env):
+                    self.assertEqual(cwd, lab.root)
+                    name = args[-1]
+                    # A signal can reach the driver after the pilot has finished archiving.
+                    lab.write(name, env, **lab.outcome(name, env))
+                    return 0, signal.SIGTERM if name == interrupted else None
+
+                def archive():
+                    return {path.relative_to(lab.results): path.read_bytes()
+                            for path in lab.results.rglob("*") if path.is_file()}
+
+                with (patch.object(pb24, "wait_for_host"),
+                      patch.object(records, "current_config_hash", side_effect=lab.current_config_hash),
+                      patch.object(pb24, "wait_for_pilot", side_effect=launch) as pilot):
+                    with self.assertRaises(SystemExit) as stopped:
+                        self.amend_stage(records, "amend-capacity")
+                    self.assertEqual(stopped.exception.code, 143)
+                    names = [call.args[0][-1] for call in pilot.call_args_list]
+                    self.assertEqual(names[-1], interrupted)
+                    self.assertEqual(len(names), len(set(names)))
+                    original = archive()
+                    self.assertIn(Path(interrupted) / "checks.json", original)
+                    with self.assertRaisesRegex(FileExistsError, "amend-idle"):
+                        self.amend_stage(pb24.Records(lab.root), "amend-capacity")
+                    self.assertEqual(pilot.call_count, len(names))
+                    self.assertEqual(archive(), original)
+                    self.assert_amend_report_refuses(lab, diagnostic)
+
+    def test_adversarial_4_light_and_io_spikes_cannot_move_the_cpu_knee(self):
+        def outcome(_, env):
+            rate = int(env["RATE"])
+            stats = latencies(100 if rate == 1200 else 10)
+            stats["cpu"]["p95_ms"] = 21 if rate == 1300 else 20 if rate == 1200 else 10
+            return {"class_latency": stats}
+
+        records = self.lab(outcome)
+        self.amend_stage(records, "amend-capacity")
+        capacity = self.amend_report(records)["capacity"]
+        self.assertEqual(capacity["status"], "accepted")
+        self.assertEqual(capacity["runs"], [f"amend-knee-1200{s}" for s in ("", "-r2", "-r3")])
+        self.assertEqual(capacity["knee_runs"], [f"amend-knee-1300{s}" for s in ("", "-r2", "-r3")])
+
+    def test_adversarial_5_pool_cpu_requires_numeric_evidence_in_each_failure(self):
+        records = self.lab(lambda _, env: {"successes": 9000} if env["RATE"] == "4100" else {})
+        self.amend_stage(records, "amend-pool")
+        terminal = [records.results / f"amend-pool-e04-4100{s}" / "checks.json" for s in ("", "-r2", "-r3")]
+        for path in terminal:
+            checks = json.loads(path.read_text())
+            checks["worker_cpu_cores"] = dict.fromkeys(("worker1", "worker2", "worker3"), 0.95)
+            path.write_text(json.dumps(checks))
+        self.assertEqual(self.amend_report(records)["e04_pool"]["label"], "worker capacity")
+        for path, worker in zip(terminal, ("worker1", "worker2", "worker3")):
+            original = json.loads(path.read_text())
+            for value in (None, "0.95", True):
+                with self.subTest(attempt=path.parent.name, worker=worker, value=value):
+                    checks = json.loads(path.read_text())
+                    if value is None:
+                        del checks["worker_cpu_cores"][worker]
+                    else:
+                        checks["worker_cpu_cores"][worker] = value
+                    path.write_text(json.dumps(checks))
+                    if value is None:
+                        self.assertEqual(self.amend_report(records)["e04_pool"]["label"], "testbed limit")
+                    else:
+                        self.assert_amend_report_refuses(records, "malformed CPU telemetry")
+                    path.write_text(json.dumps(original))
+
+    def test_adversarial_5_pool_cannot_label_a_generator_overload_as_worker_capacity(self):
+        def outcome(name, env):
+            if env["RATE"] == "4000":
+                return {}
+            if name.endswith("-r3"):
+                return {"valid": False, "invalid_reason": "generator CPU peak 161% exceeds 160%", "peak": 161}
+            return {"successes": 9000}
+
+        records = self.lab(outcome)
+        self.amend_stage(records, "amend-pool")
+        for suffix in ("", "-r2", "-r3"):
+            path = records.results / f"amend-pool-e04-4100{suffix}" / "checks.json"
+            checks = json.loads(path.read_text())
+            checks["worker_cpu_cores"] = dict.fromkeys(("worker1", "worker2", "worker3"), 0.95)
+            path.write_text(json.dumps(checks))
+        self.assertEqual(self.amend_report(records)["e04_pool"]["label"], "testbed limit")
+        # The CSV still records generator overload after this single-field edit.
+        checks["generator_cpu_limit_pct"] = 161
+        path.write_text(json.dumps(checks))
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            try:
+                pool = self.amend_report(records)["e04_pool"]
+            except SystemExit as stopped:
+                self.assertEqual(stopped.code, 1, error.getvalue())
+            else:
+                self.assertEqual(pool["label"], "testbed limit", pool["terminal_failures"][-1])
+
+    def test_adversarial_6_legacy_cli_values_and_previews(self):
+        records = self.campaign()
+        for args, snippets in (
+            (["values", "--prefix", "case"], ()),
+            (["run", "all", "--dry-run", "--prefix", "legacy"],
+             ("experiments/climb.sh legacy-pool-e04 pb24", "--vus 50", "--idle-run legacy-idle")),
+            (["climb", "legacy", "--dry-run", "--mix", "e04", "--target", "worker1", "--weak", "none",
+              "--vus", "200", "--proxy-config", pb24.CONFIG, "--idle-p95", "5", "10", "5"],
+             ("Start at 100 requests/s and add 1000", "legacy-<rate>[-r2|-r3]")),
+        ):
+            with self.subTest(command=args[0]):
+                output = io.StringIO()
+                with (patch.object(pb24, "Records", return_value=records),
+                      patch.object(sys, "argv", ["pb24.py", *args]), contextlib.redirect_stdout(output)):
+                    self.assertEqual(pb24.main(), 0)
+                text = output.getvalue()
+                if args[0] == "values":
+                    report = json.loads(text)
+                    self.assertEqual(report["rr_capacity"]["e04"]["rate_rps"], 700)
+                    self.assertEqual(report["concurrent_capacity"]["runs"], ["case-knee-100-r2", "case-knee-100-r3"])
+                    self.assertEqual(report["lrt"]["offered_rps"], 175)
+                for snippet in snippets:
+                    self.assertIn(snippet, text)
+        self.assertTrue(all(name.startswith("case-") for name, _ in records.calls))
 
 
 if __name__ == "__main__":
