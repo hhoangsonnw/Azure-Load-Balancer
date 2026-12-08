@@ -111,6 +111,13 @@ test("explorer labels only empty cells for unsampled workers in sampled decision
   assert.deepEqual(cells(entry), ["Not sampled", "0", "", "2", "0", "1"]);
   assert.deepEqual(cells({ ...entry, sampled: [] }), ["", "0", "", "2", "0", "1"]);
   assert.deepEqual(cells({ ...entry, kind: "update" }), ["", "0", "", "2", "0", "1"]);
+
+  await context.test("a sole admitted worker is chosen without sampling", () => {
+    const single = { ...entry, picked: "worker3", sampled: ["worker3"], rows: [],
+      summary: "Worker 3 is the only admitted worker." };
+    const html = renderToStaticMarkup(createElement(Explanation, { entry: single }));
+    assert.doesNotMatch(html, /Sampled Worker 3/);
+  });
 });
 
 test("changes require ownership, an idle helper and matching observed settings", () => {

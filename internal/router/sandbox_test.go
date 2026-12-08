@@ -272,6 +272,16 @@ func TestSandboxDecisionTime(t *testing.T) {
 	}
 }
 
+func TestSandboxWRRExplainsScoresAfterMembershipReset(t *testing.T) {
+	next := SandboxAction{Type: "next", Class: ClassLight}
+	out := SandboxAction{Type: "member", Worker: "worker3", Value: "out"}
+	withPriorPick := sandboxExplore(t, "wrr", "unequal", []SandboxAction{next, out, next}).History[2]
+	freshPick := sandboxExplore(t, "wrr", "unequal", []SandboxAction{out, next}).History[1]
+	if got, want := sandboxCells(t, withPriorPick, "Score before"), sandboxCells(t, freshPick, "Score before"); got != want {
+		t.Fatalf("score inputs after membership reset = %q, want fresh scores %q (%v)", got, want, withPriorPick.Notes)
+	}
+}
+
 func TestSandboxLRTCloseAverages(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"lrt", "lrt-decay"} {

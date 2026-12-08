@@ -2,6 +2,7 @@ package labui
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -80,7 +81,10 @@ func TestSandboxHTTPRefusesInvalidInput(t *testing.T) {
 		{"missing actions", `{"policy":"rr","scenario":"equal"}`},
 		{"repeated top-level key", `{"policy":"rr","policy":"halb","scenario":"equal","actions":[]}`},
 		{"case-folded repeated key", `{"policy":"rr","Policy":"halb","scenario":"equal","actions":[]}`},
+		{"case-variant top-level key", `{"Policy":"rr","scenario":"equal","actions":[]}`},
 		{"repeated nested key", actions(`[{"type":"next","class":"light","class":"cpu"}]`)},
+		{"escaped repeated nested key", actions(`[{"type":"next","class":"light","cl\u0061ss":"cpu"}]`)},
+		{"case-variant nested key", actions(`[{"type":"next","Class":"light"}]`)},
 		{"extra key", actions(`[{"type":"next","class":"light","x":null}]`)},
 		{"foreign field", actions(`[{"type":"advance","worker":""}]`)},
 		{"unexpected empty field", actions(`[{"type":"finish","worker":"worker1","value":""}]`)},
@@ -92,6 +96,8 @@ func TestSandboxHTTPRefusesInvalidInput(t *testing.T) {
 		{"unknown membership", actions(`[{"type":"member","worker":"worker1","value":"up"}]`)},
 		{"wrong class type", actions(`[{"type":"next","class":2}]`)},
 		{"null class", actions(`[{"type":"next","class":null}]`)},
+		{"null worker", actions(`[{"type":"finish","worker":null}]`)},
+		{"null value", actions(`[{"type":"member","worker":"worker1","value":null}]`)},
 		{"wrong policy type", `{"policy":true,"scenario":"equal","actions":[]}`},
 		{"wrong scenario type", `{"policy":"rr","scenario":1,"actions":[]}`},
 		{"wrong actions type", actions(`{}`)},
@@ -217,5 +223,26 @@ func TestNewRoutedUsesAdjacentScrapes(t *testing.T) {
 		if tc.label == "third scrape" && (next.Workers[0].Routed == nil || *next.Workers[0].Routed != 3) {
 			t.Fatalf("rolling total changed: %+v", next.Workers[0])
 		}
+	}
+}
+
+func TestNewRoutedDoesNotBridgeRestartWithoutProcessStartMetric(t *testing.T) {
+	var tr tracker
+	proxy := container{ID: "proxy"}
+	proxy.State.Status = "running"
+	proxy.State.StartedAt = time.Unix(1, 0)
+	containers := map[string]container{"proxy": proxy}
+	body := "process_start_time_seconds 1\n" + metricFixture
+	l := lab{client: &http.Client{Transport: fakeTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	tr.observe(t.Context(), &l, containers, monitoring{})
+
+	// Inspect saw the old process. The first scrape of the new process has
+	// already passed the old count, but the process collector has no reading.
+	body = strings.Replace(metricFixture, `policy="rr"} 2`, `policy="rr"} 3`, 1)
+	next := tr.observe(t.Context(), &l, containers, monitoring{})
+	if got := next.Workers[0].NewRouted; got != nil {
+		t.Fatalf("new_routed = %g across restart without process identity, want null", *got)
 	}
 }
