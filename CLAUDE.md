@@ -95,6 +95,7 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-12-03 | The planner writes no code or tests and QA reruns after any such change; the long wait runs in the background; child worktrees name their base branch | orchestrator SKILL.md | Harness review and PB-55; owner approved (EV-139) |
 | 2026-12-07 | PB-24 runs in the risky tier | routing.md | The freeze fixes the settings every evaluation run uses; owner picked (EV-185) |
 | 2026-12-08 | PB-57 runs in the risky tier | routing.md | Lab lock and a local control surface; owner picked (EV-203) |
+| 2026-12-08 | PB-58 runs in the risky tier | routing.md | It adds code beside the measured router; owner picked (EV-222) |
 | 2026-12-05 | Current State split into `06`, `10`, `11`; auto-compact window 300000; session and compaction rules; planner and reviewer grep `10` and `11` | docs/agent, check_trace.py, CLAUDE.md, orchestrator, pb-reviewer, settings | Owner requested context audit (EV-159) |
 
 ## Commands
