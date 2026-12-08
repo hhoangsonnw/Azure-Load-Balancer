@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
 import { canSubmit, observes, resetStages, restarting, routeSample, send, stateAfterReply } from "./lab.ts";
 import { changeSandbox, explore } from "./sandbox.ts";
 
@@ -92,6 +95,22 @@ test("explorer posts the complete replay and consumes the sandbox response", asy
   }]);
   fetch.mock.mockImplementation(async () => Response.json({ error: "Invalid action" }, { status: 400 }));
   await assert.rejects(explore(request, signal), { message: "Invalid action" });
+});
+
+test("explorer labels only empty cells for unsampled workers in sampled decisions", async (context) => {
+  const vite = await createServer({ server: { middlewareMode: true, ws: false } });
+  context.after(() => vite.close());
+  const { Explanation } = await vite.ssrLoadModule("/src/Explorer.tsx");
+  const entry = {
+    step: 1, kind: "decision", class: "light", picked: "worker2", sampled: ["worker2", "worker3"],
+    summary: "", notes: [],
+    rows: [{ label: "Error points", cells: ["", "0", ""] }, { label: "In flight", cells: ["2", "0", "1"] }],
+  };
+  const cells = (item) => Array.from(renderToStaticMarkup(createElement(Explanation, { entry: item }))
+    .matchAll(/<td[^>]*>([^<]*)<\/td>/g), ([, value]) => value);
+  assert.deepEqual(cells(entry), ["Not sampled", "0", "", "2", "0", "1"]);
+  assert.deepEqual(cells({ ...entry, sampled: [] }), ["", "0", "", "2", "0", "1"]);
+  assert.deepEqual(cells({ ...entry, kind: "update" }), ["", "0", "", "2", "0", "1"]);
 });
 
 test("changes require ownership, an idle helper and matching observed settings", () => {
