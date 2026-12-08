@@ -1133,6 +1133,205 @@ class PB24Tests(unittest.TestCase):
             pb24.run_stage(records, "reference", "case", {}, dry_run=False)
         self.assertFalse(records.calls)
 
+    def amend_stage(self, records, stage, *, dry_run=False):
+        output = io.StringIO()
+        with patch.object(pb24, "clean_commit", return_value="abc"), contextlib.redirect_stdout(output):
+            pb24.run_stage(records, stage, "amend", {}, dry_run=dry_run)
+        return output.getvalue()
+
+    def amend_report(self, records):
+        reader = pb24.Records(records.root)
+        output = io.StringIO()
+        with (patch.object(pb24, "Records", return_value=reader),
+              patch.object(reader, "current_config_hash", side_effect=records.current_config_hash),
+              patch.object(sys, "argv", ["pb24.py", "amend-values", "--prefix", "amend"]),
+              contextlib.redirect_stdout(output)):
+            self.assertEqual(pb24.main(), 0)
+        return json.loads(output.getvalue())
+
+    def amend_capacity_lab(self, *, knee=1200, above=3, top_up=None):
+        def outcome(name, env):
+            rate = int(env["RATE"])
+            if rate == 20:
+                return {"class_latency": latencies(10)}
+            if rate >= knee:
+                attempt = int(name[-1]) if name.endswith(("-r2", "-r3")) else 1
+                stats = latencies(10)
+                stats["cpu"]["p95_ms"] = 21 if attempt <= above else 20
+                return {"class_latency": stats, "successes": 9900}
+            # Light and I/O exceed twice idle. Mean latency and cost differ by class.
+            stats = latencies(35, count=0, mean=1)
+            stats["light"]["count"] = 7000
+            stats["cpu"].update(count=2000, p95_ms=20, mean_ms=5)
+            stats["io"]["count"] = 1500
+            result = {"class_latency": stats}
+            if top_up == "retry" and name == "amend-knee-1100":
+                result["successes"] = 9900
+            if name.endswith("-r2"):
+                if top_up == "latency":
+                    stats["cpu"]["p95_ms"] = 21
+                elif top_up == "outlier":
+                    stats["cpu"]["mean_ms"] = 10
+                elif top_up == "boundary":
+                    stats["io"]["mean_ms"] = 34
+            return result
+
+        return self.lab(outcome)
+
+    def test_amend_capacity_uses_cpu_knee_and_three_weighted_runs(self):
+        records = self.amend_capacity_lab(above=2)
+        self.amend_stage(records, "amend-capacity")
+        self.assertEqual([(name, env["RATE"], env["VUS"]) for name, env in records.calls], [
+            ("amend-idle", "20", "50"), ("amend-knee-1100", "1100", "200"),
+            ("amend-knee-1200", "1200", "200"), ("amend-knee-1200-r2", "1200", "200"),
+            ("amend-knee-1200-r3", "1200", "200"), ("amend-knee-1100-r2", "1100", "200"),
+            ("amend-knee-1100-r3", "1100", "200"),
+        ])
+        report = self.amend_report(records)
+        capacity = report["capacity"]
+        self.assertEqual((capacity["status"], capacity["units"], capacity["ignore_class_units"]),
+                         ("accepted", 2, 3))
+        self.assertEqual(capacity["per_run_units"], [2.475] * 3)
+        self.assertEqual(capacity["runs"], ["amend-knee-1100", "amend-knee-1100-r2", "amend-knee-1100-r3"])
+        self.assertEqual((capacity["idle_run"], capacity["cpu_limit_ms"]), ("amend-idle", 20))
+        self.assertEqual(capacity["knee_runs"], ["amend-knee-1200", "amend-knee-1200-r2"])
+        self.assertEqual(report["e04_pool"]["status"], "not collected")
+        self.assertIsNone(report["e04_pool"]["rate_rps"])
+
+    def test_amend_capacity_has_no_knee(self):
+        for knee, above, last_attempt_rate in ((1100, 3, "1100"), (1200, 1, "1200")):
+            with self.subTest(knee=knee, above=above):
+                records = self.amend_capacity_lab(knee=knee, above=above)
+                self.amend_stage(records, "amend-capacity")
+                capacity = self.amend_report(records)["capacity"]
+                self.assertEqual(capacity["status"], "no knee")
+                self.assertIsNone(capacity["units"])
+                self.assertEqual(records.calls[-1][1]["RATE"], last_attempt_rate)
+
+    def test_amend_capacity_rejects_failed_top_up_and_outlying_value(self):
+        for case, values in (("latency", [2.475, None, 2.475]),
+                             ("outlier", [2.475, 4.808333333333334, 2.475])):
+            with self.subTest(case=case):
+                records = self.amend_capacity_lab(top_up=case)
+                self.amend_stage(records, "amend-capacity")
+                capacity = self.amend_report(records)["capacity"]
+                self.assertEqual(capacity["status"], "no accepted value")
+                self.assertIsNone(capacity["units"])
+                self.assertIsNone(capacity["ignore_class_units"])
+                self.assertEqual(capacity["per_run_units"], values)
+
+    def test_amend_capacity_accepts_value_exactly_twenty_percent_above_mean(self):
+        records = self.amend_capacity_lab(top_up="boundary")
+        self.amend_stage(records, "amend-capacity")
+        capacity = self.amend_report(records)["capacity"]
+        self.assertEqual(capacity["per_run_units"], [2.475, 3.3, 2.475])
+        self.assertEqual((capacity["status"], capacity["units"], capacity["ignore_class_units"]),
+                         ("accepted", 3, 6))
+
+    def test_amend_capacity_cannot_replace_a_failed_attempt_below_the_knee(self):
+        records = self.amend_capacity_lab(top_up="retry")
+        self.amend_stage(records, "amend-capacity")
+        self.assertEqual([env["RATE"] for _, env in records.calls], ["20", "1100", "1100", "1100",
+                                                                     "1200", "1200", "1200"])
+        capacity = self.amend_report(records)["capacity"]
+        self.assertEqual(capacity["status"], "no accepted value")
+        self.assertEqual(capacity["per_run_units"], [None, 2.475, 2.475])
+
+    def test_amend_pool_labels_each_failure_and_first_step_failure(self):
+        for rate, worker3, peak, expected in (
+            (4100, 0.95, 160, "worker capacity"), (4100, 0.94, 160, "testbed limit"),
+            (4100, 0.95, 161, "testbed limit"), (4000, 0.95, 160, "no result"),
+        ):
+            with self.subTest(rate=rate, worker3=worker3, peak=peak):
+                def outcome(name, env):
+                    if int(env["RATE"]) < rate or name.endswith("-r2") and rate == 4100:
+                        return {}
+                    if name.endswith("-r3") and peak > 160:
+                        return {"valid": False, "invalid_reason": "generator CPU peak 161% exceeds 160%", "peak": peak}
+                    return {"successes": 9000}
+
+                records = self.lab(outcome)
+                self.amend_stage(records, "amend-pool")
+                self.assertEqual([env["RATE"] for _, env in records.calls],
+                                 ["4000", "4100", "4100", "4100"] if rate == 4100 else ["4000"] * 3)
+                self.assertTrue(all(env["VUS"] == "200" and env["TARGET"] == "http://proxy:8080"
+                                    for _, env in records.calls))
+                for name, _ in records.calls:
+                    if f"-{rate}" in name:
+                        path = records.results / name / "checks.json"
+                        checks = json.loads(path.read_text())
+                        checks["worker_cpu_cores"] = {"worker1": 1, "worker2": 0.95,
+                                                      "worker3": worker3 if name.endswith("-r3") else 0.95}
+                        path.write_text(json.dumps(checks))
+                report = self.amend_report(records)
+                pool = report["e04_pool"]
+                self.assertEqual(pool["label"], expected)
+                self.assertEqual((pool["rate_rps"], pool["offered_rps"]),
+                                 (4000, 2000) if rate == 4100 else (None, None))
+                failed = pool["terminal_failures"]
+                self.assertEqual([entry["run_id"] for entry in failed],
+                                 [f"amend-pool-e04-{rate}{suffix}" for suffix in
+                                  (("", "-r3") if rate == 4100 else ("", "-r2", "-r3"))])
+                self.assertEqual(failed[-1]["worker_cpu_cores"]["worker3"], worker3)
+                self.assertEqual(failed[-1]["generator_cpu_peak_pct"], peak)
+                self.assertEqual(report["capacity"]["status"], "not collected")
+
+    def test_amend_values_refuses_changed_commit_config_and_log_verdict(self):
+        records = self.amend_capacity_lab()
+        self.amend_stage(records, "amend-capacity")
+        self.amend_stage(records, "amend-pool")
+        name = "amend-pool-e04-4000"
+        path = records.results / name / "env.json"
+        original = path.read_text()
+        for field, altered in (("git_commit", "foreign"), ("config_hash", "changed")):
+            with self.subTest(field=field), contextlib.redirect_stderr(io.StringIO()) as error:
+                path.write_text(json.dumps(dict(json.loads(original), **{field: altered})))
+                self.update_row(records, name, **{field: altered})
+                with self.assertRaises(SystemExit):
+                    self.amend_report(records)
+                self.assertIn(field, error.getvalue())
+                path.write_text(original)
+                self.update_row(records, name, **{field: json.loads(original)[field]})
+
+        log = records.results / "amend-pool-e04-climb.log"
+        log.write_text(log.read_text().replace("rate=4000 duration=60s FAIL", "rate=4000 duration=60s PASS", 1))
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            self.amend_report(records)
+        self.assertIn("disagrees with climb verdict", error.getvalue())
+
+    def test_amend_values_refuses_missing_campaign_and_partial_collection(self):
+        records = self.amend_capacity_lab()
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            self.amend_report(records)
+        self.assertIn("no amendment runs collected", error.getvalue())
+
+        self.amend_stage(records, "amend-capacity")
+        (records.results / "amend-pool-e04-4000").mkdir()
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            self.amend_report(records)
+        self.assertIn("amend-pool-e04-climb.log", error.getvalue())
+
+    def test_amend_collection_refuses_existing_names_and_foreign_commit(self):
+        records = self.amend_capacity_lab()
+        self.amend_stage(records, "amend-capacity")
+        with self.assertRaisesRegex(FileExistsError, "amend-idle"):
+            self.amend_stage(records, "amend-capacity")
+        self.update_row(records, "amend-idle", git_commit="other")
+        with self.assertRaisesRegex(ValueError, "git_commit"):
+            self.amend_stage(records, "amend-pool")
+        self.assertTrue(all("-pool-e04-" not in name for name, _ in records.calls))
+
+    def test_amend_dry_run_previews_both_stages(self):
+        records = self.lab(lambda *_: {})
+        capacity = self.amend_stage(records, "amend-capacity", dry_run=True)
+        pool = self.amend_stage(records, "amend-pool", dry_run=True)
+        self.assertIn("RATE=20 DURATION=530s", capacity)
+        self.assertIn("RATE=1100 DURATION=60s", capacity)
+        self.assertIn("RATE=4000 DURATION=60s", pool)
+        self.assertIn("VUS=200", pool)
+        self.assertIn("-r2", capacity)
+        self.assertEqual(records.calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()
