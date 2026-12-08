@@ -151,7 +151,7 @@ bin/proxy  -config config/proxy.json  -policy lr
 
 | Command | What starts | Docker CPUs |
 | ------- | ----------- | ----------- |
-| `docker compose -f deploy/compose.yaml up -d --build` | Proxy and three workers. | 6 |
+| `docker compose -f deploy/compose.yaml up -d --build` | Proxy and three workers. Skips the lab lock. | 6 |
 | `make lab` | The same, plus Prometheus, Grafana and the request record. | 8 |
 | `make ui` | The lab page, for a lab that is already running. | no change |
 
