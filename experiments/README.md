@@ -8,7 +8,7 @@ A pilot run executes a warm-up phase (30–60 s) followed by a measurement phase
 - Docker Desktop resources must be fixed at 8 CPUs and 8 GiB RAM and not changed between runs.
 - Close heavy applications.
 - The run recreates the lab, so a running lab is stopped.
-- Run `make lab-down` to stop monitoring if you started the lab with `make lab`.
+- Close the lab page (`make ui`), then run `make lab-down` if you started the lab with `make lab`.
 - Lab commands, pilots, campaigns, and the integration test share one per-user lock
   across checkouts. If a command reports a holder, wait for it to exit and retry.
   Direct `docker compose` commands and older checkouts bypass the lock.

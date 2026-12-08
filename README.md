@@ -18,6 +18,7 @@ reported even if it is "no". There are no final results yet.
 - [Quick start](#quick-start)
 - [Dependencies](#dependencies)
 - [Build guide](#build-guide)
+- [Lab page](#lab-page)
 - [How it works](#how-it-works)
 - [Routing methods](#routing-methods)
 - [Settings](#settings)
@@ -41,10 +42,11 @@ curl -i http://127.0.0.1:18080/light
 
 You should see `200`. In the first few seconds you may see `503`: no worker is ready yet.
 
-Open the live page at [http://127.0.0.1:13000](http://127.0.0.1:13000). Stop everything with:
+Open the live page at [http://127.0.0.1:13000](http://127.0.0.1:13000). To control the lab from your
+browser, see [Lab page](#lab-page). Stop everything with:
 
 ```sh
-docker compose -f deploy/compose.yaml --profile monitoring down
+make lab-down
 ```
 
 This also deletes the numbers that Prometheus saved.
@@ -62,6 +64,7 @@ This also deletes the numbers that Prometheus saved.
 | Python 3                   | tested 3.14       | `make check` and result analysis. No extra packages. |
 | Bash                       | any recent        | The load run scripts.                   |
 | [k6](https://k6.io)        | tested 2.4.0      | Optional: only the simple load test. Other load runs use k6 in Docker. |
+| Node.js with npm           | 20.19+ or 22.12+  | Optional: only the lab page. Tested 26.10. |
 
 The project was built and tested on a Mac with an Apple chip and Docker Desktop. Other systems are
 not tested.
@@ -123,13 +126,15 @@ go mod download
 go build -o bin/ ./cmd/...
 ```
 
-This makes three programs in `bin/`:
+This makes these programs in `bin/`:
 
 | Program     | What it is                                |
 | ----------- | ----------------------------------------- |
 | `proxy`     | The load balancer.                        |
 | `worker`    | A test server.                            |
 | `runrecord` | Writes the record of each load run.       |
+| `labui`     | Serves the lab page (use `make ui`).      |
+| `lablock`   | Takes the shared lab lock.                |
 
 ### Run without Docker
 
@@ -148,6 +153,11 @@ bin/proxy  -config config/proxy.json  -policy lr
 | ------- | ----------- | ----------- |
 | `docker compose -f deploy/compose.yaml up -d --build` | Proxy and three workers. | 6 |
 | `make lab` | The same, plus Prometheus, Grafana and the request record. | 8 |
+| `make ui` | The lab page, for a lab that is already running. | no change |
+
+`make lab`, `make lab-down`, `make ui`, load runs and the Docker test take one shared lock, so only
+one of them uses the lab at a time. A `docker compose` command that you type yourself skips the lock:
+do not use one while a run or the lab page is active.
 
 ### Check your build
 
@@ -157,6 +167,35 @@ make check
 
 It checks code style, looks for common mistakes, runs the Go and Python tests, and checks that the
 project documents agree with each other. It passes when it ends with no error.
+
+## Lab page
+
+A page in your browser that shows the proxy and the three workers, and moves requests between them
+as they happen. It is a local demonstration. Its numbers are not test results.
+
+```sh
+make lab   # start the lab first
+make ui    # builds the page, then serves it until you press Ctrl-C
+```
+
+Open [http://127.0.0.1:18090](http://127.0.0.1:18090). The first `make ui` downloads the page's
+packages with npm: React and React DOM, built with TypeScript and Vite
+(exact versions in [`ui/package.json`](ui/package.json)).
+
+You can:
+
+- pick one of the seven routing methods and turn passive health on or off;
+- send traffic at up to 200 requests per second (it is off when the page starts);
+- stop a worker, mark it not ready, lower its CPU, or make it slow or return errors;
+- reset the lab to its normal settings.
+
+Changing the method or a worker's CPU restarts that program, so a few requests fail meanwhile.
+Ctrl-C stops the traffic and releases the lab. It leaves the containers and your last settings in
+place, so press **Reset lab** first, or run `make lab-down` afterwards.
+
+> [!WARNING]
+> The page listens only on your own computer and refuses requests from other websites. It does not
+> protect against other programs or users on the same computer.
 
 ## How it works
 
@@ -366,7 +405,7 @@ A measured run starts a fresh lab, warms it up, measures, saves the files and st
 
 Before you run:
 
-1. Stop monitoring: `docker compose -f deploy/compose.yaml --profile monitoring down`
+1. Close the lab page, then stop the lab and monitoring: `make lab-down`
 2. Commit your changes to code, settings and scripts, or the run is invalid.
 3. Give Docker 8 CPUs and 8 GiB of memory. Close heavy apps.
 
@@ -392,6 +431,7 @@ committed, or the run was stopped. The `invalid_reason` column says why. Raw fil
 | Proxy, workers, health checks, routing methods. | Built. |
 | Load runs that check their own quality.         | Built. |
 | Live page and request record.                   | Built. |
+| Lab page to watch and control the local lab.    | Built. |
 | Passive health.                                 | Built; off in the lab, on in the fixed test settings. |
 | HALB.                                           | Built and calibrated; no test results yet. |
 | Fixed settings for the experiments.             | Done, in `config/frozen/` ([guide](experiments/README.md#frozen-configurations)). |
@@ -417,8 +457,9 @@ data or automatic retries.
 
 | Path            | What is inside |
 | --------------- | -------------- |
-| `cmd`           | The `proxy`, `worker` and `runrecord` programs. |
-| `internal`      | Routing, health checks, numbers and run rules. |
+| `cmd`           | The `proxy`, `worker`, `runrecord`, `labui` and `lablock` programs. |
+| `internal`      | Routing, health checks, numbers, run rules and the lab page's server. |
+| `ui`            | The lab page (React and TypeScript). |
 | `config`        | JSON settings. `config/frozen` is fixed for the experiments. |
 | `deploy`        | Docker files and Prometheus settings. |
 | `experiments`   | Load scripts and tools to read results. |
@@ -438,6 +479,7 @@ New to the code? Start at `cmd/proxy/main.go`, then read `internal/router/proxy.
 | Every request gets `503`.         | Wait a few seconds, then run `docker compose -f deploy/compose.yaml ps -a`. |
 | The graphs are empty.             | Send traffic, and show a longer time range. |
 | A run name is refused.            | Pick a new one. |
+| `lab is locked by …`              | Close the lab page, or wait for the named run to end. |
 | A run cannot get the pilot lock.  | Check that no run is active, then remove `results/raw/.pilot-lock`. |
 
 ## License
