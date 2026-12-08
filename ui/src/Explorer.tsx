@@ -61,10 +61,10 @@ function WorkerCard({ name, worker, policy, picked, disabled, act }: {
 }
 
 export function Explanation({ entry }: { entry: SandboxEntry }) {
-  const sampledDecision = entry.kind === "decision" && entry.sampled.length > 0;
+  const sampledDecision = entry.kind === "decision" && entry.sampled.length > 1;
   return <section className="inspector explorer-explanation" aria-labelledby="explanation-heading">
     <h2 id="explanation-heading">Step {entry.step} details</h2>
-    {entry.sampled.length > 0 && <p className="muted">Sampled {entry.sampled.map(workerLabel).join(", ")}</p>}
+    {sampledDecision && <p className="muted">Sampled {entry.sampled.map(workerLabel).join(", ")}</p>}
     {entry.rows.length > 0 && <div className="explorer-table">
       <table>
         <caption>{entry.kind === "decision" ? "Inputs before the pick" : "Worker details"} · Step {entry.step}</caption>
@@ -187,7 +187,7 @@ export function Explorer() {
       </details>
     </section>
     {entry && <div className="workbench">
-      {(entry.rows.length > 0 || entry.notes.length > 0 || entry.sampled.length > 0) && <Explanation entry={entry} />}
+      {(entry.rows.length > 0 || entry.notes.length > 0 || entry.sampled.length > 1) && <Explanation entry={entry} />}
       <section className="inspector" aria-labelledby="history-heading">
         <h2 id="history-heading">History</h2>
         <ol className="explorer-history" reversed>

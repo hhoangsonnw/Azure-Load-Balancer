@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,22 +76,19 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 			entry.Notes = append(entry.Notes, fmt.Sprintf("Next rotation position is %d.", slot))
 		case *SmoothWRR:
 			entry.row("Weight", eligible, func(b *Backend) string { return strconv.Itoa(b.Weight) })
+			scores := p.current
+			if len(scores) != len(eligible) || slices.ContainsFunc(eligible, func(b *Backend) bool { return scores[b] == nil }) {
+				if len(scores) != 0 {
+					entry.Notes = append(entry.Notes, "The eligible set changed. Scores start again at zero.")
+				}
+				scores = nil
+			}
 			entry.row("Score before", eligible, func(b *Backend) string {
-				if score := p.current[b]; score != nil {
+				if score := scores[b]; score != nil {
 					return score.String()
 				}
 				return "0"
 			})
-			if len(p.current) != 0 && len(p.current) != len(eligible) {
-				entry.Notes = append(entry.Notes, "The eligible set changed. Scores start again at zero.")
-			} else if len(p.current) != 0 {
-				for _, b := range eligible {
-					if p.current[b] == nil {
-						entry.Notes = append(entry.Notes, "The eligible set changed. Scores start again at zero.")
-						break
-					}
-				}
-			}
 		case *LeastRequests:
 			entry.row("In flight", eligible, s.active)
 		case *LeastResponseTime, *LRTDecay:
@@ -111,23 +109,20 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 			}
 		case *PowerOfTwoChoices:
 			check = true
-			predicted = eligible[0]
-			sampled := eligible
-			if len(eligible) > 1 {
-				shadow := s.samplerCopy()
-				a, b := shadow.draw(eligible)
-				predicted = a
-				sampled = []*Backend{a, b}
-				if s.registry.Active(b.Name) < s.registry.Active(a.Name) {
-					predicted = b
-				} else if s.registry.Active(a.Name) == s.registry.Active(b.Name) {
-					entry.Notes = append(entry.Notes, "The first sampled worker wins the tie.")
-				}
+			if len(eligible) == 1 {
+				predicted = eligible[0]
+				break
 			}
-			entry.row("In flight", sampled, s.active)
-			for _, b := range sampled {
-				entry.Sampled = append(entry.Sampled, b.Name)
+			shadow := s.samplerCopy()
+			a, b := shadow.draw(eligible)
+			predicted = a
+			if s.registry.Active(b.Name) < s.registry.Active(a.Name) {
+				predicted = b
+			} else if s.registry.Active(a.Name) == s.registry.Active(b.Name) {
+				entry.Notes = append(entry.Notes, "The first sampled worker wins the tie.")
 			}
+			entry.row("In flight", []*Backend{a, b}, s.active)
+			entry.Sampled = append(entry.Sampled, a.Name, b.Name)
 		case *HALB:
 			check = true
 			predicted = s.explainHALB(p, class, eligible, entry)
@@ -148,7 +143,7 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 	b, err := s.policy.Pick(class, eligible)
 	if err == ErrNoEligible {
 		if check {
-			return fmt.Errorf("The sampled decision differs from the policy pick.")
+			return fmt.Errorf("The explained decision differs from the policy pick.")
 		}
 		entry.Summary = "No workers are eligible."
 		return nil
@@ -157,7 +152,7 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 		return err
 	}
 	if check && b != predicted {
-		return fmt.Errorf("The sampled decision differs from the policy pick.")
+		return fmt.Errorf("The explained decision differs from the policy pick.")
 	}
 	s.explainChoice(b, eligible, rawAverages, entry)
 	entry.Picked = b.Name
@@ -220,9 +215,10 @@ func (s *sandbox) explainChoice(b *Backend, eligible []*Backend, rawAverages [3]
 			}
 		}
 	case *PowerOfTwoChoices:
-		entry.Summary = name + " has the fewest requests in flight among the sampled workers."
 		if len(eligible) == 1 {
 			entry.Summary = name + " is the only eligible worker."
+		} else {
+			entry.Summary = name + " has the fewest requests in flight among the sampled workers."
 		}
 	}
 }

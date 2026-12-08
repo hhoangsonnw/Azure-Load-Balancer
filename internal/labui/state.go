@@ -812,10 +812,10 @@ func (t *tracker) recordMetrics(next *state, current scrape) {
 	for i, r := range current.readiness {
 		next.Workers[i].Readiness = r
 	}
-	// The process collector also catches a restart between inspect and the scrape.
-	if len(t.window) > 0 && current.start != nil {
+	// A change in the process start reading, including its presence, starts a new window.
+	if len(t.window) > 0 {
 		previous := t.window[len(t.window)-1].start
-		if previous != nil && *previous != *current.start {
+		if previous != current.start && (previous == nil || current.start == nil || *previous != *current.start) {
 			t.window = nil
 		}
 	}

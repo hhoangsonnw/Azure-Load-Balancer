@@ -246,3 +246,16 @@ func TestNewRoutedDoesNotBridgeRestartWithoutProcessStartMetric(t *testing.T) {
 		t.Fatalf("new_routed = %g across restart without process identity, want null", *got)
 	}
 }
+
+func TestNewRoutedDoesNotBridgeWhenProcessStartMetricAppears(t *testing.T) {
+	var tr tracker
+	origin := time.Now()
+	previous := scrape{at: origin, workers: [3]counters{{routed: 2}}}
+	current := scrape{at: origin.Add(time.Second), start: new(1.0), workers: [3]counters{{routed: 3}}}
+	first, next := unread(ownership{}), unread(ownership{})
+	tr.recordMetrics(&first, previous)
+	tr.recordMetrics(&next, current)
+	if got := next.Workers[0].NewRouted; got != nil {
+		t.Fatalf("new_routed = %g when process identity appears, want null", *got)
+	}
+}
