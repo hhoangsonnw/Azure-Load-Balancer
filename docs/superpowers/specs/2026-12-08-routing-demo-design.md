@@ -87,7 +87,7 @@ History: 3 · light -> Worker 2 ...
 | Unequal capacity | Weights 3/1/1; workers 2 and 3 CPU high |
 | Busy worker | Worker 1 has 4 `cpu` requests in flight and CPU high |
 | Slow worker recovers | Every worker has a sample per class; worker 2's was slow, its speed is now normal |
-| Mixed pressure | Worker 1 CPU high; worker 2 slow with a slow sample; worker 3 has 4 requests in flight |
+| Mixed pressure | Every worker has a sample per class; worker 2's are slow and so is its speed; worker 1 CPU high, others low; worker 3 has 4 `cpu` requests in flight; weights 1/1/1 |
 
 ## Synthetic values (made up for illustration, never calibration values)
 
