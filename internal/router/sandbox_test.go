@@ -165,7 +165,7 @@ func sandboxDirectReplay(t *testing.T, method, scenario string, actions []Sandbo
 					reg.SetCPU(w.Name, map[string]float64{"low": .2, "high": .9}[workers[j].CPU], time.Now())
 				}
 			}
-			b, err := policy.Pick(a.Class, reg.Eligible())
+			b, err := pickEligible(policy, a.Class, reg.Eligible())
 			if err == ErrNoEligible {
 				continue
 			}
@@ -306,6 +306,38 @@ func TestSandboxWRRResetsScoresWhenWorkerJoinsEligibleSet(t *testing.T) {
 	}
 }
 
+func sandboxAllOutAndBack(whileOut ...SandboxAction) []SandboxAction {
+	actions := []SandboxAction{
+		{Type: "member", Worker: "worker1", Value: "out"},
+		{Type: "member", Worker: "worker2", Value: "out"},
+		{Type: "member", Worker: "worker3", Value: "out"},
+	}
+	return append(append(actions, whileOut...),
+		SandboxAction{Type: "member", Worker: "worker1", Value: "in"},
+		SandboxAction{Type: "member", Worker: "worker2", Value: "in"},
+		SandboxAction{Type: "member", Worker: "worker3", Value: "in"},
+	)
+}
+
+func TestSandboxWRRKeepsScoresWhenNoWorkersAreEligible(t *testing.T) {
+	t.Parallel()
+	next := SandboxAction{Type: "next", Class: ClassLight}
+	actions := append([]SandboxAction{next}, sandboxAllOutAndBack(next)...)
+	actions = append(actions, next)
+	for _, scenario := range []string{"equal", "unequal"} {
+		t.Run(scenario, func(t *testing.T) {
+			view := sandboxExplore(t, "wrr", scenario, actions)
+			oracle, _, _ := sandboxDirectReplay(t, "wrr", scenario, actions)
+			want := [3]string{"worker1", "", "worker2"}
+			got := [3]string{view.History[0].Picked, view.History[4].Picked, view.History[8].Picked}
+			direct := [3]string{oracle[0], oracle[4], oracle[8]}
+			if got != want || direct != want {
+				t.Fatalf("sandbox picks = %q, direct picks = %q, want %q", got, direct, want)
+			}
+		})
+	}
+}
+
 func TestSandboxLRTCloseAverages(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"lrt", "lrt-decay"} {
@@ -389,6 +421,32 @@ func TestSandboxHALBExplanations(t *testing.T) {
 			t.Fatalf("recovered = %+v", recovered)
 		}
 	})
+	t.Run("all workers skipped by slow start", func(t *testing.T) {
+		actions := append(sandboxAllOutAndBack(), next, next, advance, next)
+		view := sandboxExplore(t, "halb", "equal", actions)
+		oracle, _, _ := sandboxDirectReplay(t, "halb", "equal", actions)
+		for i, entry := range view.History {
+			if entry.Picked != oracle[i] {
+				t.Errorf("step %d picked %q, want %q", entry.Step, entry.Picked, oracle[i])
+			}
+		}
+		entry := view.History[6]
+		if !slices.Contains(entry.Notes, "Slow start: No worker passed its ramp, so HALB uses all eligible workers for this pick.") ||
+			strings.Contains(strings.Join(entry.Notes, " "), "was admitted") {
+			t.Fatalf("slow start notes = %q", entry.Notes)
+		}
+	})
+	t.Run("all workers pass slow start", func(t *testing.T) {
+		baseline := []SandboxAction{next, next, next, next}
+		actions := append(baseline, sandboxAllOutAndBack()...)
+		actions = append(actions, advance, advance, advance, next)
+		view := sandboxExplore(t, "halb", "equal", actions)
+		entry := view.History[len(view.History)-1]
+		notes := strings.Join(entry.Notes, " ")
+		if strings.Count(notes, "was admitted at a 60% ramp") != 3 || strings.Contains(notes, "No worker passed") {
+			t.Fatalf("slow start notes = %q", entry.Notes)
+		}
+	})
 	t.Run("points and degraded mode", func(t *testing.T) {
 		fail := SandboxAction{Type: "fail", Worker: "worker1"}
 		view := sandboxExplore(t, "halb", "busy", []SandboxAction{
@@ -397,6 +455,7 @@ func TestSandboxHALBExplanations(t *testing.T) {
 		})
 		omitted, scored, expired := view.History[5], view.History[7], view.History[10]
 		if !strings.Contains(strings.Join(omitted.Notes, " "), "Error term omitted: Worker 2") ||
+			!slices.Contains(omitted.Notes, "HALB leaves out the degraded multiplier because a sampled worker has no recent outcome.") ||
 			sandboxCells(t, omitted, "Error weight") != [3]string{"0", "0", ""} ||
 			sandboxCells(t, omitted, "Active work raw") != [3]string{"8 units", "0 units", ""} {
 			t.Fatalf("missing outcome explanation = %+v", omitted)

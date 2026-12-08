@@ -26,23 +26,35 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 		intervalSampled: p.intervalSampled, degraded: p.degraded, degradedStreak: p.degradedStreak,
 	}
 	var ramps [3]string
+	allSkipped := false
 	if len(eligible) > 1 {
+		// admit returns the full set if everyone passes or everyone is skipped.
+		// Check for the latter without advancing the shadow used for the pick.
+		probe := s.samplerCopy()
+		allSkipped = true
 		shadow.mu.Lock()
 		for _, b := range eligible {
 			if fraction := shadow.rampFraction(b, s.now); fraction < 1 {
 				ramps[sandboxIndex(b)] = sandboxNumber(100*fraction) + "%"
+				allSkipped = allSkipped && probe.float64() >= fraction
+			} else {
+				allSkipped = false
 			}
 		}
 		shadow.mu.Unlock()
 	}
 	admitted := shadow.admit(eligible)
-	for _, b := range eligible {
-		if ramp := ramps[sandboxIndex(b)]; ramp != "" {
-			status := "admitted"
-			if !slices.Contains(admitted, b) {
-				status = "skipped"
+	if allSkipped {
+		entry.Notes = append(entry.Notes, "Slow start: No worker passed its ramp, so HALB uses all eligible workers for this pick.")
+	} else {
+		for _, b := range eligible {
+			if ramp := ramps[sandboxIndex(b)]; ramp != "" {
+				status := "admitted"
+				if !slices.Contains(admitted, b) {
+					status = "skipped"
+				}
+				entry.Notes = append(entry.Notes, fmt.Sprintf("Slow start: %s was %s at a %s ramp.", sandboxName(b), status, ramp))
 			}
-			entry.Notes = append(entry.Notes, fmt.Sprintf("Slow start: %s was %s at a %s ramp.", sandboxName(b), status, ramp))
 		}
 	}
 	if shadow.degraded {
@@ -169,11 +181,15 @@ func (s *sandbox) explainHALB(p *HALB, class Class, eligible []*Backend, entry *
 			return sandboxNumber(shadow.score(class, candidate, one, cpu, estimates[sandboxIndex(candidate)], s.now))
 		})
 	}
-	if shadow.degraded && w.error != 0 {
-		entry.row("Degraded multiplier", candidates, func(candidate *Backend) string {
-			i := sandboxIndex(candidate)
-			return sandboxNumber(total[i] / base[i])
-		})
+	if shadow.degraded {
+		if w.error == 0 {
+			entry.Notes = append(entry.Notes, "HALB leaves out the degraded multiplier because a sampled worker has no recent outcome.")
+		} else {
+			entry.row("Degraded multiplier", candidates, func(candidate *Backend) string {
+				i := sandboxIndex(candidate)
+				return sandboxNumber(total[i] / base[i])
+			})
+		}
 	}
 	entry.row("Total score", candidates, func(candidate *Backend) string {
 		return sandboxNumber(total[sandboxIndex(candidate)])

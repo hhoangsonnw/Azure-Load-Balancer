@@ -140,7 +140,7 @@ func (s *sandbox) pick(class Class, entry *SandboxHistoryItem) error {
 			}
 		}
 	}
-	b, err := s.policy.Pick(class, eligible)
+	b, err := pickEligible(s.policy, class, eligible)
 	if err == ErrNoEligible {
 		if check {
 			return fmt.Errorf("The explained decision differs from the policy pick.")
