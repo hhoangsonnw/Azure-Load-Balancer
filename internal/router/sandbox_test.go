@@ -1,6 +1,7 @@
 package router
 
 import (
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -424,6 +425,98 @@ func TestSandboxHALBExplanations(t *testing.T) {
 			t.Fatalf("different totals = %+v", entry)
 		}
 	})
+}
+
+func TestSandboxHALBScoreBreakdownArithmetic(t *testing.T) {
+	s, err := newSandbox("halb", "busy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []SandboxAction{
+		{Type: "member", Worker: "worker3", Value: "out"},
+		{Type: "fail", Worker: "worker1"}, {Type: "advance"},
+		{Type: "fail", Worker: "worker1"}, {Type: "advance"},
+		{Type: "next", Class: ClassLight}, {Type: "finish", Worker: "worker2"},
+	} {
+		if err := s.apply(action, &SandboxHistoryItem{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := SandboxHistoryItem{}
+	picked := s.explainHALB(s.policy.(*HALB), ClassLight, s.registry.Eligible(), &entry)
+	if picked == nil || len(entry.Sampled) != 2 {
+		t.Fatalf("expected a scored sampled decision, got %+v", entry)
+	}
+
+	p := s.policy.(*HALB)
+	workers := [2]*Backend{}
+	for i, name := range entry.Sampled {
+		for _, backend := range s.registry.backends {
+			if backend.Name == name {
+				workers[i] = backend
+			}
+		}
+	}
+	w := p.pickWeights(ClassLight)
+	var components [2][4]float64
+	var totals, bases [2]float64
+	var estimates [2]float64
+	var hasErrors [2]bool
+	var cpus [2]float64
+	labels := [...]string{"CPU", "Latency", "Active work", "Error"}
+	for i, backend := range workers {
+		if backend == nil {
+			t.Fatalf("sampled backend missing: %+v", entry.Sampled)
+		}
+		cpus[i], _ = s.cpuReading(backend)
+	}
+	p.mu.Lock()
+	now := p.now()
+	for i, backend := range workers {
+		estimates[i], hasErrors[i] = p.errorEstimate(backend, now)
+	}
+	if !hasErrors[0] || !hasErrors[1] {
+		w.error = 0
+	}
+	termWeights := [...]halbWeights{{cpu: 1}, {latency: 1}, {active: 1}, {error: 1}}
+	weights := [...]float64{w.cpu, w.latency, w.active, w.error}
+	for i, backend := range workers {
+		for j, term := range termWeights {
+			term.cpu *= weights[j]
+			term.latency *= weights[j]
+			term.active *= weights[j]
+			term.error *= weights[j]
+			components[i][j] = p.score(ClassLight, backend, term, cpus[i], estimates[i], now)
+		}
+	}
+	p.mu.Unlock()
+	// scoreCandidates supplies the same full-precision total and degraded multiplier as Pick.
+	bases[0], bases[1] = p.scoreCandidates(ClassLight, workers[0], workers[1], w, cpus[0], cpus[1], false)
+	totals[0], totals[1] = p.scoreCandidates(ClassLight, workers[0], workers[1], w, cpus[0], cpus[1], true)
+	for i := range workers {
+		var points float64
+		for j, label := range labels {
+			points += components[i][j]
+			if got := sandboxCells(t, entry, label+" points")[sandboxIndex(workers[i])]; got != sandboxNumber(components[i][j]) {
+				t.Errorf("worker %d %s points = %q, want %q", i, label, got, sandboxNumber(components[i][j]))
+			}
+		}
+		if math.Abs(points-bases[i]) > 1e-12 {
+			t.Errorf("worker %d points sum = %.15g, base score = %.15g", i, points, bases[i])
+		}
+		if p.degraded && w.error != 0 {
+			multiplier := totals[i] / bases[i]
+			if math.Abs(points*multiplier-totals[i]) > 1e-12 {
+				t.Errorf("worker %d degraded points sum = %.15g, total = %.15g", i, points*multiplier, totals[i])
+			}
+			if got := sandboxCells(t, entry, "Degraded multiplier")[sandboxIndex(workers[i])]; got != sandboxNumber(multiplier) {
+				t.Errorf("worker %d displayed multiplier = %q, want %q", i, got, sandboxNumber(multiplier))
+			}
+		}
+		if got := sandboxCells(t, entry, "Total score")[sandboxIndex(workers[i])]; got != sandboxNumber(totals[i]) {
+			t.Errorf("worker %d displayed total = %q, want %q", i, got, sandboxNumber(totals[i]))
+		}
+	}
 }
 
 func TestSandboxTiesAndEligibility(t *testing.T) {
