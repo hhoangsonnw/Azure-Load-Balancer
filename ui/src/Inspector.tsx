@@ -4,14 +4,16 @@ import type { Capacity, Command, Lab, Mix, Policy, Worker, WorkerName } from "./
 import { faultLabels, faultText, getsLabels, numberText, passiveLabels, processLabels, readinessLabels, value } from "./Topology";
 import type { Selection } from "./Topology";
 
+const halbFrozen = "With the frozen files, HALB uses the values frozen after calibration. One of them, concurrent capacity, is still under review. No result shows HALB is better.";
+
 export const methods: Record<Policy, { name: string; picks: string; limit: string }> = {
   rr: { name: "Round Robin", picks: "Takes each ready worker in turn.", limit: "Ignores how busy or slow a worker is." },
-  wrr: { name: "Weighted", picks: "Shares requests according to each worker’s routing weight.", limit: "All weights are 1 here, so it behaves like Round Robin." },
+  wrr: { name: "Weighted RR", picks: "Shares requests according to each worker’s routing weight.", limit: "All weights are 1 here, so it behaves like Round Robin." },
   lr: { name: "Least Requests", picks: "Chooses the worker with the fewest open requests.", limit: "Counts open requests, not how expensive they are." },
-  lrt: { name: "Least Time", picks: "Chooses the worker with the fastest recent replies for that request type.", limit: "Does not try a slow worker again by itself." },
-  "lrt-decay": { name: "Decay", picks: "Uses recent reply times and lets idle workers get another chance.", limit: "Tries an unused worker again after 10 s; can still pick a failing one while passive health is off." },
+  lrt: { name: "Least Response Time", picks: "Chooses the worker with the fastest recent replies for that request type.", limit: "Does not try a slow worker again by itself." },
+  "lrt-decay": { name: "LRT with decay", picks: "Uses recent reply times and lets idle workers get another chance.", limit: "Tries an unused worker again after 10 s; can still pick a failing one while passive health is off." },
   p2c: { name: "P2C", picks: "Picks two workers at random and takes the one with fewer open requests.", limit: "Compares only two random workers each time." },
-  halb: { name: "HALB", picks: "Uses CPU, delay, open requests and errors to choose a worker.", limit: "Hybrid Adaptive Load Balancer. Uses the calibrated values frozen in PB-24 once chosen here. No result shows it is better." },
+  halb: { name: "HALB", picks: "Uses CPU, delay, open requests and errors to choose a worker.", limit: "Hybrid Adaptive Load Balancer. " + halbFrozen },
 };
 
 const mixes = { light: "Light", cpu: "CPU", io: "I/O", mixed: "Mixed (70% light, 20% CPU, 10% I/O)" };
@@ -98,7 +100,7 @@ function Proxy({ proxy }: { proxy: Lab["proxy"] | undefined }) {
     </details>
     {proxy?.policy === "halb" && <p className="muted">
       {proxy.config === "lab" ? "HALB values are provisional in the lab configuration." :
-        proxy.config === "frozen" ? "HALB uses the calibrated values frozen in PB-24." : "HALB configuration: no data."}
+        proxy.config === "frozen" ? halbFrozen : "HALB configuration: no data."}
     </p>}
     <Explain title="About passive health"
       what="The proxy can set a worker aside after failures it sees in real requests. It can also refuse to set one aside."
