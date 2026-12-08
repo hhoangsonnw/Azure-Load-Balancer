@@ -299,6 +299,29 @@ func TestSandboxHALBExplanations(t *testing.T) {
 	set := func(worker, membership string) SandboxAction {
 		return SandboxAction{Type: "member", Worker: worker, Value: membership}
 	}
+	t.Run("fallback picks an unsampled worker", func(t *testing.T) {
+		view := sandboxExplore(t, "halb", "mixed", []SandboxAction{
+			{Type: "cpu", Worker: "worker3", Value: "none"},
+			{Type: "next", Class: ClassCPU},
+		})
+		entry := view.History[1]
+		if entry.Picked != "worker1" || !slices.Equal(entry.Sampled, []string{"worker3", "worker2"}) ||
+			entry.Summary != "Fallback: Worker 3 was sampled but has no CPU reading, so Least Requests chooses among every admitted worker, sampled or not. It picks Worker 1." ||
+			!slices.Contains(entry.Notes, "Worker 1 wins the tie in rotation order.") {
+			t.Fatalf("fallback = %+v", entry)
+		}
+	})
+	t.Run("fallback ignores an equal count on a skipped worker", func(t *testing.T) {
+		view := sandboxExplore(t, "halb", "mixed", []SandboxAction{
+			set("worker1", "out"), set("worker1", "in"),
+			{Type: "cpu", Worker: "worker3", Value: "none"}, next,
+		})
+		entry := view.History[3]
+		if entry.Picked != "worker2" || sandboxCells(t, entry, "In flight") != [3]string{"", "0", "4"} ||
+			strings.Contains(strings.Join(entry.Notes, " "), "wins the tie") {
+			t.Fatalf("fallback = %+v", entry)
+		}
+	})
 	t.Run("missing CPU and one worker", func(t *testing.T) {
 		view := sandboxExplore(t, "halb", "equal", []SandboxAction{
 			{Type: "cpu", Worker: "worker1", Value: "none"},
@@ -307,7 +330,8 @@ func TestSandboxHALBExplanations(t *testing.T) {
 			next, set("worker1", "out"), set("worker2", "out"), next,
 		})
 		fallback, single := view.History[3], view.History[6]
-		if fallback.Picked != "worker1" || !strings.Contains(fallback.Summary, "Fallback: Least Requests") ||
+		if fallback.Picked != "worker1" ||
+			fallback.Summary != "Fallback: Worker 3 and Worker 2 were sampled but have no CPU readings, so Least Requests chooses among every admitted worker, sampled or not. It picks Worker 1." ||
 			len(fallback.Sampled) != 2 || sandboxCells(t, fallback, "In flight") != [3]string{"0", "0", "0"} {
 			t.Fatalf("fallback = %+v", fallback)
 		}
