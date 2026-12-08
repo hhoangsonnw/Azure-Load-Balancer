@@ -92,6 +92,7 @@ class PB51RunnerTests(unittest.TestCase):
                 recorded = root / completed["id"]
                 recorded.mkdir()
                 (recorded / "checks.json").write_text('{"run_valid":true}')
+                (recorded / "env.json").write_text('{"config_hash":"shared-attempt-hash"}')
                 executed = []
 
                 def fake_execute(command, env):
@@ -104,6 +105,7 @@ class PB51RunnerTests(unittest.TestCase):
                     folder.mkdir()
                     valid = command["id"] == following["id"] or (retry_valid and "-r1-" in command["id"])
                     (folder / "checks.json").write_text(json.dumps({"run_valid": valid}))
+                    (folder / "env.json").write_text('{"config_hash":"shared-attempt-hash"}')
 
                 readiness = [(False, "waiting for AC Power")] + [(True, "ready")] * 3
                 with (patch.object(pb51, "plan", return_value=[completed, first, following]),
@@ -127,7 +129,7 @@ class PB51RunnerTests(unittest.TestCase):
 
 
 class PB51ScoreTests(unittest.TestCase):
-    def write_runs(self, results, stage, *, bad_share=None, p95=(2, 2.1), retry=False):
+    def write_runs(self, results, stage, *, bad_share=None, p95=(2, 2.1), retry=False, shared_hash=False):
         for run in pb51.plan(stage):
             run_id = run["id"]
             decay = run["policy"] == "lrt-decay"
@@ -147,6 +149,8 @@ class PB51ScoreTests(unittest.TestCase):
                     "rate_per_s": 2050, "warmup": "30s", "duration": "70s", "vus": 50,
                     "min_success": 10000, "mix": "light"}
             config_hash = f"{run['policy']}-{run['scenario']}-hash"
+            if shared_hash:
+                config_hash = f"shared-{run['scenario']}-hash"
             write_json("env.json", {"load": load, "git_commit": GIT_COMMIT, "config_hash": config_hash})
             write_json("checks.json", {"run_valid": True, "dropped_share": 0.003})
             p95_pair = p95[run["seed"]] if isinstance(p95, dict) else p95
@@ -208,6 +212,14 @@ class PB51ScoreTests(unittest.TestCase):
         self.assertIn("PF6 seed 401 mean lrt-decay=1.8 ms lrt=unavailable", output)
         self.assertIn(INCLUSION, output)
         self.assertIn("PF6 every seed within T: yes (seeds 401, 402, 403, 404, 405)", output)
+
+    def test_score_keeps_both_policies_when_config_hash_matches(self):
+        output = self.score(retry=True, shared_hash=True)
+        for policy in ("lrt", "lrt-decay"):
+            self.assertIn(f"{policy} PF4 config_hash=shared-pf4-hash", output)
+            self.assertIn(f"{policy} PF6 config_hash=shared-pf6-hash", output)
+        self.assertIn("PF6 seed 401 lrt-decay=2.1 ms lrt=2 ms", output)
+        self.assertIn(INCLUSION, output)
 
     def test_pf4_rejects_either_policy_on_one_seed(self):
         for policy in ("lrt-decay", "lrt", "missing"):

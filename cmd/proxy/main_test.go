@@ -105,6 +105,38 @@ func TestPolicyFlag(t *testing.T) {
 	}
 }
 
+func TestFrozenConfigsWithEveryPolicy(t *testing.T) {
+	files, err := filepath.Glob("../../config/frozen/*.json")
+	if err != nil || len(files) != 11 {
+		t.Fatalf("found %d frozen configs, want 11: %v", len(files), err)
+	}
+	for _, path := range files {
+		for _, tc := range []struct {
+			name string
+			want router.Policy
+		}{
+			{"rr", new(router.RoundRobin)},
+			{"wrr", new(router.SmoothWRR)},
+			{"lr", new(router.LeastRequests)},
+			{"lrt", new(router.LeastResponseTime)},
+			{"lrt-decay", new(router.LRTDecay)},
+			{"p2c", new(router.PowerOfTwoChoices)},
+			{"halb", new(router.HALB)},
+		} {
+			t.Run(filepath.Base(path)+"/"+tc.name, func(t *testing.T) {
+				cfg, err := parseConfig([]string{"-config", path, "-policy", tc.name})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := cfg.newPolicy(router.NewRegistry(cfg.Backends))
+				if cfg.policy != tc.name || reflect.TypeOf(got) != reflect.TypeOf(tc.want) {
+					t.Fatalf("policy = %s (%T), want %s (%T)", cfg.policy, got, tc.name, tc.want)
+				}
+			})
+		}
+	}
+}
+
 func TestHALBPolicyFlag(t *testing.T) {
 	if _, err := parseConfig([]string{"-config", writeNoHALBConfig(t), "-policy", "halb"}); err == nil ||
 		!strings.Contains(err.Error(), "-policy halb requires a halb config block") {

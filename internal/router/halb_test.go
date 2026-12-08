@@ -2,6 +2,8 @@ package router
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -31,6 +33,60 @@ func (p *HALB) scorePair(class Class, a, b *Backend) (float64, float64) {
 	cpuA, _, _ := p.registry.CPU(a.Name)
 	cpuB, _, _ := p.registry.CPU(b.Name)
 	return p.scorePairWith(class, a, b, p.weights(class), cpuA, cpuB)
+}
+
+func TestFrozenHALBCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		file     string
+		capacity int
+		requests []Class
+		units    []int
+	}{
+		{"proxy.json", 29, []Class{ClassCPU, ClassCPU, ClassIO, ClassLight}, []int{28, 29, 30}},
+		{"proxy-halb-ignore-class.json", 80,
+			[]Class{ClassCPU, ClassLight, ClassIO, ClassCPU, ClassLight, ClassIO, ClassCPU, ClassLight, ClassIO},
+			[]int{70, 80, 90}},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			file, err := os.Open(filepath.Join("../../config/frozen", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			cfg, err := LoadConfig(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, backends, now := halbWithClock(*cfg.HALB)
+			a, b := backends[0], backends[1]
+			firstCheckpoint := len(tc.requests) - len(tc.units)
+			for i, class := range tc.requests {
+				defer p.registry.ReserveUnits(a.Name, cfg.HALB.CostUnits.forClass(class))()
+				if i < firstCheckpoint {
+					continue
+				}
+				units := tc.units[i-firstCheckpoint]
+				checkHALBValue(t, "active units", p.registry.ActiveUnits(a.Name), float64(units))
+				// At capacity the term is 0.5. It keeps rising past capacity.
+				got := p.score(ClassLight, a, halbWeights{active: 1}, 0, 0, *now)
+				checkHALBValue(t, "active score", got, float64(units)/float64(tc.capacity+units))
+			}
+			// The overloaded worker stays admissible once its time-based ramp ends.
+			p.StartSlowStart(a)
+			if got, err := p.Pick(ClassLight, backends[:2]); got != b || err != nil {
+				t.Fatalf("at ramp start picked %v, %v, want %v", got, err, b)
+			}
+			*now = now.Add(time.Duration(cfg.HALB.SlowStartMS) * time.Millisecond)
+			p.registry.SetCPU(a.Name, 0, time.Now())
+			p.registry.SetCPU(b.Name, 1, time.Now())
+			if got, err := p.Pick(ClassLight, backends[:2]); got != a || err != nil {
+				t.Fatalf("at ramp end picked %v, %v, want %v", got, err, a)
+			}
+			if got := p.Fallbacks(); got != 0 {
+				t.Fatalf("fallbacks = %d, want 0 with fresh CPU", got)
+			}
+		})
+	}
 }
 
 func TestHALBIdleDecay(t *testing.T) {
