@@ -425,6 +425,8 @@ func (s *Server) operate(op operation) (string, int, error) {
 	if op.path == "/api/reset" {
 		s.stopTraffic()
 	}
+	// Refresh the snapshot even if the operation failed after changing the lab.
+	s.sample(ctx)
 	if err != nil {
 		return "", http.StatusConflict, err
 	}

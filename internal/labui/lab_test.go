@@ -105,6 +105,7 @@ case "$1" in
     if test -f "$HOME/after.json" && test "${8-}" = -f && test "${10-}" = up; then
       for last do :; done
       mv "$HOME/after.json" "$HOME/cloudadapt-$last-1.json"
+      if test -f "$HOME/fail-after"; then exit 8; fi
     fi ;;
   *) exit 9 ;;
 esac
@@ -276,6 +277,47 @@ func TestLabUIOps(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Compose calls\ngot  %q\nwant %q", got, want)
+	}
+}
+
+func TestLabUIStateAfterOperation(t *testing.T) {
+	const applyError = "Docker compose: exit status 8"
+	for _, tc := range []struct {
+		name, reply, lastError string
+		status                 int
+	}{
+		{"success", "Worker recreated.", "", http.StatusOK},
+		{"partial failure", applyError, applyError, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeLab(t)
+			// Retry establishes the initial observation without starting the sampler.
+			assertOperation(t, f.server, "retry", "{}", http.StatusOK, "confirmed")
+			assertState := func(wantCapacity, wantError string) {
+				t.Helper()
+				req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+				req.Host = "localhost:" + f.server.hostPort
+				w := httptest.NewRecorder()
+				f.server.ServeHTTP(w, req)
+				var got state
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+					t.Fatalf("GET /api/state = %d %s, decode error: %v", w.Code, w.Body, err)
+				}
+				if capacity := got.Workers[0].Capacity; capacity == nil || *capacity != wantCapacity {
+					t.Fatalf("GET /api/state = %s, want worker1 capacity %q", w.Body, wantCapacity)
+				}
+				if !got.Ownership.Held || got.Busy != "" || got.LastError != wantError {
+					t.Fatalf("GET /api/state = %s, want ownership held, idle, last error %q", w.Body, wantError)
+				}
+			}
+			assertState("full", "")
+			f.setContainer(t, "worker1", "running", "", "after.json", 500_000_000)
+			if tc.lastError != "" {
+				put(t, filepath.Join(f.home, "fail-after"), "")
+			}
+			assertOperation(t, f.server, "capacity", `{"worker":"worker1","capacity":"half"}`, tc.status, tc.reply)
+			assertState("half", tc.lastError)
+		})
 	}
 }
 
