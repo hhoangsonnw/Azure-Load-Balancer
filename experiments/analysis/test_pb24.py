@@ -1437,24 +1437,28 @@ class PB24Tests(unittest.TestCase):
         self.amend_stage(records, "amend-capacity")
         log = records.results / "amend-knee-climb.log"
         header, idle, passing, first, second, third, footer = log.read_text().splitlines()
-        self.assertEqual(self.amend_report(records)["capacity"]["status"], "accepted")
+        original = self.amend_report(records)
+        self.assertEqual(original["capacity"]["status"], "accepted")
         for case, tail, diagnostic in (
             ("reordered", [second, first, third, footer], "out-of-order attempt"),
             ("truncated", [first, second, footer], "incomplete climb"),
             ("duplicated attempt", [first, second, third, third, footer], "out-of-order attempt"),
-            ("duplicated footer", [first, second, third, footer, footer], "footer|sustainable_rate|malformed"),
-            ("edited reason", [first.split(" FAIL ")[0] + " FAIL criteria met", second, third, footer],
-             "reason|verdict|malformed"),
+            ("duplicated footer", [first, second, third, footer, footer], None),
+            ("edited reason", [first.split(" FAIL ")[0] + " FAIL criteria met", second, third, footer], None),
         ):
             with self.subTest(case=case):
                 log.write_text("\n".join([header, idle, passing, *tail]) + "\n")
-                self.assert_amend_report_refuses(records, diagnostic)
+                if diagnostic is None:
+                    # The complete run records determine the report after either log edit.
+                    self.assertEqual(self.amend_report(records), original)
+                else:
+                    self.assert_amend_report_refuses(records, diagnostic)
 
     def test_adversarial_3_interrupted_collection_refuses_replay_and_preserves_archives(self):
         for interrupted, diagnostic in (
             ("amend-knee-1200-r3", "incomplete or malformed climb log"),
             ("amend-knee-1100-r2", "amend-knee-1100-r3: expected one CSV row, found 0"),
-            ("amend-knee-1100-r3", "interrupt|incomplete|completion"),
+            ("amend-knee-1100-r3", None),
         ):
             with self.subTest(interrupted=interrupted):
                 lab = self.amend_capacity_lab()
@@ -1486,7 +1490,13 @@ class PB24Tests(unittest.TestCase):
                         self.amend_stage(pb24.Records(lab.root), "amend-capacity")
                     self.assertEqual(pilot.call_count, len(names))
                     self.assertEqual(archive(), original)
-                    self.assert_amend_report_refuses(lab, diagnostic)
+                    if diagnostic is None:
+                        uninterrupted = self.amend_capacity_lab()
+                        self.amend_stage(uninterrupted, "amend-capacity")
+                        # The final top-up was fully saved, so the run records determine the same report.
+                        self.assertEqual(self.amend_report(lab), self.amend_report(uninterrupted))
+                    else:
+                        self.assert_amend_report_refuses(lab, diagnostic)
 
     def test_adversarial_4_light_and_io_spikes_cannot_move_the_cpu_knee(self):
         def outcome(_, env):

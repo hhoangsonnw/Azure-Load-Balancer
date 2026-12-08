@@ -38,9 +38,10 @@ CPU_COST_RATE = 150
 CPU_CHECK_RATE = 1000
 ATTEMPT_LINE = re.compile(r"run_id=([a-z0-9-]+) rate=([0-9]+) duration=([0-9]+s) (PASS|FAIL)(?: .*)?")
 # The load-only invalid reasons from internal/runrecord/record.go.
+GENERATOR_CPU_REASON = r"generator CPU peak [0-9]+(?:\.[0-9]+)?(?:e[+-][0-9]+)?% exceeds [0-9]+%"
 LOAD_REASON = re.compile(
     r"k6 exit code 99|dropped share exceeds 1% \([0-9]+ dropped, [0-9]+ attempts\)|"
-    r"generator CPU peak [0-9]+(?:\.[0-9]+)?(?:e[+-][0-9]+)?% exceeds [0-9]+%"
+    + GENERATOR_CPU_REASON
 )
 HOST_NETWORK_ERROR = re.compile(r"network is unreachable|no route to host|no such host", re.IGNORECASE)
 
@@ -248,9 +249,11 @@ class Records:
         env = json.loads((folder / "env.json").read_text())
         checks = json.loads((folder / "checks.json").read_text(), parse_float=Decimal)
         commit = env.get("git_commit")
+        load = env.get("load")
         if (env.get("name") != name or not isinstance(commit, str) or not commit
                 or row["git_commit"] != commit or row["run_valid"] not in ("true", "false")
-                or checks.get("run_valid") is not (row["run_valid"] == "true")):
+                or checks.get("run_valid") is not (row["run_valid"] == "true")
+                or not isinstance(load, dict)):
             raise ValueError(f"{name}: run record disagrees with runs.csv")
         recorded_hash = env.get("config_hash")
         if not isinstance(recorded_hash, str) or recorded_hash != row["config_hash"]:
@@ -262,6 +265,8 @@ class Records:
         run = Run(row, env, checks)
         if planned is not None:
             run.check_load(planned)
+        if row["seed"] != str(load.get("seed")) or row["policy"] != load.get("policy"):
+            raise ValueError(f"{name}: run record disagrees with runs.csv on seed or policy")
         if config_hashes is not None:
             paths = (env["load"]["proxy_config"], env["load"]["worker_config"])
             if paths not in config_hashes:
@@ -669,8 +674,9 @@ def amend_pool(replay):
     label = "no result"
     if rate:
         workers = ("worker1", "worker2", "worker3")
-        label = ("worker capacity" if all(e05_saturated(sample, 1, workers=workers) for sample in failures)
-                 else "testbed limit")
+        saturated = all(not re.search(GENERATOR_CPU_REASON, sample["invalid_reason"])
+                        and e05_saturated(sample, 1, workers=workers) for sample in failures)
+        label = "worker capacity" if saturated else "testbed limit"
     return {"rate_rps": rate or None, "label": label, "offered_rps": rate // 2 if rate else None,
             "runs": [run.name for run in passing], "terminal_failures": failures}
 
