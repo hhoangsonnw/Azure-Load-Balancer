@@ -20,6 +20,7 @@ export type Worker = { name: WorkerName } & Observed<{
   gets: "yes" | "test_only" | "no" | "fail_open";
   gets_reason: string;
   routed: number;
+  new_routed: number;
   share: number;
   avg_ms: number;
   errors: number;
@@ -148,19 +149,29 @@ export function restarting(lab: Lab | null, { path, body }: Command) {
   }
 }
 
-// The API reports rolling-window counts. Only an observed increase can produce a pulse.
 export function routeSample(previous: Lab | null, current: Lab) {
   if (!previous?.proxy.metrics_ok || !current.proxy.metrics_ok ||
-      !previous.read_at || !current.read_at || Date.parse(current.read_at) <= Date.parse(previous.read_at) ||
+      !previous.read_at || !current.read_at || !(Date.parse(current.read_at) > Date.parse(previous.read_at)) ||
       previous.proxy.process !== "running" || current.proxy.process !== "running" ||
       previous.proxy.policy !== current.proxy.policy || previous.proxy.passive !== current.proxy.passive ||
       previous.proxy.config !== current.proxy.config) return [];
 
-  return workerNames.map((name) => {
-    const before = previous.workers.find((worker) => worker.name === name)?.routed;
-    const after = current.workers.find((worker) => worker.name === name)?.routed;
-    return before == null || after == null ? 0 : Math.min(5, Math.max(0, after - before));
-  });
+  const counts = workerNames.map((name) => current.workers.find((worker) => worker.name === name)?.new_routed ?? NaN);
+  if (counts.some((count) => !Number.isInteger(count) || count < 0)) return [];
+
+  const budget = 15;
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total <= budget) return counts;
+
+  // Reserve one dot per active worker, then fill the largest remaining quotas.
+  const dots = counts.map((count) => Number(count > 0));
+  const quotas = counts.map((count) => count * budget / total);
+  for (let assigned = dots.filter(Boolean).length; assigned < budget; assigned++) {
+    const next = quotas.reduce((best, quota, index) =>
+      quota - dots[index] > quotas[best] - dots[best] ? index : best, 0);
+    dots[next]++;
+  }
+  return dots;
 }
 
 export function workerLabel(name: WorkerName) {

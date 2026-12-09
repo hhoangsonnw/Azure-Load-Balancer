@@ -38,18 +38,18 @@ func TestLabUIStateShape(t *testing.T) {
 		Ownership: ownership{Held: true}, ReadAt: &when,
 		Proxy:      proxyState{new("running"), new("rr"), new(false), new("lab"), new(true), new(10), new(0.0)},
 		Traffic:    trafficState{new(0), new("mixed"), new(uint64(0)), new(uint64(0)), new(uint64(0)), new(uint64(0))},
-		Workers:    [3]workerState{{"worker1", new("running"), new("healthy"), new(false), new("full"), new("none"), nil, new(false), new("off"), new("yes"), new(""), new(0.0), nil, nil, new(0.0)}, {Name: "worker2"}, {Name: "worker3"}},
+		Workers:    [3]workerState{{"worker1", new("running"), new("healthy"), new(false), new("full"), new("none"), nil, new(false), new("off"), new("yes"), new(""), new(0.0), new(3.0), nil, nil, new(0.0)}, {Name: "worker2"}, {Name: "worker3"}},
 		Events:     []event{{Time: when, Source: "proxy", Text: "worker2 set aside"}},
 		Monitoring: monitoring{new(true), new(true)}, ResetNeeded: new(false),
 	}
 	const emptyWorker = `{"name":"%s","process":null,"readiness":null,"not_ready_set":null,"capacity":null,"fault_mode":null,"delay_ms":null,
-		"fault_active":null,"passive":null,"gets":null,"gets_reason":null,"routed":null,"share":null,"avg_ms":null,"errors":null}`
+		"fault_active":null,"passive":null,"gets":null,"gets_reason":null,"routed":null,"new_routed":null,"share":null,"avg_ms":null,"errors":null}`
 	const readGolden = `{
 		"ownership":{"held":true,"problem":"","detail":""},"read_at":"2026-12-08T10:00:00Z","busy":"","last_error":"",
 		"proxy":{"process":"running","policy":"rr","passive":false,"config":"lab","metrics_ok":true,"window_s":10,"unrouted_errors":0},
 		"traffic":{"rate":0,"mix":"mixed","sent":0,"ok":0,"failed":0,"skipped":0},
 		"workers":[{"name":"worker1","process":"running","readiness":"healthy","not_ready_set":false,"capacity":"full","fault_mode":"none",
-		"delay_ms":null,"fault_active":false,"passive":"off","gets":"yes","gets_reason":"","routed":0,"share":null,"avg_ms":null,"errors":0},%s,%s],
+		"delay_ms":null,"fault_active":false,"passive":"off","gets":"yes","gets_reason":"","routed":0,"new_routed":3,"share":null,"avg_ms":null,"errors":0},%s,%s],
 		"events":[{"time":"2026-12-08T10:00:00Z","source":"proxy","text":"worker2 set aside"}],
 		"monitoring":{"grafana":true,"prometheus":true},"reset_needed":false}`
 	const unreadGolden = `{
@@ -104,13 +104,13 @@ func TestLabUIStateUnread(t *testing.T) {
 	s.sample(t.Context())
 	got := s.current
 	if got.Proxy.MetricsOK == nil || *got.Proxy.MetricsOK || got.Proxy.UnroutedErrors != nil ||
-		got.Workers[0].Routed != nil || got.Workers[0].Gets != nil || got.Workers[0].Readiness != nil ||
+		got.Workers[0].Routed != nil || got.Workers[0].NewRouted != nil || got.Workers[0].Gets != nil || got.Workers[0].Readiness != nil ||
 		got.Proxy.Process == nil {
 		t.Fatalf("failed scrape leaked values: %+v", got)
 	}
 	s.lab.client.Transport = transport
 	s.sample(t.Context())
-	if s.current.Workers[0].Routed != nil {
+	if s.current.Workers[0].Routed != nil || s.current.Workers[0].NewRouted != nil {
 		t.Fatal("metrics bridged an unread scrape")
 	}
 	s.sample(t.Context())
@@ -126,7 +126,7 @@ func TestLabUIStateUnread(t *testing.T) {
 	}
 	put(t, path, string(next)+"\n")
 	s.sample(t.Context())
-	if s.current.Workers[0].Routed != nil {
+	if s.current.Workers[0].Routed != nil || s.current.Workers[0].NewRouted != nil {
 		t.Fatal("proxy restart retained the old metrics window")
 	}
 	put(t, filepath.Join(f.home, "unavailable"), "")
