@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-09 (PB-58 done on its branch, EV-224, EV-225)
+**Last updated:** 2026-12-09 (PB-58 merged into `main`, EV-226)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-58 is `done` on branch `pb-58-routing-demo` and awaits the owner's review and merge (EV-225). Then answer OQ-130 before PB-25, which is **not started**. PB-24 amendment is merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Push or merge only on the owner's word.
+**Next ready item:** PB-58 is `done` and merged into `main` (EV-225, EV-226). Answer OQ-130 before PB-25, which is **not started**. PB-24 amendment is merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
