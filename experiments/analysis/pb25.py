@@ -148,15 +148,24 @@ def campaign(records, runs):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    command = parser.add_subparsers(dest="command", required=True).add_parser("run")
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("run")
     command.add_argument("prefix", type=pb24.identifier)
     command.add_argument("--block", type=int, nargs="+", action="extend", choices=BLOCKS)
     command.add_argument("--dry-run", action="store_true")
+    report = commands.add_parser("report", help="read-only report on finished runs")
+    report.add_argument("prefix", type=pb24.identifier, nargs="+")
+    report.add_argument("--results", help="folder of the run folders (default: results/raw of the repository)")
+    report.add_argument("--headline", action="append", metavar="PREFIX:B[,B...]")
+    report.set_defaults(dry_run=True)  # read-only like --dry-run: __main__ takes no lab lock and runs no guards
     return parser.parse_args(argv)
 
 
 def main(argv=None, root=ROOT):
     args = parse_args(argv)
+    if args.command == "report":
+        import pb25_report  # here, not at the top: test_pb25_adversarial.py copies pb25.py without it
+        return pb25_report.main(args, plan, args.results or root / RESULTS)
     runs = plan(args.prefix, args.block or BLOCKS)
     try:
         if args.dry_run:
