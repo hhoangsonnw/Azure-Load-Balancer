@@ -185,10 +185,13 @@ def report(prefixes, headline, plan, results):
         chosen = [run for run in counted if (run["prefix"], run["block"]) in selection]
         blocks = {prefix: ",".join(str(block) for p, block in sorted(selection) if p == prefix) for prefix in prefixes}
         print("\nHEADLINE " + " ".join(f"{prefix}:{found}" for prefix, found in blocks.items() if found))
-        print("per policy: " + " ".join(f"{p} {ratio([r for r in chosen if r['policy'] == p])}"
-                                        for p in dict.fromkeys(run["policy"] for run in chosen)))
-        print("per rate: " + " ".join(f"{rate} {ratio([r for r in chosen if r['rate'] == rate])}"
-                                      for rate in sorted({run["rate"] for run in chosen})))
+        from pb25 import POLICIES  # here, not at the top: pb25.py imports this module lazily
+        rates = sorted({run["rate"] for run in chosen})
+        print("per rate: " + " ".join(f"{rate} {ratio([r for r in chosen if r['rate'] == rate])}" for rate in rates))
+        for rate in rates:
+            at_rate = [run for run in chosen if run["rate"] == rate]
+            print(f"rate {rate}: " + " ".join(f"{p} {ratio([r for r in at_rate if r['policy'] == p])}"
+                                              for p in POLICIES if any(r["policy"] == p for r in at_rate)))
     print("\nINVALID")
     for run in invalid:
         checks = run["checks"]
