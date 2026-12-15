@@ -203,8 +203,14 @@ runs the 98 runs fixed in EV-229 through `pilot.sh`, into `results/raw` and
 `results/runs.csv`. `--dry-run` prints the commands and touches nothing. Policy
 order is shuffled per (block, rate) with the seed string `pb25-<block>-<rate>`;
 a run's `SEED` is its block number. It needs Docker at 8 CPUs and 8 GiB and clean
-run inputs. It refuses any planned name already used, and never resumes or
-reruns: rerun whole blocks with `--block` and a new prefix. Invalid runs are
+run inputs. It refuses any planned name already used, inherited shell or Docker
+settings (`BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*`,
+`DOCKER_DEFAULT_PLATFORM`) and a run whose `env.json` does not record 8 CPUs and
+8 GiB; `--dry-run` applies the same refusals. A campaign that stops is not
+resumed and its partial results stay. A whole block is rerun with `--block` and
+a new prefix only under amendment section E (measurement invalid), and the
+owner decides. Analysis groups by run-name prefix, scenario, policy and seed,
+so a rerun block must not be pooled with the stopped one. Invalid runs are
 kept, listed at the end with their reasons, and give exit status 1.
 
 Every run uses `MIX=light`, `WEAK=none`, 200 VUs, a 30 s warm-up, 60 s measured,

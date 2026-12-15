@@ -21,10 +21,14 @@ E01_RATE = 6200
 RATES = (3100, E01_RATE, 9300, 12400)  # blocks 1-3; blocks 4-5 run only E01_RATE
 # Docker's NCPU and MemTotal in every recorded calibration run.
 DOCKER = "8 8217731072"
+NCPU, MEM_TOTAL = map(int, DOCKER.split())
 DOCKER_TIMEOUT = 10  # seconds
 # pilot.sh and the AC-power check may be replaced by fakes only when this variable is 1 (test_pb25.py sets it).
 FAKES = "PB25_TEST_FAKES"
 FAKED = ("PILOT_COMMAND", "HOST_PROBE")
+# Inherited by pilot.sh: they can rewrite its variables, shadow docker, curl or sleep, or change the Docker platform.
+# Never allowed, not even with FAKES.
+INHERITED = ("BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "DOCKER_DEFAULT_PLATFORM")
 
 
 def plan(prefix, blocks=BLOCKS):
@@ -69,7 +73,11 @@ class Records(pb24.Records):
             path = self.results / name / file
             if path.is_file() and not isinstance(json.loads(path.read_text()), dict):
                 raise ValueError(f"{name}: {file} is not a JSON object")
-        return super().read(name, planned, **kwargs)
+        run = super().read(name, planned, **kwargs)
+        docker = run.env.get("docker")  # pilot.sh records null when docker info failed
+        if not isinstance(docker, dict) or (docker.get("ncpu"), docker.get("mem_total_bytes")) != (NCPU, MEM_TOTAL):
+            raise ValueError(f"{name}: env.json docker is {docker!r}, need ncpu {NCPU} and mem_total_bytes {MEM_TOTAL}")
+        return run
 
     def pilot(self, name, env):
         # Docker is checked after the wait for the host, the last step before pilot.sh starts.
@@ -104,11 +112,20 @@ def stop(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def campaign(records, runs):
+def refuse_unsafe(records, runs):
+    """Read-only guards shared by the campaign and --dry-run."""
     fakes = [name for name in FAKED if name in os.environ]
     if fakes and os.environ.get(FAKES) != "1":
         raise ValueError(f"{', '.join(fakes)} set: a real campaign never uses fakes (tests set {FAKES}=1)")
+    inherited = sorted(name for name in os.environ if name in INHERITED or name.startswith("BASH_FUNC_"))
+    if inherited:
+        raise ValueError(f"{', '.join(inherited)} set: a real campaign never inherits shell or Docker settings"
+                         " that can change a run")
     records.refuse_existing([name for name, _ in runs])
+
+
+def campaign(records, runs):
+    refuse_unsafe(records, runs)
     records.commit = pb24.clean_commit(records.root)
     # SIGINT already raises KeyboardInterrupt; during a pilot, wait_for_pilot handles all three.
     previous = {signum: signal.signal(signum, stop) for signum in (signal.SIGTERM, signal.SIGHUP)}
@@ -135,11 +152,12 @@ def parse_args(argv=None):
 def main(argv=None, root=ROOT):
     args = parse_args(argv)
     runs = plan(args.prefix, args.block or BLOCKS)
-    if args.dry_run:
-        for name, env in runs:
-            pb24.print_pilot(name, env)
-        return 0
     try:
+        if args.dry_run:
+            refuse_unsafe(Records(root), runs)
+            for name, env in runs:
+                pb24.print_pilot(name, env)
+            return 0
         return campaign(Records(root), runs)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"pb25: {error}", file=sys.stderr)

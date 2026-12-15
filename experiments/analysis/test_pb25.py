@@ -1,10 +1,12 @@
 from collections import Counter
 import contextlib
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,7 +32,8 @@ folder.mkdir(parents=True)
 load = {key: int(env[var]) if var in ("RATE", "VUS", "SEED", "MIN_SUCCESS") else env[var]
         for var, key in json.loads(env["FAKE_LOAD_KEYS"]).items()}
 (folder / "env.json").write_text(json.dumps(
-    {"name": name, "git_commit": commit, "config_hash": "hash", "scenario": env["SCENARIO"], "load": load}))
+    {"name": name, "git_commit": commit, "config_hash": "hash", "scenario": env["SCENARIO"], "load": load,
+     "docker": json.loads(env.get("FAKE_DOCKER", '{"ncpu": 8, "mem_total_bytes": 8217731072}'))}))
 (folder / "checks.json").write_text(json.dumps({"run_valid": valid}))
 header = env["FAKE_HEADER"].split()
 row = dict.fromkeys(header, "not_applicable")
@@ -129,6 +132,43 @@ class PB25Tests(unittest.TestCase):
         self.assertEqual(len(output.splitlines()), 98)
         self.assertEqual(output, dry_run("2"))
         self.assertEqual(sorted(path.name for path in self.root.iterdir()), [".git"])
+
+    def test_dry_run_plan_is_pinned_by_digest(self):
+        clean = {key: value for key, value in os.environ.items() if key not in (*pb25.FAKED, pb25.FAKES)}
+        output = subprocess.check_output([sys.executable, pb25.__file__, "run", "demo", "--dry-run"], text=True, env=clean)
+        self.assertEqual(hashlib.sha256(output.encode()).hexdigest(),
+                         "2217a42dfe6208cece98fc0d630fd9e8bdc5b357c20f404944846f92bbdc4d46")
+
+    def dry_run(self, *extra):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = pb25.main(["run", "demo", "--block", "4", "--dry-run", *extra], root=self.root)
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_dry_run_applies_the_campaign_refusals_and_touches_nothing(self):
+        self.assertEqual(self.dry_run()[0], 0)
+        with patch.dict(os.environ, BASH_ENV="x"):
+            self.assertEqual(self.dry_run()[0], 1)
+        with patch.dict(os.environ, {pb25.FAKES: ""}):
+            status, out, message = self.dry_run()
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("PILOT_COMMAND", message)
+        last = pb25.plan("demo", [4])[-1][0]
+        (self.root / "results/raw" / last).mkdir(parents=True)
+        status, out, message = self.dry_run()
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn(f"refusing existing run {last}", message)
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), [".git", "results"])
+
+    def test_wrong_docker_in_the_record_stops_the_campaign(self):
+        for recorded in ('{"ncpu": 6, "mem_total_bytes": 8217731072}', '{"ncpu": 8, "mem_total_bytes": 4108865536}',
+                         "null", "{}", "[]"):
+            with self.subTest(recorded=recorded), patch.dict(os.environ, FAKE_DOCKER=recorded):
+                shutil.rmtree(self.root / "results", ignore_errors=True)
+                (self.root / "calls.jsonl").unlink(missing_ok=True)
+                status, message = self.run_block()
+                self.assertEqual((status, len(self.calls())), (1, 1))
+                self.assertIn("env.json docker is", message)
 
     def test_campaign_ignores_inherited_settings(self):
         with patch.dict(os.environ, FAULTS="x", MIN_SUCCESS="0", VUS="5", SCENARIO="pilot", RESULTS="results/pilot",

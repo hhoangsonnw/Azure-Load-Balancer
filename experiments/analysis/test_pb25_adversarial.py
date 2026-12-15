@@ -118,6 +118,9 @@ REVIEWED = {
     "DOCKER_HOST": "the driver's docker info and pilot.sh see the same engine; env.json records docker",
     "DOCKER_CONTEXT": "the driver's docker info and pilot.sh see the same engine; env.json records docker",
 }
+# Not reviewed but refused (pb25.INHERITED and BASH_FUNC_*): bash reads them before pilot.sh's first line or on every
+# command, so they can rewrite any run variable, shadow docker, curl or sleep, or run the lab under emulation that
+# env.json does not record. PB25_TEST_FAKES does not allow them.
 
 
 def setUpModule():
@@ -257,6 +260,14 @@ class PB25Adversarial(unittest.TestCase):
         status, message = self.run_main("--block", "4", env={pb25.FAKES: ""})  # setUp exports HOST_PROBE
         self.assertTrue("HOST_PROBE" in message or (status != 0 and not self.started()),
                         f"campaign ran {len(self.started())} runs on HOST_PROBE, status {status}, stderr {message!r}")
+
+    def test_c01_exported_shell_and_docker_variables_are_refused(self):
+        """Claim 1 (fixed): each family that changes how bash runs pilot.sh is refused by name, even with the fakes switch."""
+        for name in (*pb25.INHERITED, "BASH_FUNC_docker%%"):
+            with self.subTest(name=name):
+                status, message = self.run_main("--block", "4", env={name: "x"})  # setUp sets PB25_TEST_FAKES=1
+                self.assertEqual((status, self.started()), (1, []))
+                self.assertIn(name, message)
 
     # Claim 2: an existing name stops the campaign before the first run.
 
