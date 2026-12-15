@@ -63,6 +63,7 @@ class PB25Tests(unittest.TestCase):
         self.fake_docker(pb25.DOCKER)
         probe = [sys.executable, "-c", 'print(\'{"ac_power": true, "load1": 0}\')']
         environment = patch.dict(os.environ, {
+            pb25.FAKES: "1",  # the only way to run the fake pilot and host probe through the driver
             "PILOT_COMMAND": shlex.join([sys.executable, str(pilot)]), "HOST_PROBE": shlex.join(probe),
             "PATH": f"{base}{os.pathsep}{os.environ['PATH']}",
             "FAKE_LOAD_KEYS": json.dumps(LOAD_KEYS), "FAKE_HEADER": " ".join(HEADER),

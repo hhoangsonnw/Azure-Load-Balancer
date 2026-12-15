@@ -1,8 +1,7 @@
 """Adversarial tests for the PB-25 run driver (EV-229; AC-28, NFR-01, NFR-02, NFR-04, NFR-05).
 
 One test per claim of the must-be-proven list; the claim number is in the test name (test_cNN_...).
-A claim found false is marked "BROKEN" in the docstring and with @unittest.expectedFailure: the suite
-stays green, and turns red (unexpected success) once pb25.py is fixed. Remove the marker then.
+A claim found false was marked "BROKEN" and expectedFailure until pb25.py was fixed (docstrings say "(fixed)").
 
 Nothing here starts pilot.sh, k6, Docker or the owner's lab lock. Pilots, docker and the host probe are
 fakes. Campaigns that take the lock run a copy of the driver in a temporary repository under a
@@ -247,17 +246,15 @@ class PB25Adversarial(unittest.TestCase):
             self.assertIn(needle, pilot)
         self.assertIn('!= str(os.getpid())', read("experiments/analysis/lablock.py"))
 
-    @unittest.expectedFailure
     def test_c01_exported_pilot_command_is_refused_or_named(self):
-        """Claim 1, BROKEN: PILOT_COMMAND exported in a real campaign silently replaces experiments/pilot.sh."""
-        status, message = self.run_main("--block", "4")  # setUp exports PILOT_COMMAND
+        """Claim 1 (fixed): PILOT_COMMAND exported in a real campaign silently replaces experiments/pilot.sh."""
+        status, message = self.run_main("--block", "4", env={pb25.FAKES: ""})  # setUp exports PILOT_COMMAND
         self.assertTrue("PILOT_COMMAND" in message or (status != 0 and not self.started()),
                         f"campaign ran {len(self.started())} runs through PILOT_COMMAND, status {status}, stderr {message!r}")
 
-    @unittest.expectedFailure
     def test_c01_exported_host_probe_is_refused_or_named(self):
-        """Claim 1, BROKEN: HOST_PROBE exported in a real campaign silently replaces the AC-power and load check."""
-        status, message = self.run_main("--block", "4")  # setUp exports HOST_PROBE
+        """Claim 1 (fixed): HOST_PROBE exported in a real campaign silently replaces the AC-power and load check."""
+        status, message = self.run_main("--block", "4", env={pb25.FAKES: ""})  # setUp exports HOST_PROBE
         self.assertTrue("HOST_PROBE" in message or (status != 0 and not self.started()),
                         f"campaign ran {len(self.started())} runs on HOST_PROBE, status {status}, stderr {message!r}")
 
@@ -288,9 +285,8 @@ class PB25Adversarial(unittest.TestCase):
                 else:
                     csv.unlink()
 
-    @unittest.expectedFailure
     def test_c02_existing_driver_log_refuses_every_planned_name(self):
-        """Claim 2, BROKEN: <name>.driver.log in results/raw is not refused (existing_run compares whole entry names)."""
+        """Claim 2 (fixed): <name>.driver.log in results/raw is not refused (existing_run compares whole entry names)."""
         raw = self.root / "results/raw"
         raw.mkdir(parents=True)
         for name in (name for name, _ in pb25.plan("demo", [4])):
@@ -328,9 +324,8 @@ class PB25Adversarial(unittest.TestCase):
         self.assertIn("docker", message.lower())
         self.assertNotIn("Traceback", message)
 
-    @unittest.expectedFailure
     def test_c03_hanging_docker_stops_the_campaign(self):
-        """Claim 3, BROKEN: `docker info` has no timeout, so a hung Docker hangs the campaign forever."""
+        """Claim 3 (fixed): `docker info` has no timeout, so a hung Docker hangs the campaign forever."""
         called = self.base / "docker.called"
         self.docker_stub(f"touch '{called}'; exec sleep 600")
         self.install_tree()
@@ -342,9 +337,8 @@ class PB25Adversarial(unittest.TestCase):
             self.fail(f"{DOCKER_PATIENCE} s after docker info hung, the campaign is still waiting")
         self.assertEqual((proc.returncode, self.started()), (1, []))
 
-    @unittest.expectedFailure
     def test_c03_docker_is_checked_again_after_the_host_wait(self):
-        """Claim 3, BROKEN: the check comes before wait_for_host, so Docker can change while the run waits for AC power."""
+        """Claim 3 (fixed): the check comes before wait_for_host, so Docker can change while the run waits for AC power."""
         waited = self.base / "waited"
         probe = (f"import json, pathlib\nwaited = pathlib.Path({str(waited)!r})\n"
                  f"if waited.exists():\n    print(json.dumps({{'ac_power': True, 'load1': 0}}))\nelse:\n    waited.touch()\n"
@@ -377,9 +371,8 @@ class PB25Adversarial(unittest.TestCase):
         self.assertEqual((status, self.started_names()), (1, names[:2]))
         self.assertIn("despite a valid record", message)
 
-    @unittest.expectedFailure
     def test_c04_invalid_record_with_exit_0_stops(self):
-        """Claim 4, BROKEN: an invalid record with pilot exit 0 is accepted as an ordinary invalid run (pilot.sh cannot do that)."""
+        """Claim 4 (fixed): an invalid record with pilot exit 0 is accepted as an ordinary invalid run (pilot.sh cannot do that)."""
         names = plan_names()
         status, message = self.run_main("--block", "4", env=self.hooks(hook(names[1], pre=[["invalid"]], status=0)))
         self.assertEqual(self.started_names(), names[:2], f"campaign went on through {len(self.started())} runs")
@@ -410,9 +403,8 @@ class PB25Adversarial(unittest.TestCase):
             with self.subTest(file=file, text=text):
                 self.corrupt_record(file, text)
 
-    @unittest.expectedFailure
     def test_c04_record_that_is_not_a_json_object_stops_with_a_message(self):
-        """Claim 4, BROKEN: env.json or checks.json holding [] or null raises AttributeError out of pb24.Records.read."""
+        """Claim 4 (fixed): env.json or checks.json holding [] or null raises AttributeError out of pb24.Records.read."""
         for file, text in itertools.product(("env.json", "checks.json"), ("[]", "null")):
             with self.subTest(file=file, text=text):
                 self.corrupt_record(file, text)
@@ -448,9 +440,8 @@ class PB25Adversarial(unittest.TestCase):
                 self.assertIn(status, codes, err)
                 self.assertEqual(self.started_names(), names[:1])
 
-    @unittest.expectedFailure
     def test_c05_invalid_list_survives_a_sigterm_between_runs(self):
-        """Claim 4 and 5, BROKEN: SIGTERM or SIGHUP between runs kills the driver by default, so the invalid-run list is lost."""
+        """Claim 4 and 5 (fixed): SIGTERM or SIGHUP between runs kills the driver by default, so the invalid-run list is lost."""
         self.install_tree()
         names = plan_names()
         self.docker_stub(f"[ $n = 2 ] && kill -TERM $PPID; echo '{pb25.DOCKER}'")
