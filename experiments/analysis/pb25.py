@@ -112,8 +112,8 @@ def stop(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def refuse_unsafe(records, runs):
-    """Read-only guards shared by the campaign and --dry-run."""
+def refuse_env():
+    """Guards that read only os.environ, so they can run before any child process starts."""
     fakes = [name for name in FAKED if name in os.environ]
     if fakes and os.environ.get(FAKES) != "1":
         raise ValueError(f"{', '.join(fakes)} set: a real campaign never uses fakes (tests set {FAKES}=1)")
@@ -121,6 +121,11 @@ def refuse_unsafe(records, runs):
     if inherited:
         raise ValueError(f"{', '.join(inherited)} set: a real campaign never inherits shell or Docker settings"
                          " that can change a run")
+
+
+def refuse_unsafe(records, runs):
+    """Read-only guards shared by the campaign and --dry-run."""
+    refuse_env()
     records.refuse_existing([name for name, _ in runs])
 
 
@@ -168,5 +173,9 @@ def main(argv=None, root=ROOT):
 
 if __name__ == "__main__":
     if not parse_args().dry_run:
+        try:
+            refuse_env()  # before lablock.hold starts bash, which would already source BASH_ENV
+        except ValueError as error:
+            sys.exit(f"pb25: {error}")
         lablock.hold("pb25")
     sys.exit(main())
