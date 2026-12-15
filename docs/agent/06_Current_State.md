@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-09 (PB-58 merged into `main`, EV-226)
+**Last updated:** 2026-12-15 (OQ-130 answered: capacity 29 stays for every worker, EV-227)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-58 is `done` and merged into `main` (EV-225, EV-226). Answer OQ-130 before PB-25, which is **not started**. PB-24 amendment is merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Push or merge only on the owner's word.
+**Next ready item:** PB-58 is `done` and merged into `main` (EV-225, EV-226). PB-25 is **not started** and needs the owner's approval; OQ-130 is answered (keep one capacity value, EV-227). For now Claude implements, not Codex or Antigravity (EV-227). PB-24 amendment is merged into `main` (EV-221): concurrent capacity 29, ignore-request-class 80, alpha 0.2 frozen (EV-219, EV-220); E04 offers 2,400 requests/s at 200 VUs (EV-213, EV-217). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -45,4 +45,3 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 | OQ-12 | Does the Azure for Students credit renew after 12 months? | Phase 3 | Assume no | open |
 | OQ-13 | Application Gateway v2 subnet NSG rule (GatewayManager 65200–65535) | Phase 3 | None; verify | open |
 | OQ-99 | A worker that is down when the proxy starts and first becomes ready later is treated as the startup join and joins at full weight; only a later recovery ramps. Should it ramp? | PB-28 | Keep: startup join at full weight (EV-133) | open |
-| OQ-130 | The `weak-a` frozen files apply concurrent capacity 29, measured on a full worker, to the half-CPU worker as well. Is one value acceptable for E05 and H1, or must it differ? | PB-25 | None; ask (EV-220) | open |
