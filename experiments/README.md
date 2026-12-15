@@ -207,6 +207,14 @@ run inputs. It refuses any planned name already used, and never resumes or
 reruns: rerun whole blocks with `--block` and a new prefix. Invalid runs are
 kept, listed at the end with their reasons, and give exit status 1.
 
+Every run uses `MIX=light`, `WEAK=none`, 200 VUs, a 30 s warm-up, 60 s measured,
+`MIN_SUCCESS=10000` and no faults, and sets each of these itself. Policies:
+`rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb`, `lrt-decay`. Config:
+`config/frozen/proxy.json`, and `proxy-lrt-decay.json` for `lrt-decay`. Rates
+(requests/s): blocks 1 to 3 run 3,100, 6,200, 9,300 and 12,400; blocks 4 and 5
+run 6,200 only. 6,200 is `E01`, the others `E02`. E02 shows the limit of the
+test setup, not of the workers (OQ-125).
+
 ## PB-50 passive-health selection
 
 The planner owns screening and selection run order; do not start either campaign until the planner asks.
