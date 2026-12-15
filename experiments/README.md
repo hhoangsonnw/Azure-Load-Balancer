@@ -196,6 +196,17 @@ The weak-worker pilot compared three methods for making worker1 weak under contr
 - `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
 - Make no performance claim.
 
+## PB-25 evaluation runs (E01 and E02)
+
+`python3 experiments/analysis/pb25.py run <prefix> [--block N ...] [--dry-run]`
+runs the 98 runs fixed in EV-229 through `pilot.sh`, into `results/raw` and
+`results/runs.csv`. `--dry-run` prints the commands and touches nothing. Policy
+order is shuffled per (block, rate) with the seed string `pb25-<block>-<rate>`;
+a run's `SEED` is its block number. It needs Docker at 8 CPUs and 8 GiB and clean
+run inputs. It refuses any planned name already used, and never resumes or
+reruns: rerun whole blocks with `--block` and a new prefix. Invalid runs are
+kept, listed at the end with their reasons, and give exit status 1.
+
 ## PB-50 passive-health selection
 
 The planner owns screening and selection run order; do not start either campaign until the planner asks.

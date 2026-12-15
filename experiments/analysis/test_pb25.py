@@ -1,0 +1,187 @@
+from collections import Counter
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import pb25
+from test_pb24 import HEADER, LOAD_KEYS, init_identity_repo
+
+# Stands in for experiments/pilot.sh: writes results where pilot.sh writes them for results/raw.
+FAKE_PILOT = """
+import csv, json, os, subprocess, sys
+from pathlib import Path
+name, env = sys.argv[1], os.environ
+with open("calls.jsonl", "a") as log:
+    log.write(json.dumps([name, dict(env)]) + "\\n")
+if status := int(env.get("FAKE_EXIT", "0")):
+    sys.exit(status)
+valid = env.get("FAKE_INVALID", "none") not in name
+commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+folder = Path(env["RESULTS"]) / name
+folder.mkdir(parents=True)
+load = {key: int(env[var]) if var in ("RATE", "VUS", "SEED", "MIN_SUCCESS") else env[var]
+        for var, key in json.loads(env["FAKE_LOAD_KEYS"]).items()}
+(folder / "env.json").write_text(json.dumps(
+    {"name": name, "git_commit": commit, "config_hash": "hash", "scenario": env["SCENARIO"], "load": load}))
+(folder / "checks.json").write_text(json.dumps({"run_valid": valid}))
+header = env["FAKE_HEADER"].split()
+row = dict.fromkeys(header, "not_applicable")
+row.update(run_id=name, scenario=env["SCENARIO"], seed=env["SEED"], policy=env["POLICY"], offered_rps=env["RATE"],
+           run_valid=str(valid).lower(), git_commit=commit, config_hash="hash")
+if not valid:
+    row["invalid_reason"] = "k6 exit code 99"
+path = Path("results/runs.csv")
+new = not path.exists()
+with path.open("a", newline="") as stream:
+    writer = csv.DictWriter(stream, header)
+    if new:
+        writer.writeheader()
+    writer.writerow(row)
+sys.exit(0 if valid else 1)
+"""
+
+
+class PB25Tests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.root = base / "repo"
+        self.root.mkdir()
+        init_identity_repo(self.root)
+        pilot = base / "pilot.py"
+        pilot.write_text(FAKE_PILOT)
+        self.docker = base / "docker"
+        self.fake_docker(pb25.DOCKER)
+        probe = [sys.executable, "-c", 'print(\'{"ac_power": true, "load1": 0}\')']
+        environment = patch.dict(os.environ, {
+            "PILOT_COMMAND": shlex.join([sys.executable, str(pilot)]), "HOST_PROBE": shlex.join(probe),
+            "PATH": f"{base}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_LOAD_KEYS": json.dumps(LOAD_KEYS), "FAKE_HEADER": " ".join(HEADER),
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def fake_docker(self, output):
+        self.docker.write_text(f"#!/bin/sh\necho '{output}'\n")
+        self.docker.chmod(0o755)
+
+    def run_block(self, *extra):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            status = pb25.main(["run", "demo", "--block", "4", *extra], root=self.root)
+        return status, stderr.getvalue()
+
+    def calls(self):
+        log = self.root / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_plan_counts_order_and_fixed_values(self):
+        runs = pb25.plan("demo")
+        envs = [env for _, env in runs]
+        self.assertEqual(len(runs), 98)
+        self.assertEqual(len({name for name, _ in runs}), 98)
+        self.assertEqual(Counter(env["SCENARIO"] for env in envs), {"E01": 35, "E02": 63})
+        self.assertEqual(Counter(env["RATE"] for env in envs), {"3100": 21, "6200": 35, "9300": 21, "12400": 21})
+        self.assertEqual(Counter(env["POLICY"] for env in envs), dict.fromkeys(pb25.POLICIES, 14))
+        self.assertEqual(Counter(env["SEED"] for env in envs), {"1": 28, "2": 28, "3": 28, "4": 7, "5": 7})
+        steps = list(dict.fromkeys((int(env["SEED"]), int(env["RATE"])) for env in envs))
+        self.assertEqual(steps, [(block, rate) for block in (1, 2, 3) for rate in (3100, 6200, 9300, 12400)]
+                         + [(4, 6200), (5, 6200)])
+        for name, env in runs:
+            scenario = "E01" if env["RATE"] == "6200" else "E02"
+            self.assertEqual(env["SCENARIO"], scenario)
+            self.assertEqual(name, f"demo-{scenario.lower()}-{env['RATE']}-{env['POLICY']}-b{env['SEED']}")
+            self.assertRegex(name, r"^[a-z0-9][a-z0-9-]*$")
+            config = "proxy-lrt-decay.json" if env["POLICY"] == "lrt-decay" else "proxy.json"
+            self.assertEqual(env["PROXY_CONFIG"], f"config/frozen/{config}")
+            self.assertTrue((pb25.ROOT / env["PROXY_CONFIG"]).is_file())
+            self.assertEqual(
+                [env[key] for key in ("MIX", "TARGET", "WEAK", "VUS", "WARMUP", "DURATION", "RESULTS",
+                                      "MIN_SUCCESS", "FAULTS", "WORKER_CONFIG")],
+                ["light", "http://proxy:8080", "none", "200", "30s", "60s", "results/raw", "10000", "",
+                 "config/worker.json"])
+        self.assertEqual(runs, pb25.plan("demo"))
+        self.assertEqual(pb25.plan("demo", [5, 2, 2]), [run for run in runs if run[1]["SEED"] in ("2", "5")])
+        # Pins the fixed seed: a different shuffle is a different experiment.
+        self.assertEqual([env["POLICY"] for env in envs[:7]], ["lrt", "rr", "lr", "p2c", "wrr", "lrt-decay", "halb"])
+        self.assertGreater(len({tuple(env["POLICY"] for env in envs[i:i + 7]) for i in range(0, 98, 7)}), 10)
+
+    def test_repeated_block_flags_add_up(self):
+        self.assertEqual(pb25.parse_args(["run", "x", "--block", "2", "--block", "4"]).block, [2, 4])
+
+    def test_dry_run_prints_the_same_98_commands_and_touches_nothing(self):
+        def dry_run(hash_seed):
+            return subprocess.check_output(
+                [sys.executable, pb25.__file__, "run", "demo", "--dry-run"], text=True,
+                env=dict(os.environ, PYTHONHASHSEED=hash_seed, PYTHONDONTWRITEBYTECODE="1", HOME=str(self.root)))
+
+        output = dry_run("1")
+        self.assertEqual(len(output.splitlines()), 98)
+        self.assertEqual(output, dry_run("2"))
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), [".git"])
+
+    def test_campaign_ignores_inherited_settings(self):
+        with patch.dict(os.environ, FAULTS="x", MIN_SUCCESS="0", VUS="5", SCENARIO="pilot", RESULTS="results/pilot",
+                        PROXY_CONFIG="config/proxy.compose.json", ASSIGNMENT_LOG="true"):
+            self.assertEqual(self.run_block(), (0, ""))
+        planned = pb25.plan("demo", [4])
+        self.assertEqual([name for name, _ in self.calls()], [name for name, _ in planned])
+        for (_, seen), (_, env) in zip(self.calls(), planned):
+            self.assertEqual({key: seen[key] for key in env}, env)
+
+    def test_existing_name_is_refused_before_any_run(self):
+        last = pb25.plan("demo", [4])[-1][0]
+        (self.root / "results/raw" / last).mkdir(parents=True)
+        status, message = self.run_block()
+        self.assertEqual((status, self.calls()), (1, []))
+        self.assertIn(f"refusing existing run {last}", message)
+        (self.root / "results/raw" / last).rmdir()
+        row = dict.fromkeys(HEADER, "not_applicable")
+        row["run_id"] = last
+        (self.root / "results/runs.csv").write_text(f"{','.join(HEADER)}\n{','.join(row.values())}\n")
+        status, message = self.run_block()
+        self.assertEqual((status, self.calls()), (1, []))
+        self.assertIn(f"refusing existing run {last}", message)
+
+    def test_docker_mismatch_stops_before_the_run(self):
+        self.fake_docker("6 4108865536")
+        status, message = self.run_block()
+        self.assertEqual((status, self.calls()), (1, []))
+        self.assertIn("6 4108865536", message)
+        self.assertIn(pb25.DOCKER, message)
+
+    def test_dirty_run_inputs_stop_before_any_run(self):
+        (self.root / "experiments").mkdir()
+        (self.root / "experiments/untracked").touch()
+        status, message = self.run_block()
+        self.assertEqual((status, self.calls()), (1, []))
+        self.assertIn("clean run inputs", message)
+
+    def test_invalid_run_continues_and_exits_1(self):
+        with patch.dict(os.environ, FAKE_INVALID="-rr-"):
+            status, message = self.run_block()
+        self.assertEqual((status, len(self.calls())), (1, 7))
+        self.assertIn("demo-e01-6200-rr-b4: k6 exit code 99", message)
+
+    def test_signal_status_stops_the_campaign(self):
+        with patch.dict(os.environ, FAKE_EXIT="143"), self.assertRaises(SystemExit) as stopped:
+            self.run_block()
+        self.assertEqual((stopped.exception.code, len(self.calls())), (143, 1))
+
+    def test_interrupt_stops_the_campaign(self):
+        with patch.object(pb25.pb24, "wait_for_pilot", return_value=(130, pb25.pb24.signal.SIGINT)) as pilot:
+            status, _ = self.run_block()
+        self.assertEqual((status, pilot.call_count), (130, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
