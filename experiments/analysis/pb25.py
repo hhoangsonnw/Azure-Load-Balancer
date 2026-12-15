@@ -1,9 +1,13 @@
 """Run the PB-25 evaluation runs for E01 and E02 (plan fixed in EV-229)."""
 import argparse
+import json
+import os
 from pathlib import Path
 import random
+import signal
 import subprocess
 import sys
+from unittest.mock import patch
 
 import lablock
 import pb24
@@ -17,6 +21,10 @@ E01_RATE = 6200
 RATES = (3100, E01_RATE, 9300, 12400)  # blocks 1-3; blocks 4-5 run only E01_RATE
 # Docker's NCPU and MemTotal in every recorded calibration run.
 DOCKER = "8 8217731072"
+DOCKER_TIMEOUT = 10  # seconds
+# pilot.sh and the AC-power check may be replaced by fakes only when this variable is 1 (test_pb25.py sets it).
+FAKES = "PB25_TEST_FAKES"
+FAKED = ("PILOT_COMMAND", "HOST_PROBE")
 
 
 def plan(prefix, blocks=BLOCKS):
@@ -42,6 +50,7 @@ class Records(pb24.Records):
     def __init__(self, root):
         super().__init__(root)
         self.results = root / RESULTS
+        self.invalid = []
 
     def rows(self):
         try:
@@ -49,28 +58,69 @@ class Records(pb24.Records):
         except FileNotFoundError:
             return []
 
+    def existing_run(self, names, climbs=(), *, attempt_count=3):
+        # Also any leftover entry that starts with the run name and a dot, such as <name>.driver.log.
+        stems = {path.name.partition(".")[0] for path in self.results.iterdir()} if self.results.is_dir() else set()
+        return super().existing_run(names, climbs, attempt_count=attempt_count) or next(
+            (f"run {name}" for name in names if name in stems), None)
+
+    def read(self, name, planned=None, **kwargs):
+        for file in ("env.json", "checks.json"):  # a missing file or CSV row is reported by super().read
+            path = self.results / name / file
+            if path.is_file() and not isinstance(json.loads(path.read_text()), dict):
+                raise ValueError(f"{name}: {file} is not a JSON object")
+        return super().read(name, planned, **kwargs)
+
+    def pilot(self, name, env):
+        # Docker is checked after the wait for the host, the last step before pilot.sh starts.
+        wait, launch, codes = pb24.wait_for_host, pb24.wait_for_pilot, []
+
+        def launched(*args, **kwargs):
+            codes.append(launch(*args, **kwargs))
+            return codes[-1]
+
+        with patch.object(pb24, "wait_for_host", lambda: (wait(), check_docker(name))), \
+                patch.object(pb24, "wait_for_pilot", launched):
+            run = super().pilot(name, env)
+        if not run.valid:
+            self.invalid.append(f"{name}: {run.invalid_reason}")
+            if codes[0][0] == 0:  # pilot.sh exits 1 for an invalid run
+                raise ValueError(f"{name}: pilot exited 0 despite an invalid record")
+        return run
+
 
 def check_docker(name):
-    found = subprocess.check_output(["docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}"], text=True).strip()
+    try:
+        found = subprocess.check_output(["docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}"], text=True,
+                                        timeout=DOCKER_TIMEOUT).strip()
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"stopped before {name}: docker info did not answer in {DOCKER_TIMEOUT} s") from None
     if found != DOCKER:
         raise ValueError(f"stopped before {name}: Docker reports NCPU and MemTotal '{found}', need '{DOCKER}'"
                          " (8 CPUs, 8 GiB)")
 
 
+def stop(signum, frame):
+    raise SystemExit(128 + signum)
+
+
 def campaign(records, runs):
+    fakes = [name for name in FAKED if name in os.environ]
+    if fakes and os.environ.get(FAKES) != "1":
+        raise ValueError(f"{', '.join(fakes)} set: a real campaign never uses fakes (tests set {FAKES}=1)")
     records.refuse_existing([name for name, _ in runs])
     records.commit = pb24.clean_commit(records.root)
-    invalid = []
+    # SIGINT already raises KeyboardInterrupt; during a pilot, wait_for_pilot handles all three.
+    previous = {signum: signal.signal(signum, stop) for signum in (signal.SIGTERM, signal.SIGHUP)}
     try:
         for name, env in runs:
-            check_docker(name)
-            run = records.pilot(name, env)
-            if not run.valid:
-                invalid.append(f"{name}: {run.invalid_reason}")
+            records.pilot(name, env)
     finally:
-        if invalid:
-            print("invalid runs:", *invalid, sep="\n", file=sys.stderr, flush=True)
-    return 1 if invalid else 0
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        if records.invalid:
+            print("invalid runs:", *records.invalid, sep="\n", file=sys.stderr, flush=True)
+    return 1 if records.invalid else 0
 
 
 def parse_args(argv=None):
