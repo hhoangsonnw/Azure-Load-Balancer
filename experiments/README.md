@@ -196,6 +196,31 @@ The weak-worker pilot compared three methods for making worker1 weak under contr
 - `cpu_sd` is not measured yet (`unavailable` in `runs.csv`, pending backend CPU telemetry).
 - Make no performance claim.
 
+## PB-25 evaluation runs (E01 and E02)
+
+`python3 experiments/analysis/pb25.py run <prefix> [--block N ...] [--dry-run]`
+runs the 98 runs fixed in EV-229 through `pilot.sh`, into `results/raw` and
+`results/runs.csv`. `--dry-run` prints the commands and touches nothing. Policy
+order is shuffled per (block, rate) with the seed string `pb25-<block>-<rate>`;
+a run's `SEED` is its block number. It needs Docker at 8 CPUs and 8 GiB and clean
+run inputs. It refuses any planned name already used, inherited shell or Docker
+settings (`BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*`,
+`DOCKER_DEFAULT_PLATFORM`) and a run whose `env.json` does not record 8 CPUs and
+8 GiB; `--dry-run` applies the same refusals. A campaign that stops is not
+resumed and its partial results stay. A whole block is rerun with `--block` and
+a new prefix only under amendment section E (measurement invalid), and the
+owner decides. Analysis groups by run-name prefix, scenario, policy and seed,
+so a rerun block must not be pooled with the stopped one. Invalid runs are
+kept, listed at the end with their reasons, and give exit status 1.
+
+Every run uses `MIX=light`, `WEAK=none`, 200 VUs, a 30 s warm-up, 60 s measured,
+`MIN_SUCCESS=10000` and no faults, and sets each of these itself. Policies:
+`rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb`, `lrt-decay`. Config:
+`config/frozen/proxy.json`, and `proxy-lrt-decay.json` for `lrt-decay`. Rates
+(requests/s): blocks 1 to 3 run 3,100, 6,200, 9,300 and 12,400; blocks 4 and 5
+run 6,200 only. 6,200 is `E01`, the others `E02`. E02 shows the limit of the
+test setup, not of the workers (OQ-125).
+
 ## PB-50 passive-health selection
 
 The planner owns screening and selection run order; do not start either campaign until the planner asks.
