@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-15 (PB-25 run driver built and reviewed, EV-230; no evaluation run yet)
+**Last updated:** 2026-12-15 (PB-25 run driver built and reviewed, EV-230; Docker value accepted, EV-232; no evaluation run yet)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-25 is `doing` on branch `pb-25-e01-e02`: the E01 and E02 run driver is built, tested and reviewed PASS (EV-230), the run plan is EV-229. **No evaluation run has been made.** Before the 98-run campaign (about 3.5 h, `caffeinate -is`, AC power, lid open, load below 6): the owner sets Docker Desktop to 8 CPUs and 8 GiB (it is at 6 and about 3.8 GiB), and says go. Push or merge only on the owner's word.
+**Next ready item:** PB-25 is `doing` on branch `pb-25-e01-e02`: the E01 and E02 run driver is built, tested and reviewed PASS (EV-230), the run plan is EV-229. **No evaluation run has been made.** Before the 98-run campaign (about 3.5 h, `caffeinate -is`, AC power, lid open, load below 6): Docker is now at 8 CPUs and 8,322,383,872 bytes, accepted by the owner (EV-232); the owner says go. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
