@@ -19,8 +19,9 @@ POLICIES = ("rr", "wrr", "lr", "lrt", "p2c", "halb", "lrt-decay")
 BLOCKS = (1, 2, 3, 4, 5)
 E01_RATE = 6200
 RATES = (3100, E01_RATE, 9300, 12400)  # blocks 1-3; blocks 4-5 run only E01_RATE
-# Docker's NCPU and MemTotal in every recorded calibration run.
-DOCKER = "8 8217731072"
+# Docker's NCPU and MemTotal. 8217731072 was the value of the calibration runs; 8322383872 is the value the owner
+# accepted for E01 and E02 after a Docker reset (EV-232).
+DOCKER = "8 8322383872"
 NCPU, MEM_TOTAL = map(int, DOCKER.split())
 DOCKER_TIMEOUT = 10  # seconds
 # pilot.sh and the AC-power check may be replaced by fakes only when this variable is 1 (test_pb25.py sets it).
