@@ -33,7 +33,7 @@ load = {key: int(env[var]) if var in ("RATE", "VUS", "SEED", "MIN_SUCCESS") else
         for var, key in json.loads(env["FAKE_LOAD_KEYS"]).items()}
 (folder / "env.json").write_text(json.dumps(
     {"name": name, "git_commit": commit, "config_hash": "hash", "scenario": env["SCENARIO"], "load": load,
-     "docker": json.loads(env.get("FAKE_DOCKER_" + name, env.get("FAKE_DOCKER", '{"ncpu": 8, "mem_total_bytes": 8217731072}')))}))
+     "docker": json.loads(env.get("FAKE_DOCKER_" + name, env.get("FAKE_DOCKER", '{"ncpu": 8, "mem_total_bytes": 8322383872}')))}))
 (folder / "checks.json").write_text(json.dumps({"run_valid": valid}))
 header = env["FAKE_HEADER"].split()
 row = dict.fromkeys(header, "not_applicable")
@@ -161,7 +161,8 @@ class PB25Tests(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in self.root.iterdir()), [".git", "results"])
 
     def test_wrong_docker_in_the_record_stops_the_campaign(self):
-        for recorded in ('{"ncpu": 6, "mem_total_bytes": 8217731072}', '{"ncpu": 8, "mem_total_bytes": 4108865536}',
+        for recorded in ('{"ncpu": 6, "mem_total_bytes": 8322383872}', '{"ncpu": 8, "mem_total_bytes": 8217731072}',  # the old value is refused
+                         '{"ncpu": 8, "mem_total_bytes": 4108865536}',
                          "null", "{}", "[]"):
             with self.subTest(recorded=recorded), patch.dict(os.environ, FAKE_DOCKER=recorded):
                 shutil.rmtree(self.root / "results", ignore_errors=True)
@@ -172,7 +173,7 @@ class PB25Tests(unittest.TestCase):
 
     def test_docker_check_runs_on_invalid_runs_and_earlier_invalid_runs_are_still_listed(self):
         names = [name for name, _ in pb25.plan("demo", [4])]
-        wrong = '{"ncpu": 6, "mem_total_bytes": 8217731072}'
+        wrong = '{"ncpu": 6, "mem_total_bytes": 8322383872}'
         # Run 1 is invalid and kept; run 2 records the wrong Docker: the campaign stops, the finally block still lists run 1.
         with patch.dict(os.environ, {"FAKE_INVALID": names[0], f"FAKE_DOCKER_{names[1]}": wrong}):
             status, message = self.run_block()
