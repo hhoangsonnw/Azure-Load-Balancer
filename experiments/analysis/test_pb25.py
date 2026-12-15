@@ -115,6 +115,9 @@ class PB25Tests(unittest.TestCase):
         self.assertEqual([env["POLICY"] for env in envs[:7]], ["lrt", "rr", "lr", "p2c", "wrr", "lrt-decay", "halb"])
         self.assertGreater(len({tuple(env["POLICY"] for env in envs[i:i + 7]) for i in range(0, 98, 7)}), 10)
 
+    def test_repeated_block_flags_add_up(self):
+        self.assertEqual(pb25.parse_args(["run", "x", "--block", "2", "--block", "4"]).block, [2, 4])
+
     def test_dry_run_prints_the_same_98_commands_and_touches_nothing(self):
         def dry_run(hash_seed):
             return subprocess.check_output(

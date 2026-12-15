@@ -77,14 +77,14 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_subparsers(dest="command", required=True).add_parser("run")
     command.add_argument("prefix", type=pb24.identifier)
-    command.add_argument("--block", type=int, nargs="+", choices=BLOCKS, default=BLOCKS)
+    command.add_argument("--block", type=int, nargs="+", action="extend", choices=BLOCKS)
     command.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
 
 
 def main(argv=None, root=ROOT):
     args = parse_args(argv)
-    runs = plan(args.prefix, args.block)
+    runs = plan(args.prefix, args.block or BLOCKS)
     if args.dry_run:
         for name, env in runs:
             pb24.print_pilot(name, env)
