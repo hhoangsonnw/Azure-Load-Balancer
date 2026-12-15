@@ -241,5 +241,29 @@ class PB25Tests(unittest.TestCase):
         self.assertEqual((status, pilot.call_count), (130, 1))
 
 
+class RefusalBeforeChildTests(unittest.TestCase):
+    def test_inherited_settings_and_fakes_are_refused_before_bash_or_the_lock(self):
+        """AC-28, NFR-01, NFR-02: the refusal comes before lablock.hold starts bash, go or docker."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            marker = base / "marker"
+            (base / "bashenv").write_text(f"touch '{marker}'\n")
+            (base / "docker").write_text("#!/bin/sh\ntouch '%s'\nexit 1\n" % marker)
+            (base / "docker").chmod(0o755)
+            home = base / "home"
+            home.mkdir()
+            clean = {k: v for k, v in os.environ.items() if k not in pb25.FAKED + pb25.INHERITED + (pb25.FAKES,)}
+            clean.update(HOME=str(home), PATH=f"{base}{os.pathsep}{clean['PATH']}")
+            for name, value in (("BASH_ENV", str(base / "bashenv")), ("SHELLOPTS", "xtrace"), ("PILOT_COMMAND", "true")):
+                with self.subTest(name=name):
+                    result = subprocess.run([sys.executable, pb25.__file__, "run", "demo"], env={**clean, name: value},
+                                            capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertTrue(result.stderr.startswith("pb25: "), result.stderr)
+                    self.assertIn(name, result.stderr)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(list(home.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()
