@@ -33,7 +33,7 @@ load = {key: int(env[var]) if var in ("RATE", "VUS", "SEED", "MIN_SUCCESS") else
         for var, key in json.loads(env["FAKE_LOAD_KEYS"]).items()}
 (folder / "env.json").write_text(json.dumps(
     {"name": name, "git_commit": commit, "config_hash": "hash", "scenario": env["SCENARIO"], "load": load,
-     "docker": json.loads(env.get("FAKE_DOCKER", '{"ncpu": 8, "mem_total_bytes": 8217731072}'))}))
+     "docker": json.loads(env.get("FAKE_DOCKER_" + name, env.get("FAKE_DOCKER", '{"ncpu": 8, "mem_total_bytes": 8217731072}')))}))
 (folder / "checks.json").write_text(json.dumps({"run_valid": valid}))
 header = env["FAKE_HEADER"].split()
 row = dict.fromkeys(header, "not_applicable")
@@ -169,6 +169,23 @@ class PB25Tests(unittest.TestCase):
                 status, message = self.run_block()
                 self.assertEqual((status, len(self.calls())), (1, 1))
                 self.assertIn("env.json docker is", message)
+
+    def test_docker_check_runs_on_invalid_runs_and_earlier_invalid_runs_are_still_listed(self):
+        names = [name for name, _ in pb25.plan("demo", [4])]
+        wrong = '{"ncpu": 6, "mem_total_bytes": 8217731072}'
+        # Run 1 is invalid and kept; run 2 records the wrong Docker: the campaign stops, the finally block still lists run 1.
+        with patch.dict(os.environ, {"FAKE_INVALID": names[0], f"FAKE_DOCKER_{names[1]}": wrong}):
+            status, message = self.run_block()
+        self.assertEqual((status, [name for name, _ in self.calls()]), (1, names[:2]))
+        self.assertIn(f"invalid runs:\n{names[0]}: k6 exit code 99\n", message)
+        self.assertIn(f"pb25: {names[1]}: env.json docker is", message)
+        # Records.read checks Docker on an invalid run too: it stops with the Docker message, and the run is not listed.
+        shutil.rmtree(self.root / "results")
+        (self.root / "calls.jsonl").unlink()
+        with patch.dict(os.environ, {"FAKE_INVALID": names[0], f"FAKE_DOCKER_{names[0]}": wrong}):
+            status, message = self.run_block()
+        self.assertEqual((status, [name for name, _ in self.calls()]), (1, names[:1]))
+        self.assertIn(f"pb25: {names[0]}: env.json docker is", message)
 
     def test_campaign_ignores_inherited_settings(self):
         with patch.dict(os.environ, FAULTS="x", MIN_SUCCESS="0", VUS="5", SCENARIO="pilot", RESULTS="results/pilot",
