@@ -126,6 +126,8 @@ def h1(runs, suffix):
 
 
 def report(prefixes, plan, results):
+    if len(set(prefixes)) != len(prefixes):
+        raise ValueError("a prefix is given twice: its runs would be counted twice")
     problems, runs = [], []
     for prefix in prefixes:
         runs += collect(prefix, results, planned(plan, results), problems)

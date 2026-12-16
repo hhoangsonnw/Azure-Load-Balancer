@@ -156,6 +156,15 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.report()[0], 1)
         self.assertIn("MISMATCH", self.report()[1])
 
+    def test_a_prefix_given_twice_is_refused(self):
+        write_runs(self.results, "demo", [1])
+        with self.assertRaisesRegex(ValueError, "given twice"):
+            self.report("demo", "demo")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(pb27.main(["report", "demo", "demo", "--results", str(self.results)]), 1)
+        self.assertIn("pb27: a prefix is given twice", err.getvalue())
+
     def test_main_reports_through_the_plan_of_the_driver(self):
         write_runs(self.results, "demo", [1])
         out = io.StringIO()

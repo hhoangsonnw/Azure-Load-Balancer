@@ -268,7 +268,8 @@ blocks 1 to 5 each run the seven policies once, in an order shuffled with the se
 `--passive-off` plans only HALB and Least Requests, config
 `config/frozen/proxy-weak-a-passive-off.json`, names `<prefix>-e05-2940-<policy>-off-b<block>`
 (shuffle seed `pb27-off-<block>`). Make them only when the report shows an `ejected` event
-in a HALB or Least Requests primary run (AC-29, EV-67), with the same prefix.
+in a HALB or Least Requests primary run (AC-29, EV-67), with the same prefix. Run `report` first:
+`run --passive-off` does not check for an ejection or for the primary runs itself.
 
 `python3 experiments/analysis/pb27.py report <prefix>... [--results DIR]` reads the
 finished runs and writes nothing (exit 1 on a record problem or an order mismatch). It
