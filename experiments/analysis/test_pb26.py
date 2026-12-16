@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 import shlex
 import subprocess
 import sys
@@ -66,6 +67,10 @@ class PlanTests(unittest.TestCase):
     def test_order_does_not_depend_on_the_selected_blocks(self):
         runs = pb26.plan("demo")
         self.assertEqual(pb26.plan("demo", [5, 2, 2]), [run for run in runs if run[0].endswith(("-b2", "-b5"))])
+        # EV-240: the order of each (scenario, block) is the shuffle of the policies seeded with this string.
+        expected = list(pb26.POLICIES)
+        random.Random("pb26-e03-1").shuffle(expected)
+        self.assertEqual([env["POLICY"] for _, env in runs[:7]], expected)
         # Pins the shuffle: a different order is a different experiment.
         self.assertEqual([env["POLICY"] for _, env in runs[:14]],
                          ["lrt", "halb", "wrr", "p2c", "lr", "rr", "lrt-decay", "rr", "lr", "p2c", "lrt-decay", "wrr", "halb", "lrt"])
@@ -154,6 +159,30 @@ class CampaignTests(unittest.TestCase):
             self.assertIn("PILOT_COMMAND", self.run_block("--dry-run")[1])
         with patch.dict(os.environ, BASH_ENV="x"):
             self.assertIn("BASH_ENV", self.run_block("--dry-run")[1])
+
+
+class RefusalBeforeChildTests(unittest.TestCase):
+    def test_inherited_settings_and_fakes_are_refused_before_bash_or_the_lock(self):
+        """AC-28, NFR-01: pb26.py as a script refuses them before lablock.hold starts bash, go or docker."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            marker = base / "marker"
+            (base / "bashenv").write_text(f"touch '{marker}'\n")
+            (base / "docker").write_text("#!/bin/sh\ntouch '%s'\nexit 1\n" % marker)
+            (base / "docker").chmod(0o755)
+            home = base / "home"
+            home.mkdir()
+            clean = {k: v for k, v in os.environ.items() if k not in pb25.FAKED + pb25.INHERITED + (pb25.FAKES,)}
+            clean.update(HOME=str(home), PATH=f"{base}{os.pathsep}{clean['PATH']}")
+            for name, value in (("BASH_ENV", str(base / "bashenv")), ("SHELLOPTS", "xtrace"), ("PILOT_COMMAND", "true")):
+                with self.subTest(name=name):
+                    result = subprocess.run([sys.executable, pb26.__file__, "run", "demo"], env={**clean, name: value},
+                                            capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertTrue(result.stderr.startswith("pb26: "), result.stderr)
+                    self.assertIn(name, result.stderr)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(list(home.iterdir()), [])
 
 
 if __name__ == "__main__":
