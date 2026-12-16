@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-16 (PB-25 done: E01 and E02 run, report command, EV-229 to EV-239; branch `pb-25-report` awaits the owner's review and merge)
+**Last updated:** 2026-12-16 (PB-26 build stage done on branch `pb-26-e03-e04`, EV-240, EV-241; the 70-run campaign has not run, the owner's go is needed)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-26 (E03 spike and E04 mixed work; `depends on` PB-24, done), after the owner reviews and merges PB-25 (branch `pb-25-report`, carries the run driver work of `pb-25-e01-e02` already on `main`). PB-25 results: EV-239 (headline E01 6,200: 33 of 35 valid; two result sets `pb25eval1` and `pb25eval2`, never pooled). Push or merge only on the owner's word.
+**Next ready item:** PB-26 stays `doing`: code, tests and review are done (EV-241); next is the E03 and E04 campaign, `python3 experiments/analysis/pb26.py run <prefix>` (70 runs, about 4 hours by PB-25's pace; result sets never pooled), then `report`, the EV entry and the Done steps. Needs the owner's go and Docker at 8 CPUs and 8,322,383,872 bytes (EV-232). PB-25 is merged into `main` (`93aba01`); nothing is pushed. Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
