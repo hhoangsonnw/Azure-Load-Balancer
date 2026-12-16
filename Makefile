@@ -20,6 +20,7 @@ test:
 	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26.py
 	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_pilot.py
 	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_report.py
+	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_adversarial.py
 
 test-integration:
 	go test -tags integration -count=1 -run TestStoppedWorkerExcluded -v .
