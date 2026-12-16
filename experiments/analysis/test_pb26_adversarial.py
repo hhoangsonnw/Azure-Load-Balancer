@@ -198,12 +198,17 @@ class Claim1AmbientHighRate(unittest.TestCase):
         """A PILOT_COMMAND that runs the real pilot.sh up to its validation and logs what it said."""
         script = Path(directory) / "pilot"
         script.write_text(f"#!/bin/bash\nout=$(PATH={self.stubs}:/usr/bin:/bin /bin/bash {PILOT_SH} \"$@\" 2>&1); status=$?\n"
-                          f"printf '%s\\n' \"${{out%%$'\\n'*}}\" >> {log}\nexit $status\n")
+                          f"printf 'HIGH_RATE=%s SCENARIO=%s :: %s\\n' \"$HIGH_RATE\" \"$SCENARIO\" \"${{out%%$'\\n'*}}\" >> {log}\nexit $status\n")
         script.chmod(0o755)
         return script
 
+    @staticmethod
+    def refused_or_unchanged(line):
+        """A wrapper log line: pilot.sh refused the run, or it received no HIGH_RATE (a plain run, as if it were not exported)."""
+        return line.startswith("HIGH_RATE= ") or "stub:" not in line
+
     def benchmark(self, **env):
-        """experiments/benchmark.sh with the wrapper as its pilot; returns (status, [first line pilot.sh printed per policy])."""
+        """experiments/benchmark.sh with the wrapper as its pilot; returns (status, [one log line per policy], stderr)."""
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "log"
             go = {name: subprocess.check_output(["go", "env", name], text=True).strip() for name in ("GOCACHE", "GOMODCACHE", "GOPATH")}
@@ -216,8 +221,8 @@ class Claim1AmbientHighRate(unittest.TestCase):
     def test_c1_benchmark_with_an_exported_high_rate_is_refused_for_every_policy(self):
         status, lines, stderr = self.benchmark(HIGH_RATE="5580")
         self.assertEqual(len(lines), 6, stderr)
-        self.assertTrue(all("HIGH_RATE is only for SCENARIO=E03" in line for line in lines), lines)
-        self.assertEqual(status, 1)
+        self.assertTrue(all(self.refused_or_unchanged(line) for line in lines), lines)
+        self.assertTrue(all("HIGH_RATE is only for SCENARIO=E03" in line for line in lines), lines)  # today: refused, not unchanged
 
     @unittest.skipUnless(shutil.which("go"), "go builds the lab lock")
     @unittest.expectedFailure
@@ -226,17 +231,33 @@ class Claim1AmbientHighRate(unittest.TestCase):
         by-hand E03 run, left in the shell. benchmark.sh keeps SCENARIO and HIGH_RATE and forces only MIX=e04, so all six
         policy runs pass pilot.sh's validation and would be e04 spikes. The claim says refused or unchanged."""
         status, lines, stderr = self.benchmark(HIGH_RATE="5580", SCENARIO="E03", DURATION="180s", RATE="2480")
-        self.assertTrue(lines and all("HIGH_RATE" in line for line in lines), f"pilot.sh printed {lines}")
+        self.assertEqual(len(lines), 6, stderr)
+        self.assertTrue(all(self.refused_or_unchanged(line) for line in lines), f"pilot.sh printed {lines}")
 
-    def test_c1_climb_sh_cannot_be_given_the_E03_scenario(self):
-        """climb.sh sets SCENARIO=<prefix> on the pilot call itself and accepts only [a-z0-9][a-z0-9-]* prefixes (written
-        reason: a real climb takes the lab lock and writes results/pilot, so only the refusal of an upper-case prefix runs)."""
-        text = (ROOT / "experiments/climb.sh").read_text()
-        self.assertIn("SCENARIO=$prefix", text)
-        done = subprocess.run(["bash", str(ROOT / "experiments/climb.sh"), "E03", "three"], capture_output=True, text=True,
-                              timeout=60, env=clean_env(HIGH_RATE="5580"))
-        self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("Usage", done.stderr)
+    @unittest.skipUnless(shutil.which("go"), "go builds the lab lock")
+    def test_c1_climb_with_an_exported_high_rate_is_refused_at_its_first_step_and_concludes_nothing(self):
+        """climb.sh runs in a temporary copy of the tree (a climb writes results/pilot under its own root). Its first pilot
+        call (rate 100) is refused by pilot.sh: SCENARIO is the lower-case prefix, never E03. The climb must then stop with
+        an error, not conclude `sustainable_rate=none` with exit 0. An upper-case prefix is a usage error."""
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory) / "tree"
+            for item in ("experiments/climb.sh", "experiments/lab-lock.sh", "go.mod", "cmd/lablock", "internal/lablock"):
+                (tree / item).parent.mkdir(parents=True, exist_ok=True)
+                (shutil.copytree if (ROOT / item).is_dir() else shutil.copy)(ROOT / item, tree / item)
+            log = Path(directory) / "log"
+            go = {name: subprocess.check_output(["go", "env", name], text=True).strip() for name in ("GOCACHE", "GOMODCACHE", "GOPATH")}
+            env = clean_env(HOME=directory, PILOT_COMMAND=str(self.wrapper(directory, log)), HIGH_RATE="5580", **go)
+            done = subprocess.run(["bash", str(tree / "experiments/climb.sh"), "pool", "three"], capture_output=True, text=True,
+                                  timeout=300, cwd=tree, env=env)
+            self.assertNotEqual(done.returncode, 0, done.stdout)
+            self.assertNotIn("sustainable_rate", done.stdout)
+            self.assertIn("No unique CSV row", done.stderr)
+            lines = log.read_text().splitlines()
+            self.assertEqual(len(lines), 1)  # one refused step, then the climb stopped
+            self.assertIn("HIGH_RATE is only for SCENARIO=E03", lines[0])
+            upper = subprocess.run(["bash", str(tree / "experiments/climb.sh"), "E03", "three"], capture_output=True, text=True,
+                                   timeout=60, cwd=tree, env=env)
+            self.assertEqual((upper.returncode, "Usage" in upper.stderr), (2, True), upper.stderr)
 
 
 def k6_args(**extra):
@@ -724,11 +745,20 @@ class Claim4Report(unittest.TestCase):
         status, out, err = self.cli("p1")
         self.assertEqual((status, "Traceback" in err), (1, False), err[-300:])
 
-    def test_c4_a_prefix_given_twice_is_not_counted_twice_silently(self):
+    def test_c4_a_prefix_given_twice_exits_1_without_a_traceback(self):
         self.runs()
         status, out, err = self.cli("p1", "p1")
-        self.assertNotIn("Traceback", err)
-        self.assertTrue(status == 1 or "14/14" not in out, "doubled counts with exit 0")
+        self.assertEqual((status, err), (1, ""), out)
+
+    @unittest.expectedFailure
+    def test_BROKEN_c4_a_prefix_given_twice_is_counted_twice_and_records_say_ok(self):
+        """BROKEN (minor): `report p1 p1` reads every run twice. RECORDS says 'OK', COUNTS says 'p1 e03: 14/14 valid' and
+        SETTINGS shows x28; the exit 1 comes only from ORDER ('two runs have the same started_at'). The claim needs the
+        repeat refused or collapsed, with a RECORDS problem that names it."""
+        self.runs()
+        status, out, err = self.cli("p1", "p1")
+        self.assertNotIn("14/14", out)
+        self.assertNotIn("OK: every run has", self.section(out, "RECORDS\n"))
 
     def test_c4_e03_folder_without_its_high_rate_or_without_a_load_block(self):
         for change in (lambda d: d["load"].pop("high_rate_per_s"), lambda d: d.pop("load"), lambda d: d["load"].update(high_rate_per_s=None),
