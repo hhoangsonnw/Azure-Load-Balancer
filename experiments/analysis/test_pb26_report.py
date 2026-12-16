@@ -122,6 +122,30 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(sum(pb26_report.planned_arrivals(2480, 5580).values()), 632400)
         self.assertEqual(pb26_report.planned_arrivals(5, 10), {"low1": 300, "high": 597.5, "low2": 302.5})
 
+    def test_a_step_with_every_request_failed_and_a_step_exactly_on_plan(self):
+        name = "p1-e03-2480-5580-rr-b4"
+        metrics = dict(REAL_STEPS, **{"step_attempts{step:low1}": {"count": 300}})  # planned 60 * 5 = 300
+        for key in ("step_successes{step:low1}", "step_success_duration{step:low1}"):
+            del metrics[key]  # k6 reports no count and no percentiles for a metric that never got a sample
+        write_runs(self.results, "p1", [4], {name: {"load": {"rate_per_s": 5, "high_rate_per_s": 10}, "summary": {"metrics": metrics}}})
+        status, text = self.report("p1")
+        self.assertEqual(status, 0, text)
+        self.assertIn(f"{name} | valid | low1 | attempts 300 | successes 0 | failures 300 | p50 n/a ms | p95 n/a ms | p99 n/a ms"
+                      " | derived dropped share +0.00%", text)
+
+    def test_an_e03_run_without_its_rates_has_no_derived_share_and_exits_1(self):
+        name = "p1-e03-2480-5580-rr-b4"
+        write_runs(self.results, "p1", [4])
+        path = self.results / name / "env.json"
+        meta = json.loads(path.read_text())
+        del meta["load"]["high_rate_per_s"]
+        path.write_text(json.dumps(meta))
+        status, text = self.report("p1")
+        self.assertEqual(status, 1)
+        self.assertIn(f"{name}: env.json has no rate_per_s and high_rate_per_s", self.section(text, "RECORDS\n"))
+        self.assertIn(f"{name} | valid | high | attempts 598 | successes 538 | failures 60 | p50 0.78 ms | p95 5.11 ms"
+                      " | p99 9.10 ms | derived dropped share n/a", text)
+
     def test_a_dropping_step_shows_its_derived_share_and_an_invalid_run_stays_listed(self):
         name = "p1-e03-2480-5580-lr-b4"
         metrics = dict(REAL_STEPS, **{"step_attempts{step:high}": {"count": 300000}, "step_successes{step:high}": {"count": 290000}})
