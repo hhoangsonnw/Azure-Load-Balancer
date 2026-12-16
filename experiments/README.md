@@ -254,6 +254,32 @@ runs are `measurement invalid` (generator CPU above its limit), `not sustained`
 (dropped share above 1% with only load reasons) and `other`; `testbed limit` is not
 used. Medians and paired differences are PB-30.
 
+## PB-27 evaluation runs (E05 unequal capacity, H1)
+
+`python3 experiments/analysis/pb27.py run <prefix> [--block N ...] [--passive-off] [--dry-run]`
+runs the 35 runs fixed in EV-243 the way `pb25.py` runs E01 and E02 (same lab lock,
+refusals, Docker check and exit status; it reuses `pb25.py`). Every run: `SCENARIO=E05`,
+`MIX=e04`, `RATE=2940` (0.7 x (2 x 1,700 + 800), OQ-73), `WEAK=a` (worker1 at `--cpus 0.5`),
+`DURATION=60s`, 30 s warm-up, 200 VUs, `SEED=1`. Name `<prefix>-e05-2940-<policy>-b<block>`;
+blocks 1 to 5 each run the seven policies once, in an order shuffled with the seed string
+`pb27-<block>`. Config: `config/frozen/proxy-weak-a.json` (passive health on), and
+`config/frozen/proxy-lrt-decay.json` for `lrt-decay`.
+
+`--passive-off` plans only HALB and Least Requests, config
+`config/frozen/proxy-weak-a-passive-off.json`, names `<prefix>-e05-2940-<policy>-off-b<block>`
+(shuffle seed `pb27-off-<block>`). Make them only when the report shows an `ejected` event
+in a HALB or Least Requests primary run (AC-29, EV-67), with the same prefix.
+
+`python3 experiments/analysis/pb27.py report <prefix>... [--results DIR]` reads the
+finished runs and writes nothing (exit 1 on a record problem or an order mismatch). It
+prints the PB-25 style sections, the `ejected` and `ejection_blocked` count of every run
+(and a record problem for a run without a complete `events.jsonl`, NFR-28), and, per
+block where HALB and Least Requests are both valid, the paired P95 difference
+(HALB minus Least Requests, in percent of Least Requests) and the success-rate difference
+in percentage points, also per request class, with their medians and the H1 criteria. The
+matched passive-off runs get their own table when their folders exist. Final analysis is
+PB-30; limits are listed at the end of the report.
+
 ## PB-50 passive-health selection
 
 The planner owns screening and selection run order; do not start either campaign until the planner asks.
