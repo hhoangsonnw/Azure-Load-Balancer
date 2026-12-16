@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pb25
 
 DOCKER = {"ncpu": 8, "mem_total_bytes": 8322383872}
-DROPPED = "dropped share exceeds 1%: 3.00%"
+DROPPED = "dropped share exceeds 1% (3 dropped, 97 attempts)"  # as internal/runrecord/record.go writes it
 
 
 def write_runs(results, prefix, blocks, overrides=None):
@@ -163,6 +163,56 @@ class ReportTest(unittest.TestCase):
             "rate 6200: rr 0/2 wrr 2/2 lr 2/2 lrt 2/2 p2c 2/2 halb 2/2 lrt-decay 2/2",
             "rate 9300: rr 1/1 wrr 1/1 lr 1/1 lrt 1/1 p2c 1/1 halb 1/1 lrt-decay 1/1",
             "rate 12400: rr 1/1 wrr 1/1 lr 1/1 lrt 1/1 p2c 1/1 halb 1/1 lrt-decay 1/1"])
+
+    def test_prefix_or_headline_block_without_run_folders_exits_1(self):
+        write_runs(self.results, "p1", [4])
+        status, text = self.report("p1", "p2")
+        self.assertEqual(status, 1)
+        self.assertIn("no run folders for prefix p2", self.section(text, "RECORDS"))
+        status, text = self.report("p1", "--headline", "p1:5")
+        self.assertEqual(status, 1)
+        self.assertIn("headline block 5 of prefix p1 has no run folders", self.section(text, "RECORDS"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(pb25.main(["report", "p1", "--results", str(self.results / "nope")]), 1)
+
+    def test_equal_started_at_in_a_group_is_a_mismatch(self):
+        write_runs(self.results, "p1", [1])
+        names = [name for name, _ in pb25.plan("p1", [1]) if "-e02-9300-" in name]
+        path = self.results / names[1] / "env.json"
+        stamp = json.loads((self.results / names[0] / "env.json").read_text())["started_at"]
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), started_at=stamp)))
+        status, text = self.report("p1")
+        self.assertEqual(status, 1)
+        self.assertIn("p1 b1 9300: MISMATCH", self.section(text, "ORDER"))
+
+    def test_testbed_limit_needs_rr_not_overloaded_and_only_load_reasons(self):
+        rr = "p1-e02-12400-rr-b1"
+        write_runs(self.results, "p1", [1], {
+            rr: invalid(generator_cpu_peak_pct=90),  # rr itself overloaded: the others are not a testbed limit
+            "p1-e02-12400-lr-b1": invalid(),
+            "p1-e02-9300-rr-b1": invalid(), "p1-e02-9300-lr-b1": invalid(),
+            "p1-e02-3100-rr-b1": invalid(), "p1-e02-3100-lr-b1": invalid(),
+            "p1-e02-6200-rr-b1": invalid(), "p1-e02-6200-lr-b1": invalid(),
+        })
+        _, text = self.report("p1")
+        labels = dict(line.split(": ") for line in self.section(text, "LABELS").splitlines())
+        self.assertEqual(labels[rr], "measurement invalid")
+        self.assertEqual(labels["p1-e02-12400-lr-b1"], "measurement invalid")
+
+    def test_other_reasons_never_give_testbed_limit_or_not_sustained(self):
+        mixed = [DROPPED, "lab check failed: worker down"]
+        write_runs(self.results, "p1", [1], {
+            "p1-e02-12400-rr-b1": invalid(), "p1-e02-12400-lr-b1": invalid("lab check failed: x"),
+            "p1-e02-3100-lr-b1": {"checks": {"run_valid": False, "invalid_reasons": mixed}},
+            "p1-e02-3100-wrr-b1": invalid("generator CPU peak 85% exceeds 80%"),  # a CPU reason alone still counts
+        })
+        _, text = self.report("p1")
+        labels = dict(line.split(": ") for line in self.section(text, "LABELS").splitlines())
+        self.assertEqual(labels["p1-e02-12400-lr-b1"], "measurement invalid")
+        self.assertEqual(labels["p1-e02-3100-lr-b1"], "measurement invalid")
+        self.assertEqual(labels["p1-e02-12400-rr-b1"], "testbed limit")
+        self.assertEqual(labels["p1-e02-3100-wrr-b1"], "other")  # a CPU reason alone is no dropped share
 
     def test_headline_needs_a_given_prefix(self):
         write_runs(self.results, "p1", [4])

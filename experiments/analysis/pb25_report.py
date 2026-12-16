@@ -10,6 +10,8 @@ import re
 import sys
 
 TESTBED_LIMIT_RATE = 12400  # at this rate even rr cannot be sustained on this host (amendment section E, EV-234)
+# The only reasons internal/runrecord/record.go writes for a load problem (dropped share, generator CPU).
+LOAD_REASON = re.compile(r"dropped share exceeds 1% \(\d+ dropped, \d+ attempts\)|generator CPU peak \S+% exceeds \d+%")
 FILES = ("checks.json", "env.json", "summary.json")
 NAME = re.compile(r"(?P<scenario>e\d+)-(?P<rate>\d+)-(?P<policy>.+)-b(?P<block>\d+)")
 
@@ -52,18 +54,24 @@ def number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def overloaded(run):
+    peak, limit = number(run["checks"].get("generator_cpu_peak_pct")), number(run["checks"].get("generator_cpu_limit_pct"))
+    return peak is not None and limit is not None and peak > limit
+
+
 def label(run, rr):
     """The one label of an invalid run, by the order of amendment section E."""
-    peak, limit = number(run["checks"].get("generator_cpu_peak_pct")), number(run["checks"].get("generator_cpu_limit_pct"))
-    if peak is not None and limit is not None and peak > limit:
+    if overloaded(run):
         return "measurement invalid"
     rr_invalid = rr is not None and rr["checks"].get("run_valid") is not True
-    if run["rate"] == TESTBED_LIMIT_RATE and rr_invalid:
-        return "testbed limit"
+    rr_overloaded = rr is not None and overloaded(rr)
+    load_only = bool(run["reasons"]) and all(LOAD_REASON.fullmatch(str(reason)) for reason in run["reasons"])
+    if run["rate"] == TESTBED_LIMIT_RATE and rr_invalid and not rr_overloaded:
+        return "testbed limit" if load_only else "measurement invalid"
     if rr is None or rr_invalid:
         return "measurement invalid"
     if any(str(reason).startswith("dropped share exceeds 1%") for reason in run["reasons"]):
-        return "not sustained"
+        return "not sustained" if load_only else "measurement invalid"
     return "other"
 
 
@@ -71,6 +79,8 @@ def collect(prefix, results, plan, problems):
     """Read every planned run of the blocks found on disk; return [run] in planned order."""
     folders = sorted(path for path in results.iterdir() if path.is_dir() and path.name.startswith(prefix + "-")) \
         if results.is_dir() else []
+    if not folders:
+        problems.append(f"no run folders for prefix {prefix}" + ("" if results.is_dir() else f" ({results} does not exist)"))
     found = {path.name: parse_name(prefix, path.name) for path in folders}
     for name in [name for name, parsed in found.items() if parsed is None]:
         problems.append(f"{name}: name does not parse, ignored")
@@ -113,10 +123,12 @@ def check_order(runs):
                     print(f"{prefix} b{block} {rate}: MISMATCH {run['name']} started_at {text!r} is not ISO-8601")
                     bad += 1
         actual = [name for _, _, name in sorted(started)]
-        if actual == planned:
+        tied = len({stamp for stamp, _, _ in started}) != len(started)  # the sort would fall back to the plan index
+        if actual == planned and not tied:
             print(f"{prefix} b{block} {rate}: OK")
         else:
-            print(f"{prefix} b{block} {rate}: MISMATCH\n  planned {' '.join(planned)}\n  actual  {' '.join(actual)}")
+            print(f"{prefix} b{block} {rate}: MISMATCH\n  planned {' '.join(planned)}\n  actual  {' '.join(actual)}"
+                  + ("\n  two runs have the same started_at" if tied else ""))
             bad += 1
     return bad
 
@@ -156,6 +168,9 @@ def report(prefixes, headline, plan, results):
     problems, runs = [], []
     for prefix in prefixes:
         runs += collect(prefix, results, plan, problems)
+    for prefix, block in sorted(selection):
+        if not any(run["prefix"] == prefix and run["block"] == block for run in runs):
+            problems.append(f"headline block {block} of prefix {prefix} has no run folders")
     print("RECORDS")
     print("\n".join(problems) if problems else "OK: every run has checks.json, env.json and summary.json")
     print("\nORDER")
