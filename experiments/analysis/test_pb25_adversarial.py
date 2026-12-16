@@ -114,6 +114,7 @@ REVIEWED = {
     "CLOUDADAPT_PILOT_WORKER_CONFIG": "pilot.sh exports it itself before compose runs",
     "CLOUDADAPT_PILOT_PID": "pilot.sh unsets it for the phases process when FAULTS is empty",
     "CLOUDADAPT_LAB_LOCK_PID": "used only when equal to the reader's own PID and the kernel lock agrees",
+    "HIGH_RATE": "pilot.sh refuses it unless SCENARIO is E03, which pb25.py never sets (PB-26)",
     "HOME": "holds the lock path; a different HOME means a different lock (not checked)",
     "DOCKER_HOST": "the driver's docker info and pilot.sh see the same engine; env.json records docker",
     "DOCKER_CONTEXT": "the driver's docker info and pilot.sh see the same engine; env.json records docker",

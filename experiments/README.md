@@ -39,6 +39,7 @@ RATE=200 DURATION=60s VUS=50 experiments/pilot.sh <name>
 - `MIX` defaults to `light`. Use `cpu` or `io` for a single class, or `e04` for the seeded three-class mix.
 - `SCENARIO` defaults to `pilot`; it must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not be `unavailable` or `not_applicable` (else exit 2).
 - `PROXY_CONFIG` defaults to `config/proxy.compose.json`. `WORKER_CONFIG` defaults to `config/worker.json` and applies to all three workers. Both paths must identify existing repository-relative files under `config/`, including after symlink resolution. Compose mounts them read-only and the pilot hashes their contents.
+- `HIGH_RATE` is optional (E03, PB-26): a positive integer above `RATE`, in requests/s. Empty counts as unset. Only with `SCENARIO=E03` (exit 2 otherwise, so an exported `HIGH_RATE` cannot turn another campaign into spikes). With it, the measured phase is a spike: `RATE` for 60 s, `HIGH_RATE` for 60 s, `RATE` for 60 s, joined by 1 s linear ramps (k6 cannot step instantly), and `DURATION` must be `180s`. The warm-up stays at `RATE`. `env.json` gets `load.high_rate_per_s`; without `HIGH_RATE` nothing changes.
 - `FAULTS` defaults to empty. Set it to comma-separated `worker<1|2|3>:<on>:<off>` windows. Use non-negative decimal seconds below `DURATION`, `start` to activate after the lab is ready and before k6 starts, or `end` to deactivate after measurement. Each off time must follow its on time, and windows on the same worker cannot overlap. Each named service must match one backend URL in the proxy config. The pilot validates the paths and schedule before starting Docker.
 
 `RESULTS` defaults to `results/raw`; set `RESULTS=results/pilot` to keep a pilot run,
@@ -220,6 +221,38 @@ Every run uses `MIX=light`, `WEAK=none`, 200 VUs, a 30 s warm-up, 60 s measured,
 (requests/s): blocks 1 to 3 run 3,100, 6,200, 9,300 and 12,400; blocks 4 and 5
 run 6,200 only. 6,200 is `E01`, the others `E02`. E02 shows the limit of the
 test setup, not of the workers (OQ-125).
+
+## PB-26 evaluation runs (E03 and E04)
+
+`python3 experiments/analysis/pb26.py run <prefix> [--block N ...] [--dry-run]`
+runs the 70 runs fixed in EV-240 the way `pb25.py` runs E01 and E02: same lab lock,
+refusals, Docker check, frozen configs, policies and exit status (it reuses
+`pb25.py`). Blocks 1 to 5 each run E03 then E04, every policy once, in an order
+shuffled with the seed string `pb26-<e03|e04>-<block>`. Every run has `SEED=1`
+(the E04 request-mix seed; E03 sends only `/light`), equal workers, 200 VUs, a 30 s
+warm-up, `MIN_SUCCESS=10000` and `RESULTS=results/raw`.
+
+| Scenario | Name | `MIX` | `RATE` | `HIGH_RATE` | `DURATION` |
+|---|---|---|---|---|---|
+| `E03` | `<prefix>-e03-2480-5580-<policy>-b<block>` | `light` | 2,480 | 5,580 | 180 s |
+| `E04` | `<prefix>-e04-2400-<policy>-b<block>` | `e04` | 2,400 | none | 60 s |
+
+`E03` steps, by seconds since `measure` starts: `low1` [0, 60), `high` [60, 120),
+`low2` [120, 180). The run validity rule is the usual one, per run; there is no
+per-step threshold. `pb26.py` also checks that `env.json` records `high_rate_per_s`
+as planned (and none for E04).
+
+`python3 experiments/analysis/pb26.py report <prefix>... [--headline PREFIX:B,B ...] [--results DIR]`
+reads the finished runs and writes nothing (exit 1 on a record problem, an order
+mismatch or an empty prefix). It prints the PB-25 sections and, for every E03 run, a
+per-step table: attempts, successes, failures (attempts minus successes), success
+p50, p95 and p99, and a derived dropped share. k6 cannot tag dropped iterations by
+step, so that share is (planned arrivals in the window - attempts in the window) /
+planned arrivals, with the arrivals integrated from the stages (ramps included).
+A negative value means k6 started more requests than planned. Labels of invalid
+runs are `measurement invalid` (generator CPU above its limit), `not sustained`
+(dropped share above 1% with only load reasons) and `other`; `testbed limit` is not
+used. Medians and paired differences are PB-30.
 
 ## PB-50 passive-health selection
 
