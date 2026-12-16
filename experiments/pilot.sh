@@ -13,6 +13,15 @@ fail() {
 [[ ${RATE-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'RATE must be a positive integer'
 [[ ${VUS-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'VUS must be a positive integer'
 [[ ${DURATION-} =~ ^0*[1-9][0-9]*s$ ]] || fail 2 'DURATION must be a positive whole number of seconds (e.g. 60s)'
+# PB-26 (E03): an optional spike. Empty counts as unset, so an inherited empty HIGH_RATE changes nothing.
+HIGH_RATE=${HIGH_RATE-}
+high_rate_args=()
+if [[ -n $HIGH_RATE ]]; then
+    [[ $HIGH_RATE =~ ^0*[1-9][0-9]*$ ]] || fail 2 'HIGH_RATE must be a positive integer'
+    ((10#$HIGH_RATE > 10#$RATE)) || fail 2 'HIGH_RATE must be greater than RATE'
+    ((10#${DURATION%s} == 180)) || fail 2 'DURATION must be 180s when HIGH_RATE is set (the spike takes 180 s)'
+    high_rate_args=(-e "HIGH_RATE=$HIGH_RATE")
+fi
 WARMUP=${WARMUP-30s}
 [[ $WARMUP =~ ^0*([3-5][0-9]|60)s$ ]] || fail 2 'WARMUP must be in whole seconds from 30s to 60s'
 TARGET=${TARGET-http://proxy:8080}
@@ -253,7 +262,8 @@ k6_exit_code=0
 launching=yes
 "$runrecord" exec "${compose[@]}" --profile pilot run -T --no-deps --name "$k6_container" k6 run \
     -e "TARGET=$TARGET" -e "MIX=$MIX" -e "SEED=$SEED" -e "RATE=$RATE" -e "WARMUP=$WARMUP" \
-    -e "DURATION=$DURATION" -e "VUS=$VUS" "${min_success_args[@]+"${min_success_args[@]}"}" --log-format=raw \
+    -e "DURATION=$DURATION" -e "VUS=$VUS" "${min_success_args[@]+"${min_success_args[@]}"}" \
+    "${high_rate_args[@]+"${high_rate_args[@]}"}" --log-format=raw \
     "--summary-export=/results/$name/summary.json" /scripts/pilot.js </dev/null >&5 5>&- 2>&1 &
 run_pid=${run_pid:-$!} launching=no
 exec 5>&-
@@ -343,14 +353,16 @@ json_string() {
 seed_json=$SEED
 [[ $SEED =~ $decimal_seed ]] || seed_json=$(json_string "$SEED")
 rate=${RATE#"${RATE%%[!0]*}"}
+high_rate_json=
+[[ -z $HIGH_RATE ]] || high_rate_json=,\"high_rate_per_s\":${HIGH_RATE#"${HIGH_RATE%%[!0]*}"}
 vus=${VUS#"${VUS%%[!0]*}"}
 (
     exec 9>&-
     set -C
-    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "ended_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s,"warmup":"%s","duration":"%s","vus":%s,"min_success":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
+    printf '{\n  "name":"%s",\n  "started_at":"%s",\n  "ended_at":"%s",\n  "git_commit":"%s",\n  "config_hash":"%s",\n  "scenario":"%s",\n  "docker":%s,\n  "load":{"policy":%s,"seed":%s,"rate_per_s":%s%s,"warmup":"%s","duration":"%s","vus":%s,"min_success":%s,"target":"%s","weak":"%s","mix":"%s","faults":%s,"proxy_config":%s,"worker_config":%s},\n  "containers":[%s],\n  "k6_exit_code":%d\n}\n' \
         "$name" "$started_at" "$ended_at" "$git_commit" "$config_hash" "$scenario" \
         "$docker_info" "$(json_string "$POLICY")" "$seed_json" \
-        "$rate" "$WARMUP" "$DURATION" "$vus" "$MIN_SUCCESS" "$TARGET" "$WEAK" "$MIX" \
+        "$rate" "$high_rate_json" "$WARMUP" "$DURATION" "$vus" "$MIN_SUCCESS" "$TARGET" "$WEAK" "$MIX" \
         "$(json_string "$FAULTS")" "$(json_string "$PROXY_CONFIG")" "$(json_string "$WORKER_CONFIG")" \
         "$containers" "$k6_exit_code" > "$env_file"
 ) || archive_failure "Could not write $env_file"
