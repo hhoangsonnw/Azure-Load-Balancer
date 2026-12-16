@@ -167,6 +167,9 @@ func TestPilotScript(t *testing.T) {
 		{name: "success"},
 		{name: "legacy-driver-artifacts"},
 		{name: "min-success-zero", env: "MIN_SUCCESS=0"},
+		{name: "high-rate"},
+		{name: "empty-high-rate", env: "HIGH_RATE="},
+		{name: "high-rate-other-scenario", env: "HIGH_RATE=5580", diagnostic: "SCENARIO=E03", exit: 2},
 		{name: "pilot-results", env: "RESULTS=results/pilot"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
@@ -281,6 +284,8 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 					"PROXY_CONFIG=config/custom proxy.json", "WORKER_CONFIG=config/custom worker.json")
 			case "legacy-driver-artifacts":
 				extraEnv = append(extraEnv, "RATE=2050", "DURATION=70s", "SUCCESS_COUNT=10000")
+			case "high-rate":
+				extraEnv = append(extraEnv, "RATE=2480", "DURATION=180s", "HIGH_RATE=5580", "SCENARIO=E03")
 			case "locked-project", "pilot-results-locked":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -631,7 +636,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 	target, mix := "http://proxy:8080", "light"
 	proxyConfig, workerConfig := "config/proxy.compose.json", "config/worker.json"
 	minSuccess := "10000"
-	wantRate := 200
+	wantRate, wantHighRate, highRateArg := 200, 0, ""
 	switch name {
 	case "light-hex-seed":
 		seed, wantSeed = "0x2", `"0x2"`
@@ -644,9 +649,12 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		minSuccess = "0"
 	case "legacy-driver-artifacts":
 		rate, duration, wantRate = "2050", "70s", 2050
+	case "high-rate":
+		rate, duration, wantRate, wantHighRate, highRateArg = "2480", "180s", 2480, 5580, " -e HIGH_RATE=5580"
+		wantScenario = "E03"
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
-		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " -e MIN_SUCCESS=" + minSuccess + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
+		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " -e MIN_SUCCESS=" + minSuccess + highRateArg + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
 	if !strings.Contains(trace, wantRun) || !strings.Contains(trace, "seed="+seed+"\n") ||
 		!strings.Contains(trace, "http://127.0.0.1:18080/light\n"+wantRun) {
 		t.Fatalf("unexpected pilot invocation:\n%s", trace)
@@ -672,6 +680,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 			Policy, Warmup, Duration, Target, Weak, Mix string
 			Seed                                        json.RawMessage
 			Rate                                        int `json:"rate_per_s"`
+			HighRate                                    int `json:"high_rate_per_s"`
 			VUs                                         int
 			MinSuccess                                  int `json:"min_success"`
 			Faults                                      *string
@@ -708,7 +717,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		minSuccessValue = 0
 	}
 	if load := manifest.Load; load.Policy != policy || string(load.Seed) != wantSeed || load.MinSuccess != minSuccessValue ||
-		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != wantRate || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
+		load.Target != target || load.Weak != weak || load.Mix != mix || load.Rate != wantRate || load.HighRate != wantHighRate || strings.Contains(string(contents), "high_rate_per_s") != (wantHighRate != 0) || load.Warmup != warmup || load.Duration != duration || load.VUs != 50 ||
 		load.Faults == nil || *load.Faults != "" || load.ProxyConfig != proxyConfig || load.WorkerConfig != workerConfig {
 		t.Errorf("unexpected load metadata: %+v", load)
 	}

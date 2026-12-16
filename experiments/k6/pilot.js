@@ -1,6 +1,8 @@
 // PB-16 (AC-16, NFR-02, NFR-06): pilot load test with warmup and measurement scenarios.
 // PB-47 / PB-24: weak-worker pilots with single-class or seeded E04 workloads.
 // TARGET, RATE, WARMUP, DURATION, and VUS are required environment variables.
+// PB-26 (E03): an optional HIGH_RATE turns `measure` into a spike: RATE for 60 s, HIGH_RATE for 60 s, RATE for 60 s,
+// with 1 s linear ramps (k6 cannot step instantly). DURATION must then be 180s.
 import http from 'k6/http';
 import { scenario } from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
@@ -87,11 +89,44 @@ for (const name of requestClasses) {
   options.thresholds[`measured_success_duration{class:${name}}`] = ['p(99)>=0'];
 }
 
+// The step windows are seconds since `measure` starts: low1 [0,60), high [60,120), low2 [120,180).
+const spike = Boolean(__ENV.HIGH_RATE);
+const steps = ['low1', 'high', 'low2'];
+let stepAttempts, stepSuccesses, stepSuccessDuration;
+if (spike) {
+  const low = Number(__ENV.RATE);
+  const high = Number(__ENV.HIGH_RATE);
+  options.scenarios.measure = {
+    executor: 'ramping-arrival-rate',
+    startRate: low,
+    timeUnit: '1s',
+    startTime: __ENV.WARMUP,
+    preAllocatedVUs: Number(__ENV.VUS),
+    stages: [
+      { duration: '60s', target: low },
+      { duration: '1s', target: high },
+      { duration: '59s', target: high },
+      { duration: '1s', target: low },
+      { duration: '59s', target: low },
+    ],
+  };
+  stepAttempts = new Counter('step_attempts');
+  stepSuccesses = new Counter('step_successes');
+  stepSuccessDuration = new Trend('step_success_duration', true);
+  for (const step of steps) {
+    options.thresholds[`step_attempts{step:${step}}`] = ['count>=0'];
+    options.thresholds[`step_successes{step:${step}}`] = ['count>=0'];
+    options.thresholds[`step_success_duration{step:${step}}`] = ['p(99)>=0'];
+  }
+}
+
 export default function () {
   if (scenario.name === 'measure' && scenario.iterationInTest === 0) {
     console.log('measure_start');
   }
   const endpoint = getEndpoint(scenario.iterationInTest);
+  // The step is the window in which the request started.
+  const step = spike && scenario.name === 'measure' ? steps[Math.min(2, Math.floor((Date.now() - scenario.startTime) / 60000))] : null;
   const res = http.get(__ENV.TARGET + endpoint);
   if (!loggedHostNetworkError && res.status === 0 && hostNetworkError.test(res.error)) {
     console.error(res.error);
@@ -101,5 +136,12 @@ export default function () {
     const tags = { class: endpoint.slice(1) };
     measuredSuccessfulRequests.add(1, tags);
     measuredSuccessDuration.add(res.timings.duration, tags);
+  }
+  if (step) {
+    stepAttempts.add(1, { step });
+    if (res.status === 200) {
+      stepSuccesses.add(1, { step });
+      stepSuccessDuration.add(res.timings.duration, { step });
+    }
   }
 }
