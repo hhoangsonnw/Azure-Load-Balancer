@@ -13,12 +13,14 @@ fail() {
 [[ ${RATE-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'RATE must be a positive integer'
 [[ ${VUS-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'VUS must be a positive integer'
 [[ ${DURATION-} =~ ^0*[1-9][0-9]*s$ ]] || fail 2 'DURATION must be a positive whole number of seconds (e.g. 60s)'
-# PB-26 (E03): an optional spike. Empty counts as unset, so an inherited empty HIGH_RATE changes nothing.
+# PB-26 (E03): an optional spike, only for SCENARIO=E03 so that an exported HIGH_RATE cannot turn another campaign's runs
+# into spikes. Empty counts as unset, so an inherited empty HIGH_RATE changes nothing.
 HIGH_RATE=${HIGH_RATE-}
 high_rate_args=()
 if [[ -n $HIGH_RATE ]]; then
     [[ $HIGH_RATE =~ ^0*[1-9][0-9]*$ ]] || fail 2 'HIGH_RATE must be a positive integer'
     ((10#$HIGH_RATE > 10#$RATE)) || fail 2 'HIGH_RATE must be greater than RATE'
+    [[ ${SCENARIO-} == E03 ]] || fail 2 'HIGH_RATE is only for SCENARIO=E03'
     ((10#${DURATION%s} == 180)) || fail 2 'DURATION must be 180s when HIGH_RATE is set (the spike takes 180 s)'
     high_rate_args=(-e "HIGH_RATE=$HIGH_RATE")
 fi

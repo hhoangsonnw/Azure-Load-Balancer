@@ -169,6 +169,7 @@ func TestPilotScript(t *testing.T) {
 		{name: "min-success-zero", env: "MIN_SUCCESS=0"},
 		{name: "high-rate"},
 		{name: "empty-high-rate", env: "HIGH_RATE="},
+		{name: "high-rate-other-scenario", env: "HIGH_RATE=5580", diagnostic: "SCENARIO=E03", exit: 2},
 		{name: "pilot-results", env: "RESULTS=results/pilot"},
 		{name: "interrupted-int", env: "SIGNAL=INT", k6Exit: 130, exit: 130},
 		{name: "interrupted-term", env: "SIGNAL=TERM", k6Exit: 143, exit: 143},
@@ -284,7 +285,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 			case "legacy-driver-artifacts":
 				extraEnv = append(extraEnv, "RATE=2050", "DURATION=70s", "SUCCESS_COUNT=10000")
 			case "high-rate":
-				extraEnv = append(extraEnv, "RATE=2480", "DURATION=180s", "HIGH_RATE=5580")
+				extraEnv = append(extraEnv, "RATE=2480", "DURATION=180s", "HIGH_RATE=5580", "SCENARIO=E03")
 			case "locked-project", "pilot-results-locked":
 				if err := os.Mkdir(lock, 0o755); err != nil {
 					t.Fatal(err)
@@ -650,6 +651,7 @@ func checkPilotEnv(t *testing.T, runDir, name, weak, trace string, wantExit int)
 		rate, duration, wantRate = "2050", "70s", 2050
 	case "high-rate":
 		rate, duration, wantRate, wantHighRate, highRateArg = "2480", "180s", 2480, 5580, " -e HIGH_RATE=5580"
+		wantScenario = "E03"
 	}
 	wantRun := "--profile pilot run -T --no-deps --name " + k6Name + " k6 run -e TARGET=" + target + " -e MIX=" + mix + " -e SEED=" + seed + " -e RATE=" + rate +
 		" -e WARMUP=" + warmup + " -e DURATION=" + duration + " -e VUS=" + vus + " -e MIN_SUCCESS=" + minSuccess + highRateArg + " --log-format=raw --summary-export=/results/" + name + "/summary.json /scripts/pilot.js\n"
