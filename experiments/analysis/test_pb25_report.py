@@ -147,12 +147,22 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(status, 0, text)
         head = self.section(text, "HEADLINE p1:1 p2:5")
         # p1 b1 (28 runs) + p2 b5 (7 runs); p1 b2 and p2 b4 are not counted although their rr and lr runs are invalid.
-        self.assertIn("rr 4/5", head)
-        self.assertIn("lr 4/5", head)
-        self.assertIn("wrr 5/5", head)
+        self.assertIn("rate 6200: rr 1/2 wrr 2/2 lr 1/2 lrt 2/2 p2c 2/2 halb 2/2 lrt-decay 2/2", head)
         self.assertIn("3100 7/7 6200 12/14 9300 7/7 12400 7/7", head)
         self.assertEqual(len(self.section(text, "INVALID").splitlines()), 4)  # the listing keeps every invalid run
         self.assertIn("p2-e01-6200-lr-b4 |", text)
+
+    def test_headline_has_one_line_per_rate_in_policy_order_over_selected_blocks_only(self):
+        write_runs(self.results, "p1", [1, 2], {"p1-e01-6200-rr-b1": invalid(), "p1-e02-9300-lr-b2": invalid()})
+        write_runs(self.results, "p2", [1, 4], {"p2-e01-6200-rr-b4": invalid(), "p2-e02-9300-rr-b1": invalid()})
+        status, text = self.report("p1", "p2", "--headline", "p1:1", "--headline", "p2:4")
+        self.assertEqual(status, 0, text)
+        lines = self.section(text, "HEADLINE p1:1 p2:4").splitlines()
+        self.assertEqual(lines[1:], [  # p1 b1 at four rates, p2 b4 at 6200 only; p1 b2 and p2 b1 never count
+            "rate 3100: rr 1/1 wrr 1/1 lr 1/1 lrt 1/1 p2c 1/1 halb 1/1 lrt-decay 1/1",
+            "rate 6200: rr 0/2 wrr 2/2 lr 2/2 lrt 2/2 p2c 2/2 halb 2/2 lrt-decay 2/2",
+            "rate 9300: rr 1/1 wrr 1/1 lr 1/1 lrt 1/1 p2c 1/1 halb 1/1 lrt-decay 1/1",
+            "rate 12400: rr 1/1 wrr 1/1 lr 1/1 lrt 1/1 p2c 1/1 halb 1/1 lrt-decay 1/1"])
 
     def test_headline_needs_a_given_prefix(self):
         write_runs(self.results, "p1", [4])
