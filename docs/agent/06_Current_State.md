@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-16 (PB-26 build stage done on branch `pb-26-e03-e04`, EV-240, EV-241; the 70-run campaign has not run, the owner's go is needed)
+**Last updated:** 2026-12-16 (PB-26 done: E03 and E04 run, EV-240 to EV-242; branch `pb-26-e03-e04` awaits the owner's review and merge)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-26 stays `doing`: code, tests and review are done (EV-241); next is the E03 and E04 campaign, `python3 experiments/analysis/pb26.py run <prefix>` (70 runs, about 4 hours by PB-25's pace; result sets never pooled), then `report`, the EV entry and the Done steps. Needs the owner's go and Docker at 8 CPUs and 8,322,383,872 bytes (EV-232). PB-25 is merged into `main` (`93aba01`); nothing is pushed. Push or merge only on the owner's word.
+**Next ready item:** PB-27 (E05 unequal capacity, H1; `depends on` PB-24, done), after the owner reviews and merges PB-26 (branch `pb-26-e03-e04`). PB-26 results: EV-242 (E03 28 of 35 valid, E04 25 of 35 valid; `lrt` and `lrt-decay` 0 of 5 at E04; result set `pb26eval1`). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -21,12 +21,12 @@ Update at the end of every session. This is the first place an agent looks to kn
 ## Warnings
 - Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
 - Lab HALB values (`config/proxy.compose.json`) are provisional; evaluation runs use `config/frozen/` (EV-198, EV-201, EV-220), set with `PROXY_CONFIG`. Pilot load rate: 2050 requests/s (EV-151). Capacity 29 comes from a second attempt written after the first gave no value; report both (EV-217, EV-219; limits in `11_System_Notes.md`). `lrt` and `lrt-decay` share a `config_hash`: group runs by policy too.
-- Existing runs before PB-25 are learning, verification or pilot data, never evaluation results. The E01 and E02 evaluation runs are `pb25eval1` and `pb25eval2` (EV-239); `results/raw/pb25eval*` is not committed.
+- Existing runs before PB-25 are learning, verification or pilot data, never evaluation results. The E01 and E02 evaluation runs are `pb25eval1` and `pb25eval2` (EV-239); the E03 and E04 runs are `pb26eval1` (EV-242); `results/raw/pb25eval*` and `results/raw/pb26eval*` are not committed.
 - A run name is used once; uncommitted changes under code, config, deploy or experiments make a run invalid.
 - The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- the "new worker" path of slow start (needs worker discovery); passive-health pilot values; detection and exclusion times (`detection_s` and the related measures of ADR-11 section 8); evaluation results for E03 to E07 and ablations (E01 and E02 exist, EV-239).
+- the "new worker" path of slow start (needs worker discovery); passive-health pilot values; detection and exclusion times (`detection_s` and the related measures of ADR-11 section 8); evaluation results for E05 to E07 and ablations (E01 to E04 exist, EV-239, EV-242).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

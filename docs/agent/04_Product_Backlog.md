@@ -54,7 +54,7 @@ Record actual hours when an item is done.
 | PB-57 | EP-10 | Interactive lab: one lab lock for every entry point, a local helper and a page that show and change the `make lab` stack (owner, EV-203) | 4 | done | AC-57, AC-58, AC-59, AC-60 | PB-24 | 4.5 |
 | PB-58 | EP-10 | Routing demo: live dots from new assignments with a shared budget, and an Algorithm Explorer tab that steps the real Go policies on synthetic inputs (owner, EV-222) | 4 | done | AC-61, AC-62, AC-63 | PB-57 | 1.6 |
 | PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | done | AC-28 | PB-24 | 9.4 |
-| PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | doing | AC-28 | PB-24 | |
+| PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | done | AC-28 | PB-24 | 6.0 |
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | todo | AC-29 | PB-24 | |
 | PB-28 | EP-05 | E06 slowdown and E07 failure, incl. local failure drill | 4 | todo | AC-28, AC-30 | PB-24 | |
 | PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers; error term × passive ejection) | 3 | todo | AC-28, AC-50 | PB-27 | |
