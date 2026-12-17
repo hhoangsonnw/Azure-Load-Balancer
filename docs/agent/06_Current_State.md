@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-17 (universal Rust migration merged into `main`, EV-245; PB-27 build stage merged into `main`, no E05 run yet, EV-243 and EV-244; PB-26 is merged into `main`)
+**Last updated:** 2026-12-17 (PB-27 E05 `pb27eval1` campaign completed and recorded, `13/35` valid, `0` ejections, H1 not supported, EV-247; universal Rust migration, EV-245; hardening, EV-246)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-27 stays `doing`: the E05 campaign (`rust/target/release/pb27 run <prefix>`, 35 runs, about 1.5 h with warm-ups and restarts) needs the owner's go (EV-243, EV-244). After the report, matched passive-off runs only if HALB or Least Requests ejected a worker. Then PB-28 (E06 and E07) and PB-29 (RQ2 ablations, depends on PB-27). Push or merge only on the owner's word.
+**Next ready item:** PB-28 (E06 slowdown and E07 failure, incl. local failure drill) and PB-29 (RQ2 ablations, unblocked now that PB-27 is done). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -14,7 +14,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`; Rust drivers and analysis in `rust/` (`make build-rust` builds `check-trace`, `pb24`–`pb27`, `pb50`–`pb52`, `pb24-cost-runs`, `pb24-lrt-runs`, `cloudadapt-util`); procedure in `experiments/README.md`. PB-25: `rust/target/release/pb25 run` (98-run E01/E02 campaign) and `report` (read-only AC-28 check and counts), EV-239.
 - ADR-11 (passive health) and the PB-50 pilot plan in `docs/research/`.
 - Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
-- E05 (PB-27): `rust/target/release/pb27` (`run`, `report`) plans 35 runs at 2,940 requests/s with the half-CPU worker; matched passive-off runs behind `--passive-off`. No run made yet (EV-243, EV-244).
+- E05 (PB-27): `rust/target/release/pb27` (`run`, `report`) plans 35 runs at 2,940 requests/s with the half-CPU worker; matched passive-off runs behind `--passive-off`. Primary campaign `pb27eval1` finished (`13/35` valid, `0` ejections so no `--passive-off` required, H1 not supported, EV-247).
 - Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`, amended values and current hashes in `2026-12-08-pb24-amendment-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
 - Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
 - Routing demo (PB-58): the page has an Algorithm Explorer tab that steps the real policies on synthetic inputs, and live dots drawn from new assignments. Do not use it during a measured run.
@@ -22,12 +22,12 @@ Update at the end of every session. This is the first place an agent looks to kn
 ## Warnings
 - Do not use `lrt` results as a final baseline until F-A to F-C are resolved (EV-56, PB-48 to PB-52); `lrt-decay` addresses F-C only, and with passive health off it takes every pick of a backend that only fails (EV-175).
 - Lab HALB values (`config/proxy.compose.json`) are provisional; evaluation runs use `config/frozen/` (EV-198, EV-201, EV-220), set with `PROXY_CONFIG`. Pilot load rate: 2050 requests/s (EV-151). Capacity 29 comes from a second attempt written after the first gave no value; report both (EV-217, EV-219; limits in `11_System_Notes.md`). `lrt` and `lrt-decay` share a `config_hash`: group runs by policy too.
-- Existing runs before PB-25 are learning, verification or pilot data, never evaluation results. The E01 and E02 evaluation runs are `pb25eval1` and `pb25eval2` (EV-239); the E03 and E04 runs are `pb26eval1` (EV-242); `results/raw/pb25eval*` and `results/raw/pb26eval*` are not committed.
+- Existing runs before PB-25 are learning, verification or pilot data, never evaluation results. The E01 and E02 evaluation runs are `pb25eval1` and `pb25eval2` (EV-239); the E03 and E04 runs are `pb26eval1` (EV-242); the E05 runs are `pb27eval1` (EV-247); `results/raw/pb25eval*`, `results/raw/pb26eval*`, and `results/raw/pb27eval*` are not committed.
 - A run name is used once; uncommitted changes under code, config, deploy, experiments or `rust` (excluding `rust/target`) make a run invalid.
 - The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
 
 ## What does not exist yet (do not assume it does)
-- the "new worker" path of slow start (needs worker discovery); passive-health pilot values; detection and exclusion times (`detection_s` and the related measures of ADR-11 section 8); evaluation results for E05 to E07 and ablations (E01 to E04 exist, EV-239, EV-242).
+- the "new worker" path of slow start (needs worker discovery); passive-health pilot values; detection and exclusion times (`detection_s` and the related measures of ADR-11 section 8); evaluation results for E06, E07 and ablations (E01 to E05 exist, EV-239, EV-242, EV-247).
 
 ## Open questions
 Agents: do not guess the answer. Use the default only if one is stated; otherwise ask.

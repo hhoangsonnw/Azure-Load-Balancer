@@ -55,7 +55,7 @@ Record actual hours when an item is done.
 | PB-58 | EP-10 | Routing demo: live dots from new assignments with a shared budget, and an Algorithm Explorer tab that steps the real Go policies on synthetic inputs (owner, EV-222) | 4 | done | AC-61, AC-62, AC-63 | PB-57 | 1.6 |
 | PB-25 | EP-05 | E01 steady and E02 ramp, all policies | 3 | done | AC-28 | PB-24 | 9.4 |
 | PB-26 | EP-05 | E03 spike and E04 mixed work | 3 | done | AC-28 | PB-24 | 6.0 |
-| PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | doing | AC-29 | PB-24 | |
+| PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | done | AC-29 | PB-24 | 2.5 |
 | PB-28 | EP-05 | E06 slowdown and E07 failure, incl. local failure drill | 4 | todo | AC-28, AC-30 | PB-24 | |
 | PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers; error term × passive ejection) | 3 | todo | AC-28, AC-50 | PB-27 | |
 | PB-30 | EP-05 | Rust analysis tool (`rust/`): paired differences, median, range, n (`OR-13`) | 4 | todo | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
