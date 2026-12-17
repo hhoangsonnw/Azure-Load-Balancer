@@ -35,19 +35,7 @@ case $CLIMB_CASE:$RATE in
     none:*) valid=false; successes=9000; attempts=10000; reason='generator failed' ;;
     *) exit 8 ;;
 esac
-python3 - "$1" "$valid" "$successes" "$attempts" "$reason" "$CLIMB_CSV" <<'PY'
-import csv, os, sys
-run_id, valid, successes, attempts, reason, path = sys.argv[1:]
-header = "` + pilotCSVHeader + `".split(",")
-row = ["unavailable"] * 25
-row[0], row[9], row[10], row[21], row[22] = run_id, attempts, successes, valid, reason
-exists = os.path.exists(path)
-with open(path, "a", newline="", encoding="utf-8") as output:
-    writer = csv.writer(output)
-    if not exists:
-        writer.writerow(header)
-    writer.writerow(row)
-PY
+"$CLOUDADAPT_TOOLS_DIR/cloudadapt-util" csv-append "$CLIMB_CSV" "` + pilotCSVHeader + `" "$1" "$valid" "$successes" "$attempts" "$reason"
 exit 1
 `
 
@@ -79,6 +67,7 @@ func runClimb(t *testing.T, mode, pilotCase string, extra ...string) (string, st
 	cmd.Dir = dir
 	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "PILOT_COMMAND=" + stub,
 		"HOME=" + filepath.Join(dir, "home"), "LABLOCK_TOOL=" + tool,
+		"CLOUDADAPT_TOOLS_DIR=" + ensureRustToolsDir(t),
 		"CLIMB_CAPTURE=" + capture, "CLIMB_CSV=" + filepath.Join(results, "runs.csv"), "CLIMB_CASE=" + pilotCase,
 		"RESULTS=wrong", "TARGET=wrong", "MIX=wrong", "WEAK=a", "WARMUP=55s", "POLICY=halb", "SEED=44",
 		"VUS=1", "FAULTS=worker1:1:2", "PROXY_CONFIG=wrong", "WORKER_CONFIG=wrong", "ASSIGNMENT_LOG=true",

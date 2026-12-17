@@ -49,7 +49,7 @@ Read only: the PB row, its ACs, the NFRs those cite, and the blueprint sections 
 touches; a limitation or decision that bears on the item goes into the spec CONSTRAINTS and the
 must-be-proven list.
 Write, in the session (not to disk):
-- **Sub-tasks**: one Execute sub-task (Go) and, if the PB has boilerplate (Dockerfile, Compose,
+- **Sub-tasks**: one Execute sub-task (Go for testbed or Rust in `rust/` for analysis/tooling; no Python, OR-13) and, if the PB has boilerplate (Dockerfile, Compose,
   k6, README), one Assist sub-task. Disjoint file ownership, so they can run in parallel.
 - **Must-be-proven list**: each AC's verify method, plus (risky tier) the failure modes to attack:
   cancel paths, races, clock edges, empty pool, stale data.
@@ -114,7 +114,7 @@ Then, sequentially in the PB worktree (`--worktree current`):
 4. Backlog `done` + actual hours; add the PB's EV to its rows in `05_Traceability.md`; Current State
    updated (next ready item, new OQs). What now exists and its limits go to `11_System_Notes.md`
    (one index line in Current State at most); answered OQ rows move to `10_Answered_Questions.md`.
-5. `python3 scripts/check_trace.py` prints `OK`; `trail build`.
+5. `make trace` (`rust/target/release/check-trace`) prints `OK`; `trail build`.
 6. Commit on the PB branch (Conventional Commit with the PB ID). Ask the owner to review and merge.
    Check `git branch --show-current` first. Push, or merge into `main`, only when the owner says so
    (merging an accepted child branch into the PB branch is Phases 3–5 and needs no instruction).
@@ -128,7 +128,7 @@ whose output is merged and accepted; restart from the first missing one with a f
 - Read docs by ID with `grep`, not whole files. Use trail (`trail ask`, `trail skeleton`) for code.
 - Specs carry exactly what a worker needs; never paste the blueprint.
 - Review diffs, not trees; the reviewer reads full files only on the risky tier.
-- Never print raw Orca JSON. Pipe every `orca … --json` through a short python/jq filter that keeps
+- Never print raw Orca JSON. Pipe every `orca … --json` through a short `jq` filter that keeps
   only the fields you act on (ids, state, `launch`, message type/subject/body, outcome). `check
   --wait` streams keepalive lines first: keep only the final JSON object (`sed -n '/^{$/,$p'`).
 

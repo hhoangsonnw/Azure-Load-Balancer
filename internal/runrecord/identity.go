@@ -107,7 +107,7 @@ func GitCommit(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	status, err := git("status", "--porcelain", "--untracked-files=all", "--", "cmd", "internal", "config", "deploy", "experiments", "go.mod", "go.sum")
+	status, err := git("status", "--porcelain", "--untracked-files=all", "--", "cmd", "internal", "config", "deploy", "experiments", "rust", ":(exclude)rust/target", "go.mod", "go.sum")
 	if status != "" {
 		commit += "-dirty"
 	}

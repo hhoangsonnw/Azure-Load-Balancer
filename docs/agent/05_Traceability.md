@@ -2,7 +2,7 @@
 
 Every research question and NFR traces forward to acceptance criteria, backlog items,
 experiments and evidence. Fill the **Evidence** column with EV IDs as items finish; never edit a
-result after it is recorded. `python3 scripts/check_trace.py` checks that every NFR, AC and PB ID
+result after it is recorded. `make trace` (`rust/target/release/check-trace`) checks that every NFR, AC and PB ID
 here exists and that none is missing.
 
 ## A. Research questions → work

@@ -14,7 +14,7 @@ If not, follow these rules for the whole task:
   5. Every non-trivial branch, loop or parser leaves one test that fails if it breaks.
 
 PROJECT RULES (CloudAdapt, see AGENTS.md):
-- Go standard library + github.com/prometheus/client_golang only; anything else: stop and ask.
+- Go standard library + github.com/prometheus/client_golang, or pinned crates in rust/Cargo.toml (no Python, OR-13); any new dependency: stop and ask.
 - English only in code, comments, commits. Conventional Commits with the PB ID in the subject, e.g.
   `feat(router): add round robin [PB-09]`, and the AC/NFR IDs in the body.
 - Check `git branch --show-current` is your task's branch right before committing.
@@ -23,8 +23,9 @@ PROJECT RULES (CloudAdapt, see AGENTS.md):
 - Do not edit docs/agent/, CLAUDE.md or AGENTS.md. Do not run `k6 cloud`.
 - Config is JSON + flags, no YAML (Compose files are the only YAML).
 - Stay inside the files listed under Ownership. Need another file? Ask with the Orca `ask` command.
-- Before worker_done: `gofmt -l .` prints nothing, `go vet ./...` and `go test ./...` pass
-  (after PB-02: `make check`), then run `trail build`. Report the outputs in your summary.
+- Before worker_done: `make check` passes (`gofmt -l .` prints nothing, `cargo fmt --check`,
+  `go vet ./...`, `cargo clippy --all-targets -- -D warnings`, `go test ./...`, `cargo test --release`,
+  and `make trace`), then run `trail build`. Report the outputs in your summary.
 ```
 
 ## Contract (fill per sub-task)

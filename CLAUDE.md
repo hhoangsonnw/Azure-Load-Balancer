@@ -1,8 +1,9 @@
 # CloudAdapt: instructions for Claude Code
 
-CloudAdapt is a Go L7 load-balancing **testbed** (not a business app): one reverse proxy, six
-policies (RR, smooth weighted RR, Least Requests, Least Response Time, P2C, HALB), three
-workers locally in Docker, later three Azure VMs. Solo student project, ~7–8 h/week.
+CloudAdapt is a Go L7 load-balancing **testbed** (not a business app) with Rust analysis and tooling
+in `rust/` (no Python): one reverse proxy, six policies (RR, smooth weighted RR, Least Requests,
+Least Response Time, P2C, HALB), three workers locally in Docker, later three Azure VMs. Solo student
+project, ~7–8 h/week.
 
 ## Read order
 1. This file, plus the two imported below (owner rules and current state).
@@ -48,12 +49,13 @@ its `depends on` items must be `done`) → set it to `doing` → state a short p
 (`AC-10, NFR-11`). Tests come with the code, never later.
 
 **Done (all required; documents-only items need only the trace check and a review for items 1, OR-06):**
-1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
+1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass; after PB-02: `make check`
+   covers Go (`gofmt`, `go vet`, `go test`) and Rust (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --release`, `make trace`).
 2. Every AC of the item is verified by the method it names.
 3. Append an EV entry: date, PB, ACs verified, command(s) run, short result.
 4. Backlog: status `done`, actual hours. Traceability: add the EV to the PB's rows. Current State: next
    ready item, new OQs. What now exists and its limits go to `11_System_Notes.md`; answered OQs to `10`.
-5. Run `python3 scripts/check_trace.py`; it must print `OK`.
+5. Run `make trace` (`rust/target/release/check-trace`); it must print `OK`.
 6. Ask the owner to review and merge. Never merge into `main` or push without the owner's instruction.
 
 **Blocked:** set status `blocked`, record why (EV + OQ), stop and ask.
@@ -97,9 +99,10 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-12-08 | PB-57 runs in the risky tier | routing.md | Lab lock and a local control surface; owner picked (EV-203) |
 | 2026-12-08 | PB-58 runs in the risky tier | routing.md | It adds code beside the measured router; owner picked (EV-222) |
 | 2026-12-05 | Current State split into `06`, `10`, `11`; auto-compact window 300000; session and compaction rules; planner and reviewer grep `10` and `11` | docs/agent, check_trace.py, CLAUDE.md, orchestrator, pb-reviewer, settings | Owner requested context audit (EV-159) |
+| 2026-12-17 | Migrated all Python tooling to Rust (`rust/`); retired Python universally across repo, harness, and rules | rust/, Makefile, README.md, CLAUDE.md, AGENTS.md, .claude/, docs/agent/, experiments/, internal/runrecord/ | Owner instruction: universal Rust tooling (EV-245) |
 
 ## Commands
-`make check` (fmt, vet, test, trace check) · `go test ./...` · `python3 scripts/check_trace.py` ·
+`make check` (fmt, vet, test, trace check) · `go test ./...` · `cargo test --release --manifest-path rust/Cargo.toml` · `make trace` (`rust/target/release/check-trace`) ·
 local lab: `docker compose -f deploy/compose.yaml up -d --build`, or with Prometheus and Grafana
 `make lab` (8 Docker CPUs) · `make test-integration` (needs Docker). Azure: read-only `az … list/show`,
 `terraform validate` and `terraform plan` only.

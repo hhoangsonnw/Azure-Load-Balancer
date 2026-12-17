@@ -4,16 +4,58 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/hhoangsonnw/Azure-Load-Balancer/internal/lablock"
 )
+
+var (
+	rustToolsOnce sync.Once
+	rustToolsDir  string
+	rustToolsErr  error
+)
+
+func ensureRustToolsDir(t *testing.T) string {
+	t.Helper()
+	rustToolsOnce.Do(func() {
+		dir, err := filepath.Abs(filepath.Join("rust", "target", "release"))
+		if err != nil {
+			rustToolsErr = err
+			return
+		}
+		needed := []string{"pb24", "pb50", "pb51", "pb52", "cloudadapt-util"}
+		missing := false
+		for _, bin := range needed {
+			if _, err := os.Stat(filepath.Join(dir, bin)); err != nil {
+				missing = true
+				break
+			}
+		}
+		if missing {
+			args := []string{"build", "--release", "--manifest-path", filepath.Join("rust", "Cargo.toml")}
+			for _, bin := range needed {
+				args = append(args, "--bin", bin)
+			}
+			if out, err := exec.Command("cargo", args...).CombinedOutput(); err != nil {
+				rustToolsErr = fmt.Errorf("build rust tools: %w\n%s", err, out)
+				return
+			}
+		}
+		rustToolsDir = dir
+	})
+	if rustToolsErr != nil {
+		t.Fatal(rustToolsErr)
+	}
+	return rustToolsDir
+}
 
 func buildLabTestTool(t *testing.T, target string) string {
 	t.Helper()
@@ -70,13 +112,12 @@ func newLabFixture(t *testing.T, tool string) labFixture {
 	f.env = append(os.Environ(),
 		"HOME="+f.home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"LABLOCK_TOOL="+tool, "CALL_LOG="+f.calls, "PILOT_COMMAND="+pilot, "HOST_PROBE="+probe,
-		"DOCKER_HOST=unix://"+filepath.Join(dir, "no-docker.sock"), "PYTHONDONTWRITEBYTECODE=1",
+		"DOCKER_HOST=unix://"+filepath.Join(dir, "no-docker.sock"),
+		"CLOUDADAPT_TOOLS_DIR="+ensureRustToolsDir(t),
 		"RATE=1", "VUS=1", "DURATION=1s", "MIN_SUCCESS=0", "CLOUDADAPT_LAB_LOCK_PID=")
 	for _, file := range []string{
 		"Makefile", "experiments/pilot.sh", "experiments/benchmark.sh", "experiments/climb.sh",
-		"experiments/analysis/runs.py", "experiments/analysis/pb24.py", "experiments/analysis/pb50.py",
-		"experiments/analysis/pb51.py", "experiments/analysis/pb52.py",
-		"experiments/lab-lock.sh", "experiments/analysis/lablock.py",
+		"experiments/lab-lock.sh",
 	} {
 		writeLabFixture(t, filepath.Join(f.root, file), mustRead(t, file))
 	}
@@ -121,6 +162,7 @@ func (f labFixture) hold(t *testing.T) {
 
 func TestLabLockEntryPointIsolation(t *testing.T) {
 	tool := buildLabTestTool(t, "./cmd/lablock")
+	toolsDir := ensureRustToolsDir(t)
 	for _, tc := range []struct {
 		name, command string
 		args          []string
@@ -132,11 +174,11 @@ func TestLabLockEntryPointIsolation(t *testing.T) {
 		{"make lab-down", "make", []string{"lab-down"}},
 		{"make test-integration", "make", []string{"test-integration"}},
 		{"lablock helper", tool, []string{"exec", "blocked run", "--", "/bin/true"}},
-		{"pb24 run", "python3", []string{"experiments/analysis/pb24.py", "run", "idle"}},
-		{"pb24 climb", "python3", []string{"experiments/analysis/pb24.py", "climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json"}},
-		{"pb50 run", "python3", []string{"experiments/analysis/pb50.py", "run", "screening"}},
-		{"pb51 run", "python3", []string{"experiments/analysis/pb51.py", "run", "pilot"}},
-		{"pb52 run", "python3", []string{"experiments/analysis/pb52.py", "run", "integrated"}},
+		{"pb24 run", filepath.Join(toolsDir, "pb24"), []string{"run", "idle"}},
+		{"pb24 climb", filepath.Join(toolsDir, "pb24"), []string{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json"}},
+		{"pb50 run", filepath.Join(toolsDir, "pb50"), []string{"run", "screening"}},
+		{"pb51 run", filepath.Join(toolsDir, "pb51"), []string{"run", "pilot"}},
+		{"pb52 run", filepath.Join(toolsDir, "pb52"), []string{"run", "integrated"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
@@ -164,14 +206,14 @@ func TestLabLockEntryPointIsolation(t *testing.T) {
 
 func TestPB24DryRunIsolation(t *testing.T) {
 	f := newLabFixture(t, buildLabTestTool(t, "./cmd/lablock"))
+	pb24 := filepath.Join(ensureRustToolsDir(t), "pb24")
 	f.hold(t)
 	for _, args := range [][]string{
 		{"run", "idle", "--dry-run"},
 		{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json", "--dry-run"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
-			args := append([]string{"experiments/analysis/pb24.py"}, args...)
-			if out, err := f.command(t, "python3", args...).CombinedOutput(); err != nil {
+			if out, err := f.command(t, pb24, args...).CombinedOutput(); err != nil {
 				t.Fatalf("dry run needs no lock: %v\n%s", err, out)
 			}
 		})
@@ -180,6 +222,7 @@ func TestPB24DryRunIsolation(t *testing.T) {
 
 func TestLabLockCampaignIsolationNested(t *testing.T) {
 	tool := buildLabTestTool(t, "./cmd/lablock")
+	util := filepath.Join(ensureRustToolsDir(t), "cloudadapt-util")
 	for _, name := range []string{"pb51", "pb52"} {
 		t.Run(name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
@@ -191,24 +234,8 @@ hold_lab pilot "$0" "$@"
 grep -q '"Kind":"outer campaign"' "$HOME/.cloudadapt/lab.lock"
 printf '%s\n' "$SCENARIO" > "$CALL_LOG"
 `))
-			f.env = append(f.env, "PILOT_COMMAND=experiments/pilot-stub.sh", "PYTHONPATH="+filepath.Join(f.root, "experiments", "analysis"))
-			script := `
-import sys
-from pathlib import Path
-from unittest.mock import patch
-import pb51
-import pb52
-
-root = Path.cwd()
-if sys.argv[1] == "pb51":
-    command = pb51.plan("pilot")[0]
-    sys.exit(pb51.execute_run(command, {"root": root, "results": "results/pilot"}))
-run = pb52.plan(pb52.STAGE)[0]
-with patch.object(pb52, "plan", return_value=[run]), \
-     patch.object(pb52, "read_attempt", return_value=({"exposed": True}, {})):
-    pb52.run_stage(pb52.STAGE, root, "results/pilot")
-`
-			output, err := f.command(t, tool, "exec", "outer campaign", "--", "python3", "-c", script, name).CombinedOutput()
+			f.env = append(f.env, "PILOT_COMMAND=experiments/pilot-stub.sh")
+			output, err := f.command(t, tool, "exec", "outer campaign", "--", util, "nested-campaign", name).CombinedOutput()
 			if err != nil {
 				t.Fatalf("nested campaign: %v\n%s", err, output)
 			}
@@ -252,15 +279,16 @@ printf '%s\n' 'custom-image grafana'
 	})
 	t.Run("compose inherits lock", func(t *testing.T) {
 		f := newLabFixture(t, tool)
+		util := strings.ReplaceAll(filepath.Join(ensureRustToolsDir(t), "cloudadapt-util"), "'", "'\"'\"'")
 		docker := filepath.Join(filepath.Dir(f.root), "bin", "docker")
-		writeLabFixture(t, docker, []byte(`#!/bin/bash
+		writeLabFixture(t, docker, []byte(fmt.Sprintf(`#!/bin/bash
 set -eu
 if [[ $1 == ps ]]; then exit 0; fi
 [[ $1 == compose && $4 == up ]]
-python3 -c 'import os; assert os.path.samestat(os.fstat(3), os.stat(os.path.expanduser("~/.cloudadapt/lab.lock")))'
+'%s' verify-fd 3 "$HOME/.cloudadapt/lab.lock"
 echo 'fake compose received the lock' >&2
 exit 71
-`))
+`, util)))
 		out, err := f.command(t, binary, "-test.run=^TestStoppedWorkerExcluded$").CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "fake compose received the lock") {
 			t.Errorf("integration = %v, want Compose to inherit lock\n%s", err, out)

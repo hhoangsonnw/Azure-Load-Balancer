@@ -466,38 +466,7 @@ if [[ -n ${EMPTY_K6_LOG:-} ]]; then : > "$1"; fi
 
 func checkLegacyPilotReaders(t *testing.T, runDir string, valid bool) {
 	t.Helper()
-	cmd := exec.Command("python3", "-B", "-c", `
-from pathlib import Path
-import sys
-
-sys.path.insert(0, str(Path("experiments/analysis").resolve()))
-import pb50
-import pb51
-import pb52
-
-folder = Path(sys.argv[1])
-valid = sys.argv[2] == "true"
-run = dict(id=folder.name, stage="pilot", scenario="pf6", policy="rr", setting="off",
-           seed=1, faults="", settings_config="config/proxy.compose.json",
-           worker_config="config/worker.json", min_success=10000)
-assert pb50.valid_folder(folder) == valid
-evidence, record = pb52.read_attempt(run, folder)
-assert evidence["valid"] == valid and (record is not None) == valid
-if valid:
-    run_id, path, data = pb51.load_valid_run(folder.parent, run, "fixture")
-    assert run_id == folder.name and path == folder
-    assert pb50.metrics_for(run, data, {})["successes"] == 10000
-    assert pb51.measured_duration(data["summary"], "p(95)", "P95") == 2
-else:
-    try:
-        pb51.load_valid_run(folder.parent, run, "fixture")
-    except ValueError as error:
-        assert "no valid run" in str(error)
-    else:
-        raise AssertionError("PB-51 accepted a run invalidated by sleep")
-assert (folder / "k6_cpu.log").read_text() == "160.00%\n"
-assert len((folder / "k6_cpu.log.times").read_text().splitlines()) == 1
-`, runDir, strconv.FormatBool(valid))
+	cmd := exec.Command(filepath.Join(ensureRustToolsDir(t), "cloudadapt-util"), "check-pilot-readers", runDir, strconv.FormatBool(valid))
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("PB-50/51/52 readers on the pilot archive: %v\n%s", err, output)
 	}

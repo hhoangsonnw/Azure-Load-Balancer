@@ -21,16 +21,12 @@ func TestLabLockAdversarialEntryPointCredentials(t *testing.T) {
 		{"shell stale PID", `export CLOUDADAPT_LAB_LOCK_PID=0; exec 9</dev/null; exec /bin/bash experiments/climb.sh forged three`},
 		{"shell matching PID without descriptor", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9>&-; exec /bin/bash experiments/climb.sh forged three`},
 		{"shell matching PID with unrelated descriptor", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9</dev/null; exec /bin/bash experiments/climb.sh forged three`},
-		{"python matching PID with unrelated descriptor", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9</dev/null; exec python3 experiments/analysis/guard-fixture.py`},
-		{"python matching PID with independently opened lock", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9<"$HOME/.cloudadapt/lab.lock"; exec python3 experiments/analysis/guard-fixture.py`},
+		{"rust matching PID with unrelated descriptor", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9</dev/null; exec "$CLOUDADAPT_TOOLS_DIR/cloudadapt-util" lablock-guard "rust fixture"`},
+		{"rust matching PID with independently opened lock", `export CLOUDADAPT_LAB_LOCK_PID=$$; exec 9<"$HOME/.cloudadapt/lab.lock"; exec "$CLOUDADAPT_TOOLS_DIR/cloudadapt-util" lablock-guard "rust fixture"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
 			writeLabFixture(t, filepath.Join(f.home, ".cloudadapt/bin/lablock"), mustRead(t, tool))
-			writeLabFixture(t, filepath.Join(f.root, "experiments/analysis/guard-fixture.py"), []byte(`import lablock
-lablock.hold("python fixture")
-print("past the guard")
-`))
 			f.hold(t)
 			out, err := f.command(t, "/bin/bash", "-c", tc.command).CombinedOutput()
 			if err == nil || !strings.Contains(string(out), "other checkout campaign") {

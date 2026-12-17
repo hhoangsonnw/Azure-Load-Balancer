@@ -4,7 +4,7 @@
 A pilot run executes a warm-up phase (30–60 s) followed by a measurement phase. The warm-up phase is excluded from measurement, and the measurement phase requires at least 10,000 successful requests after warm-up (NFR-02).
 
 ## Before a run
-- The host needs Docker, Go, and git.
+- The host needs Docker, Go, Rust, and git.
 - Docker Desktop resources must be fixed at 8 CPUs and 8 GiB RAM and not changed between runs.
 - Close heavy applications.
 - The run recreates the lab, so a running lab is stopped.
@@ -78,7 +78,7 @@ The runner fixes `MIX=e04`, `TARGET=http://proxy:8080`, `WEAK=none`, and `WARMUP
 `PILOT_COMMAND` optionally overrides the pilot executable for runner tests.
 
 ### If the campaign stops
-- Resume with the same `pb50.py run <stage> --prefix <prefix>` command; valid runs are skipped.
+- Resume with the same `rust/target/release/pb50 run <stage> --prefix <prefix>` command; valid runs are skipped.
 - An interrupted or crashed attempt counts as the invalid attempt. If the same run fails a second time, the driver stops and the owner decides what to do.
 - Check for a leftover `results/raw/.pilot-lock` and lab containers before resuming.
 - Do not commit changes or switch branches in the worktree during a campaign.
@@ -138,7 +138,7 @@ The `run_valid` (`true` or `false`) and `invalid_reason` columns decide whether 
   - Event capture failed, the measured phase boundaries are missing, or `events.jsonl` could not be assembled or written.
   - Every planned fault window requires matching requests, successful signal commands, and worker state changes in order. Any failure, or any worker activate or deactivate line that no request accounts for (also one with `changed=false`), invalidates the run. The host journal records each command's return time as `sent_time`. Fault schedule validation uses host timestamps only. A `start` activation must return before `run_start`, numeric activations and clears must return at or after their scheduled time and within measurement, and an `end` clear must return after `run_end`. A planned time after `run_end` invalidates the run.
   - The proxy log contains no `readiness_changed` event.
-  - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `go.mod`, `go.sum`).
+  - Uncommitted changes in run inputs (`cmd`, `internal`, `config`, `deploy`, `experiments`, `rust`, `go.mod`, `go.sum`).
   - Interrupted: SIGINT, SIGTERM, or SIGHUP while k6 was running (the script still records the row, tears down the lab, and exits 130, 143, or 129).
     A Ctrl-C after the load test has stopped but before the `docker compose run` command has exited still counts as an interrupt: the run is marked invalid although its measurement is complete. Rerun it under a new name.
 
@@ -177,7 +177,7 @@ Script exit status:
   - In `http_req_failed{scenario:measure}`, `value` is the failed share; `passes` counts failed requests and `fails` counts requests that did not fail.
 
 ## Provenance
-- `git_commit`: full `git rev-parse HEAD`, taken before images are built. Carries suffix `-dirty` if `git status --porcelain --untracked-files=all -- cmd internal config deploy experiments go.mod go.sum` prints anything.
+- `git_commit`: full `git rev-parse HEAD`, taken before images are built. Carries suffix `-dirty` if `git status --porcelain --untracked-files=all -- cmd internal config deploy experiments rust ':(exclude)rust/target' go.mod go.sum` prints anything.
 - `config_hash`: lower-case hex SHA-256 of canonical JSON of `{"proxy": PROXY_CONFIG contents, "worker": WORKER_CONFIG contents}` (decoded preserving number text, re-encoded compact with sorted keys; trailing data is an error), taken before images are built. Policy, seed, scenario, rate, and CPU limits are not hashed (AC-18).
 
 ## Weak-worker pilot (PB-47)
@@ -199,7 +199,7 @@ The weak-worker pilot compared three methods for making worker1 weak under contr
 
 ## PB-25 evaluation runs (E01 and E02)
 
-`python3 experiments/analysis/pb25.py run <prefix> [--block N ...] [--dry-run]`
+`rust/target/release/pb25 run <prefix> [--block N ...] [--dry-run]`
 runs the 98 runs fixed in EV-229 through `pilot.sh`, into `results/raw` and
 `results/runs.csv`. `--dry-run` prints the commands and touches nothing. Policy
 order is shuffled per (block, rate) with the seed string `pb25-<block>-<rate>`;
@@ -224,10 +224,10 @@ test setup, not of the workers (OQ-125).
 
 ## PB-26 evaluation runs (E03 and E04)
 
-`python3 experiments/analysis/pb26.py run <prefix> [--block N ...] [--dry-run]`
-runs the 70 runs fixed in EV-240 the way `pb25.py` runs E01 and E02: same lab lock,
+`rust/target/release/pb26 run <prefix> [--block N ...] [--dry-run]`
+runs the 70 runs fixed in EV-240 the way `pb25` runs E01 and E02: same lab lock,
 refusals, Docker check, frozen configs, policies and exit status (it reuses
-`pb25.py`). Blocks 1 to 5 each run E03 then E04, every policy once, in an order
+`pb25`). Blocks 1 to 5 each run E03 then E04, every policy once, in an order
 shuffled with the seed string `pb26-<e03|e04>-<block>`. Every run has `SEED=1`
 (the E04 request-mix seed; E03 sends only `/light`), equal workers, 200 VUs, a 30 s
 warm-up, `MIN_SUCCESS=10000` and `RESULTS=results/raw`.
@@ -239,10 +239,10 @@ warm-up, `MIN_SUCCESS=10000` and `RESULTS=results/raw`.
 
 `E03` steps, by seconds since `measure` starts: `low1` [0, 60), `high` [60, 120),
 `low2` [120, 180). The run validity rule is the usual one, per run; there is no
-per-step threshold. `pb26.py` also checks that `env.json` records `high_rate_per_s`
+per-step threshold. `pb26` also checks that `env.json` records `high_rate_per_s`
 as planned (and none for E04).
 
-`python3 experiments/analysis/pb26.py report <prefix>... [--headline PREFIX:B,B ...] [--results DIR]`
+`rust/target/release/pb26 report <prefix>... [--headline PREFIX:B,B ...] [--results DIR]`
 reads the finished runs and writes nothing (exit 1 on a record problem, an order
 mismatch or an empty prefix). It prints the PB-25 sections and, for every E03 run, a
 per-step table: attempts, successes, failures (attempts minus successes), success
@@ -256,9 +256,9 @@ used. Medians and paired differences are PB-30.
 
 ## PB-27 evaluation runs (E05 unequal capacity, H1)
 
-`python3 experiments/analysis/pb27.py run <prefix> [--block N ...] [--passive-off] [--dry-run]`
-runs the 35 runs fixed in EV-243 the way `pb25.py` runs E01 and E02 (same lab lock,
-refusals, Docker check and exit status; it reuses `pb25.py`). Every run: `SCENARIO=E05`,
+`rust/target/release/pb27 run <prefix> [--block N ...] [--passive-off] [--dry-run]`
+runs the 35 runs fixed in EV-243 the way `pb25` runs E01 and E02 (same lab lock,
+refusals, Docker check and exit status; it reuses `pb25`). Every run: `SCENARIO=E05`,
 `MIX=e04`, `RATE=2940` (0.7 x (2 x 1,700 + 800), OQ-73), `WEAK=a` (worker1 at `--cpus 0.5`),
 `DURATION=60s`, 30 s warm-up, 200 VUs, `SEED=1`. Name `<prefix>-e05-2940-<policy>-b<block>`;
 blocks 1 to 5 each run the seven policies once, in an order shuffled with the seed string
@@ -271,7 +271,7 @@ blocks 1 to 5 each run the seven policies once, in an order shuffled with the se
 in a HALB or Least Requests primary run (AC-29, EV-67), with the same prefix. Run `report` first:
 `run --passive-off` does not check for an ejection or for the primary runs itself.
 
-`python3 experiments/analysis/pb27.py report <prefix>... [--results DIR]` reads the
+`rust/target/release/pb27 report <prefix>... [--results DIR]` reads the
 finished runs and writes nothing (exit 1 on a record problem or an order mismatch). It
 prints the PB-25 style sections, the `ejected` and `ejection_blocked` count of every run
 (and a record problem for a run without a complete `events.jsonl`, NFR-28), and, per
@@ -287,12 +287,12 @@ The planner owns screening and selection run order; do not start either campaign
 The default results directory is `results/pilot`.
 
 ```sh
-python3 experiments/analysis/pb50.py plan screening
-caffeinate -i python3 experiments/analysis/pb50.py run screening
-python3 experiments/analysis/pb50.py score screening
-python3 experiments/analysis/pb50.py plan selection
-caffeinate -i python3 experiments/analysis/pb50.py run selection
-python3 experiments/analysis/pb50.py score selection
+rust/target/release/pb50 plan screening
+caffeinate -i rust/target/release/pb50 run screening
+rust/target/release/pb50 score screening
+rust/target/release/pb50 plan selection
+caffeinate -i rust/target/release/pb50 run selection
+rust/target/release/pb50 score selection
 ```
 
 Use `--prefix <name>`, `--results results/raw`, and `--match <substring>` for a bounded smoke run. The host must be on AC power and its 1-minute load below 6 before every run. Scores refuse to overwrite existing files.
@@ -309,12 +309,12 @@ run can be retried once. Those retries are outside the budget and can add up to
 20 attempts per stage. The default results directory is `results/pilot`.
 
 ```sh
-python3 experiments/analysis/pb51.py plan pilot
-caffeinate -i python3 experiments/analysis/pb51.py run pilot
-python3 experiments/analysis/pb51.py score pilot
-python3 experiments/analysis/pb51.py plan evaluation
-caffeinate -i python3 experiments/analysis/pb51.py run evaluation
-python3 experiments/analysis/pb51.py score evaluation
+rust/target/release/pb51 plan pilot
+caffeinate -i rust/target/release/pb51 run pilot
+rust/target/release/pb51 score pilot
+rust/target/release/pb51 plan evaluation
+caffeinate -i rust/target/release/pb51 run evaluation
+rust/target/release/pb51 score evaluation
 ```
 
 Keep the host on AC power, its 1-minute load below 6, and its lid open. Run with
@@ -363,9 +363,9 @@ The integrated pilot plans 45 runs on seed 501 with passive health set to
 three PF3b sizes. The default results directory is `results/pilot`.
 
 ```sh
-python3 experiments/analysis/pb52.py plan integrated
-caffeinate -i python3 experiments/analysis/pb52.py run integrated
-python3 experiments/analysis/pb52.py score integrated
+rust/target/release/pb52 plan integrated
+caffeinate -i rust/target/release/pb52 run integrated
+rust/target/release/pb52 score integrated
 ```
 
 Keep the host on AC power and its 1-minute load below 6. Make no commits
@@ -389,21 +389,21 @@ to be `none` on valid attempts.
 Analyze the archived campaign from the repository root.
 
 ```sh
-python3 experiments/analysis/pb24.py values --prefix pb24 --stage-prefix lrt=pb24r1000
+rust/target/release/pb24 values --prefix pb24 --stage-prefix lrt=pb24r1000
 ```
 
 Preview the collection stages with
-`python3 experiments/analysis/pb24.py run all --dry-run`. Climb attempts and the
+`rust/target/release/pb24 run all --dry-run`. Climb attempts and the
 sweep rate depend on earlier results. Collect runs on one commit with clean
 run inputs in `cmd/`, `internal/`,
-`config/`, `deploy/`, `experiments/`, `go.mod`, and `go.sum`. Keep the Mac on AC
+`config/`, `deploy/`, `experiments/`, `rust/`, `go.mod`, and `go.sum`. Keep the Mac on AC
 power with the lid open. The driver waits for a 1-minute load below 6 before
 each pilot. The pilot exits 2 before lab setup if monitoring is running or its
 status is unknown. Keep one `caffeinate -is` assertion across the campaign,
 including waits between pilots and stages.
 
 The archived campaign used the `cost` and `rate-check` stages of
-[`2026-12-08-pb24-cost-runs.py`](../docs/research/2026-12-08-pb24-cost-runs.py)
+[`pb24-cost-runs`](../rust/src/pb24_research.rs)
 at the reviewed commit `3b067b7`. For a fresh sweep, `run lrt` uses 200 VUs at 25% of the
 sustainable E04 pool rate, rounded down (1,000 requests/s for the campaign).
 Idle and reference use 50 VUs. The earlier `pb24-lrt-*` and
@@ -437,7 +437,7 @@ command from the stage's `--dry-run` preview a fresh prefix and pass it to
 ```sh
 experiments/climb.sh pb24-retry-worker-weak pb24 --mix e04 --target worker1 --weak a \
   --vus 200 --proxy-config config/pb50/proxy-f5-c2000.json
-python3 experiments/analysis/pb24.py values --prefix pb24 --climb-prefix worker-weak=pb24-retry --stage-prefix lrt=pb24r1000
+rust/target/release/pb24 values --prefix pb24 --climb-prefix worker-weak=pb24-retry --stage-prefix lrt=pb24r1000
 ```
 
 If you retry the pool E04 climb, pass its `--climb-prefix pool-e04=…` to
@@ -447,9 +447,9 @@ requires a fresh knee climb that records that idle run's ID. For example,
 rerun idle and knee and use the existing runs for the remaining stages.
 
 ```sh
-caffeinate -is python3 experiments/analysis/pb24.py run idle --stage-prefix idle=pb24-retry
-caffeinate -is python3 experiments/analysis/pb24.py run knee --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
-python3 experiments/analysis/pb24.py values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry --stage-prefix lrt=pb24r1000
+caffeinate -is rust/target/release/pb24 run idle --stage-prefix idle=pb24-retry
+caffeinate -is rust/target/release/pb24 run knee --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry
+rust/target/release/pb24 values --stage-prefix idle=pb24-retry --climb-prefix knee=pb24-retry --stage-prefix lrt=pb24r1000
 ```
 
 A final-step generator CPU reading over its limit makes a climb a lower
@@ -475,8 +475,8 @@ Use one fresh prefix for both amendment stages and collect them on the same
 clean commit. Preview the commands before collecting.
 
 ```sh
-python3 experiments/analysis/pb24.py run amend-capacity --prefix pb24-amend --dry-run
-python3 experiments/analysis/pb24.py run amend-pool --prefix pb24-amend --dry-run
+rust/target/release/pb24 run amend-capacity --prefix pb24-amend --dry-run
+rust/target/release/pb24 run amend-pool --prefix pb24-amend --dry-run
 ```
 
 Remove `--dry-run` to collect. `amend-capacity` measures worker1 directly at
@@ -498,7 +498,7 @@ is a `testbed limit`. E04 offers half the passing rate, rounded down. If
 4,000 fails, ask the owner because there is no passing rate.
 
 ```sh
-python3 experiments/analysis/pb24.py amend-values --prefix pb24-amend
+rust/target/release/pb24 amend-values --prefix pb24-amend
 ```
 
 `amend-values` replays both sections from their records and logs. It reports
@@ -512,8 +512,8 @@ Section F was approved after the first attempt returned no accepted value
 (EV-217). Preview the fresh collection and use `--second-attempt` to report it.
 
 ```sh
-python3 experiments/analysis/pb24.py run amend-capacity-second --prefix pb24-amend2 --dry-run
-python3 experiments/analysis/pb24.py amend-values --prefix pb24-amend2 --second-attempt
+rust/target/release/pb24 run amend-capacity-second --prefix pb24-amend2 --dry-run
+rust/target/release/pb24 amend-values --prefix pb24-amend2 --second-attempt
 ```
 
 Remove `--dry-run` to collect. The idle run ends in `-idle-f` and the

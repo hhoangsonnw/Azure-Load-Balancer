@@ -1,35 +1,27 @@
-.PHONY: fmt vet test test-integration trace check lab lab-down ui
+.PHONY: fmt vet build-rust test test-integration trace check lab lab-down ui
 
 fmt:
 	@files=$$(gofmt -l .) || exit 1; \
 	if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
+	cargo fmt --manifest-path rust/Cargo.toml -- --check
 
 vet:
 	go vet ./...
+	cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 
-test:
+build-rust:
+	cargo build --release --manifest-path rust/Cargo.toml
+
+test: build-rust
 	go test ./...
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_runs.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb50.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb52.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb52_adversarial.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb24.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb25.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb25_adversarial.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb25_report.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_pilot.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_report.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb26_adversarial.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb27.py
-	PYTHONDONTWRITEBYTECODE=1 python3 experiments/analysis/test_pb27_report.py
+	cargo test --release --manifest-path rust/Cargo.toml
 
 test-integration:
 	go test -tags integration -count=1 -run TestStoppedWorkerExcluded -v .
 
-trace:
-	python3 scripts/check_trace.py
-	python3 scripts/test_check_trace.py
+trace: build-rust
+	rust/target/release/check-trace
+	cargo test --release --manifest-path rust/Cargo.toml --test check_trace
 
 check:
 	@$(MAKE) --no-print-directory fmt

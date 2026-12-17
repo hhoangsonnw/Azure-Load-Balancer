@@ -3,11 +3,22 @@ set -eu
 export LC_ALL=C
 
 fail() { printf '%s\n' "$*" >&2; exit "${2:-2}"; }
+resolve_tools_dir() {
+    local dir=${CLOUDADAPT_TOOLS_DIR:-$root/rust/target/release}
+    if [[ ! -x "$dir/$1" && -f "$root/rust/Cargo.toml" ]]; then
+        cargo build --release --manifest-path "$root/rust/Cargo.toml" --bin pb24 --bin cloudadapt-util >&2 ||
+            fail "Could not build Rust tools in $root/rust" 1
+    fi
+    [[ -x "$dir/$1" ]] || fail "Missing Rust tool: $dir/$1" 1
+    printf '%s\n' "$dir"
+}
+
 if [[ ${2-} == pb24 ]]; then
     prefix=$1
     shift 2
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-    exec python3 "$root/experiments/analysis/pb24.py" climb "$prefix" "$@"
+    tools_dir=$(resolve_tools_dir pb24)
+    exec "$tools_dir/pb24" climb "$prefix" "$@"
 fi
 [[ $# == 2 && $1 =~ ^[a-z0-9][a-z0-9-]*$ && ( $2 == three || $2 == two ) ]] ||
     fail 'Usage: experiments/climb.sh <prefix> <three|two> or <prefix> pb24 --help'
@@ -17,6 +28,7 @@ mode=$2
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$root/experiments/lab-lock.sh"
 hold_lab climb "$BASH" "$root/experiments/climb.sh" "$@"
+tools_dir=$(resolve_tools_dir cloudadapt-util)
 pilot=${PILOT_COMMAND:-$root/experiments/pilot.sh}
 results=$root/results/pilot
 log=$results/$prefix-climb.log
@@ -50,16 +62,8 @@ while :; do
     if [[ -e $results/$name || -L $results/$name ]]; then
         fail "Refusing existing run folder: $results/$name" 1
     fi
-    existing=$(python3 - "$csv" "$name" <<'PY'
-import csv, os, sys
-path, run_id = sys.argv[1:]
-if not os.path.exists(path):
-    print(0)
-else:
-    with open(path, newline="", encoding="utf-8") as source:
-        print(sum(1 for row in csv.DictReader(source) if row.get("run_id") == run_id))
-PY
-    ) || fail 'Could not inspect pilot CSV before run' 1
+    existing=$("$tools_dir/cloudadapt-util" csv-count "$csv" "$name") ||
+        fail 'Could not inspect pilot CSV before run' 1
     [[ $existing == 0 ]] || fail "Refusing existing CSV row for $name" 1
 
     if RESULTS=results/pilot TARGET=http://proxy:8080 MIX=light WEAK=none WARMUP=30s \
@@ -74,21 +78,7 @@ PY
         129|130|143) exit "$pilot_status" ;;
     esac
 
-    if ! row=$(python3 - "$csv" "$name" <<'PY'
-import csv, os, sys
-path, run_id = sys.argv[1:]
-if not os.path.exists(path):
-    sys.exit(3)
-with open(path, newline="", encoding="utf-8") as source:
-    matches = [row for row in csv.DictReader(source) if row.get("run_id") == run_id]
-if len(matches) != 1:
-    sys.exit(3)
-row = matches[0]
-for field in ("run_valid", "successes", "attempts", "invalid_reason"):
-    value = row.get(field, "") or ""
-    print(value.replace("\t", " ").replace("\r", " ").replace("\n", " "))
-PY
-    ); then
+    if ! row=$("$tools_dir/cloudadapt-util" csv-row "$csv" "$name"); then
         fail "No unique CSV row for $name after pilot returned" 1
     fi
     run_valid=$(printf '%s\n' "$row" | sed -n '1p')
