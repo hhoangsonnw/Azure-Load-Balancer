@@ -1,7 +1,9 @@
 package runrecord
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -11,14 +13,16 @@ import (
 )
 
 type FaultPlan struct {
-	Duration time.Duration
-	Backends map[string]string
-	Windows  []FaultWindow
+	Duration       time.Duration
+	PassiveEnabled bool `json:"passive_enabled,omitempty"`
+	Backends       map[string]string
+	Windows        []FaultWindow
 }
 
 type FaultWindow struct {
 	Service    string
 	BeforeLoad bool
+	Kill       bool `json:"kill,omitempty"`
 	On, Off    time.Duration
 }
 
@@ -36,11 +40,14 @@ func PrepareFaults(root, proxyPath, duration, faults string) (FaultPlan, error) 
 		return plan, err
 	}
 	cfg, err := readJSON[struct {
-		Backends []struct{ Name, URL string }
+		Backends      []struct{ Name, URL string }
+		PassiveHealth json.RawMessage `json:"passive_health"`
 	}](path)
 	if err != nil {
 		return plan, fmt.Errorf("proxy config: %w", err)
 	}
+	trimmedPassive := bytes.TrimSpace(cfg.PassiveHealth)
+	plan.PassiveEnabled = len(trimmedPassive) > 0 && string(trimmedPassive) != "null"
 	plan.Backends = make(map[string]string)
 	counts := make(map[string]int)
 	for _, backend := range cfg.Backends {
@@ -75,6 +82,14 @@ func PrepareFaults(root, proxyPath, duration, faults string) (FaultPlan, error) 
 		if counts[service] != 1 {
 			return plan, fmt.Errorf("FAULTS worker %s must map to one backend URL in the proxy config", service)
 		}
+		if on == "kill" {
+			at, err := parseOffset(off)
+			if err != nil {
+				return plan, err
+			}
+			plan.Windows = append(plan.Windows, FaultWindow{Service: service, Kill: true, On: at, Off: length})
+			continue
+		}
 		window := FaultWindow{Service: service, BeforeLoad: on == "start", Off: length}
 		if !window.BeforeLoad {
 			window.On, err = parseOffset(on)
@@ -98,11 +113,26 @@ func PrepareFaults(root, proxyPath, duration, faults string) (FaultPlan, error) 
 	})
 	for i := 1; i < len(plan.Windows); i++ {
 		a, b := plan.Windows[i-1], plan.Windows[i]
-		if a.Service == b.Service && a.Off > b.On {
+		if a.Service == b.Service && (a.Kill || b.Kill || a.Off > b.On) {
 			return plan, fmt.Errorf("FAULTS windows overlap for %s", a.Service)
 		}
 	}
 	return plan, nil
+}
+
+// KilledServices returns the set of worker service names with a `:kill:` fault entry.
+func KilledServices(faults string) map[string]bool {
+	killed := make(map[string]bool)
+	if faults == "" {
+		return killed
+	}
+	for entry := range strings.SplitSeq(faults, ",") {
+		parts := strings.Split(entry, ":")
+		if len(parts) == 3 && parts[1] == "kill" && slices.Contains(workerNames[:], parts[0]) {
+			killed[parts[0]] = true
+		}
+	}
+	return killed
 }
 
 func LoadFaultPlan(path string) (FaultPlan, error) {

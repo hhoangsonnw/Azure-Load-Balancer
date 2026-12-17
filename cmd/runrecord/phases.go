@@ -63,14 +63,21 @@ func capturePhases(planPath, k6Log, journal, readyFile string) error {
 	if len(plan.Windows) != 0 {
 		sources = runrecord.FindWorkers(ctx)
 	}
-	err = runPhases(ctx, plan, k6Log, file, pilotGone,
+	err = runPhasesWithKill(ctx, plan, k6Log, file, pilotGone,
 		func() error { return os.WriteFile(readyFile, nil, 0o644) },
-		sources.SignalWorker)
+		sources.SignalWorker,
+		sources.KillWorker)
 	return errors.Join(err, file.Close())
 }
 
 func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, journal io.Writer,
-	pilotGone func() bool, markReady func() error, signalWorker func(service, signal string) error) (err error) {
+	pilotGone func() bool, markReady func() error, signalWorker func(service, signal string) error) error {
+	return runPhasesWithKill(ctx, plan, k6Log, journal, pilotGone, markReady, signalWorker, nil)
+}
+
+func runPhasesWithKill(ctx context.Context, plan runrecord.FaultPlan, k6Log string, journal io.Writer,
+	pilotGone func() bool, markReady func() error, signalWorker func(service, signal string) error,
+	killWorker func(service string) (time.Time, error)) (err error) {
 	var started, ended time.Time
 	active := make(map[string]time.Duration)
 	encoder := json.NewEncoder(journal)
@@ -126,6 +133,10 @@ func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, jour
 		if ctx.Err() != nil || pilotGone() {
 			return err
 		}
+		if window.Kill {
+			actions = append(actions, action{window, window.On, true})
+			continue
+		}
 		if window.BeforeLoad {
 			active[window.Service] = window.Off
 			send(window.Service, true, time.Now())
@@ -165,6 +176,29 @@ func runPhases(ctx context.Context, plan runrecord.FaultPlan, k6Log string, jour
 		at := started.Add(action.offset)
 		if !waitUntil(ctx, at) || pilotGone() || !time.Now().Before(deadline) {
 			break
+		}
+		if action.Kill {
+			var origin time.Time
+			var killErr error
+			if killWorker == nil {
+				killErr = errors.New("worker kill handler unavailable")
+			} else {
+				origin, killErr = killWorker(action.Service)
+			}
+			ev := runrecord.PhaseEvent{
+				Event:      "worker_killed",
+				Time:       at.UTC(),
+				SentTime:   time.Now().UTC(),
+				OriginTime: origin,
+				Service:    action.Service,
+				Signal:     "KILL",
+			}
+			if killErr != nil {
+				ev.Error = killErr.Error()
+				fmt.Fprintf(os.Stderr, "%s KILL: %v\n", action.Service, killErr)
+			}
+			record(ev)
+			continue
 		}
 		if action.on {
 			active[action.Service] = action.Off

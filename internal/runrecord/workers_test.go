@@ -7,11 +7,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 type captureTransport func(*http.Request) (*http.Response, error)
@@ -293,5 +295,31 @@ func TestFindWorkersUsesDockerUnixSocket(t *testing.T) {
 	}
 	if sources.engine != nil {
 		sources.engine.CloseIdleConnections()
+	}
+}
+
+func TestReadKillEventTimeStopsAtFirstKill(t *testing.T) {
+	const wantNano = 1797501620123456789
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/events" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"Action":"kill","timeNano":1797501620123456789}`+"\n")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	got, err := readKillEventTime(ctx, server.Client(), server.URL, "cid-1", 1797501615, 1797501625)
+	if err != nil {
+		t.Fatalf("readKillEventTime error = %v", err)
+	}
+	if got.UnixNano() != wantNano {
+		t.Fatalf("got %d, want %d", got.UnixNano(), wantNano)
 	}
 }

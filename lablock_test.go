@@ -31,7 +31,7 @@ func ensureRustToolsDir(t *testing.T) string {
 			rustToolsErr = err
 			return
 		}
-		needed := []string{"pb24", "pb25", "pb26", "pb27", "pb50", "pb51", "pb52", "cloudadapt-util"}
+		needed := []string{"pb24", "pb25", "pb26", "pb27", "pb28", "pb50", "pb51", "pb52", "cloudadapt-util"}
 		missing := false
 		for _, bin := range needed {
 			if _, err := os.Stat(filepath.Join(dir, bin)); err != nil {
@@ -179,13 +179,14 @@ func TestLabLockEntryPointIsolation(t *testing.T) {
 		{"pb25 run", filepath.Join(toolsDir, "pb25"), []string{"run", "isolation"}},
 		{"pb26 run", filepath.Join(toolsDir, "pb26"), []string{"run", "isolation"}},
 		{"pb27 run", filepath.Join(toolsDir, "pb27"), []string{"run", "isolation"}},
+		{"pb28 run", filepath.Join(toolsDir, "pb28"), []string{"run", "isolation"}},
 		{"pb50 run", filepath.Join(toolsDir, "pb50"), []string{"run", "screening"}},
 		{"pb51 run", filepath.Join(toolsDir, "pb51"), []string{"run", "pilot"}},
 		{"pb52 run", filepath.Join(toolsDir, "pb52"), []string{"run", "integrated"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
-			if tc.name == "pb25 run" || tc.name == "pb26 run" || tc.name == "pb27 run" {
+			if tc.name == "pb25 run" || tc.name == "pb26 run" || tc.name == "pb27 run" || tc.name == "pb28 run" {
 				f.env = append(f.env, "PB25_TEST_FAKES=1")
 			}
 			if tc.name == "make test-integration" {
@@ -225,6 +226,7 @@ func TestPB24DryRunIsolation(t *testing.T) {
 		{"pb25 run", filepath.Join(toolsDir, "pb25"), []string{"run", "demo", "--dry-run"}},
 		{"pb26 run", filepath.Join(toolsDir, "pb26"), []string{"run", "demo", "--dry-run"}},
 		{"pb27 run", filepath.Join(toolsDir, "pb27"), []string{"run", "demo", "--dry-run"}},
+		{"pb28 run", filepath.Join(toolsDir, "pb28"), []string{"run", "demo", "--dry-run"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if out, err := f.command(t, tc.bin, tc.args...).CombinedOutput(); err != nil {

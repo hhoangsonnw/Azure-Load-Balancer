@@ -182,3 +182,62 @@ func TestFaultPhasesOrphanBeforeStart(t *testing.T) {
 		t.Fatalf("orphan activated a fault before measurement: %q, %v", journal, err)
 	}
 }
+
+func TestFaultPhasesWithKill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "k6.log")
+	if err := os.WriteFile(path, []byte("measure_start\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		plan := runrecord.FaultPlan{
+			Duration: 10 * time.Second,
+			Windows:  []runrecord.FaultWindow{{Service: "worker1", Kill: true, On: 3 * time.Second, Off: 10 * time.Second}},
+		}
+		var tape bytes.Buffer
+		var signals []string
+		var killed []string
+		var originTime time.Time
+		err := runPhasesWithKill(ctx, plan, path, &tape, func() bool { return false },
+			func() error { return nil },
+			func(service, signal string) error {
+				signals = append(signals, service+":"+signal)
+				return nil
+			},
+			func(service string) (time.Time, error) {
+				killed = append(killed, service)
+				time.Sleep(2 * time.Millisecond)
+				originTime = time.Now().UTC()
+				return originTime, nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(signals) != 0 {
+			t.Fatalf("unexpected VTALRM/ALRM signals on kill: %v", signals)
+		}
+		if !slices.Equal(killed, []string{"worker1"}) {
+			t.Fatalf("killed = %v, want [worker1]", killed)
+		}
+		var sawKill bool
+		dec := json.NewDecoder(&tape)
+		for {
+			var ev runrecord.PhaseEvent
+			if err := dec.Decode(&ev); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Event == "worker_killed" {
+				sawKill = true
+				if ev.Signal != "KILL" || !ev.OriginTime.Equal(originTime) {
+					t.Fatalf("worker_killed event = %+v, want origin %s", ev, originTime)
+				}
+			}
+		}
+		if !sawKill {
+			t.Fatal("missing worker_killed event in journal")
+		}
+	})
+}

@@ -21,6 +21,10 @@ func TestFaultPlan(t *testing.T) {
 		{"start and end", "worker2:start:end", true},
 		{"adjacent and independent", "worker1:12:15,worker1:0:12,worker3:2.5:12.000001", true},
 		{"same worker overlap", "worker1:0:5,worker1:4:6", false},
+		{"kill window", "worker1:kill:20", true},
+		{"kill and signal overlap", "worker1:0:5,worker1:kill:20", false},
+		{"kill at duration", "worker1:kill:60", false},
+		{"kill invalid start", "worker1:kill:start", false},
 		{"duplicate", "worker1:0:5,worker1:0:5", false},
 		{"equal times", "worker1:1:1.0", false},
 		{"reversed", "worker1:1:0", false},
@@ -274,9 +278,134 @@ func TestCheckFaultWindowsRejectsInvalidSignalTiming(t *testing.T) {
 				{PhaseEvent{Event: "fault_injected", Time: on, SentTime: start.Add(tc.onSent)}, on},
 				{PhaseEvent{Event: "fault_cleared", Time: off, SentTime: start.Add(tc.offSent)}, off},
 			}}
-			if reasons := checkFaultWindows(plan, start, start.Add(duration), faults); len(reasons) == 0 {
+			if reasons := checkFaultWindows(plan, start, start.Add(duration), faults, nil); len(reasons) == 0 {
 				t.Fatal("invalid host signal timing accepted")
 			}
 		})
 	}
+}
+
+func TestBuildEventsDetectionSummary(t *testing.T) {
+	start := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	origin := start.Add(20 * time.Second)
+	end := start.Add(60 * time.Second)
+
+	writeRunFiles := func(t *testing.T, proxyLines string) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		services := "proxy-1 | 2026-12-17T09:59:32Z {\"event\":\"readiness_changed\",\"time\":\"2026-12-17T09:59:32Z\",\"seq\":1,\"backend\":\"worker1\",\"ready\":true}\n" + proxyLines
+		if err := os.WriteFile(filepath.Join(dir, "services.log"), []byte(services), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		journal := filepath.Join(dir, "journal")
+		records := []PhaseEvent{
+			{Event: "run_start", Time: start},
+			{Event: "worker_killed", Time: start.Add(20 * time.Second), SentTime: start.Add(20*time.Second + 5*time.Millisecond), OriginTime: origin, Service: "worker1", Signal: "KILL"},
+			{Event: "run_end", Time: end},
+		}
+		file, err := os.Create(journal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range records {
+			if err := json.NewEncoder(file).Encode(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file.Close()
+		return dir, journal
+	}
+
+	readSummary := func(t *testing.T, dir string) map[string]any {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				t.Fatal(err)
+			}
+			if m["event"] == "detection_summary" {
+				return m
+			}
+		}
+		t.Fatalf("missing detection_summary in %s", data)
+		return nil
+	}
+
+	planWithPassive := func(passive bool) FaultPlan {
+		return FaultPlan{
+			Duration:       60 * time.Second,
+			PassiveEnabled: passive,
+			Backends:       map[string]string{"worker1": "worker1"},
+			Windows:        []FaultWindow{{Service: "worker1", Kill: true, On: 20 * time.Second, Off: 60 * time.Second}},
+		}
+	}
+
+	t.Run("passive beats readiness", func(t *testing.T) {
+		dir, journal := writeRunFiles(t,
+			"proxy-1 | x {\"event\":\"ejected\",\"time\":\"2026-12-17T10:00:20.050Z\",\"seq\":2,\"backend\":\"worker1\"}\n"+
+				"proxy-1 | x {\"event\":\"readiness_changed\",\"time\":\"2026-12-17T10:00:23.000Z\",\"seq\":3,\"backend\":\"worker1\",\"ready\":false}\n")
+		if reasons := BuildEvents(dir, journal, planWithPassive(true)); len(reasons) != 0 {
+			t.Fatalf("unexpected reasons: %v", reasons)
+		}
+		s := readSummary(t, dir)
+		if s["detection_s"] != 3.0 || s["passive_ejection_s"] != 0.05 || s["effective_exclusion_s"] != 0.05 {
+			t.Fatalf("summary = %v", s)
+		}
+	})
+
+	t.Run("readiness beats passive stays valid", func(t *testing.T) {
+		dir, journal := writeRunFiles(t,
+			"proxy-1 | x {\"event\":\"readiness_changed\",\"time\":\"2026-12-17T10:00:22.000Z\",\"seq\":2,\"backend\":\"worker1\",\"ready\":false}\n")
+		if reasons := BuildEvents(dir, journal, planWithPassive(true)); len(reasons) != 0 {
+			t.Fatalf("unexpected reasons: %v", reasons)
+		}
+		s := readSummary(t, dir)
+		if s["detection_s"] != 2.0 || s["passive_ejection_s"] != unavailable || s["effective_exclusion_s"] != 2.0 {
+			t.Fatalf("summary = %v", s)
+		}
+	})
+
+	t.Run("fail open delays effective exclusion", func(t *testing.T) {
+		dir, journal := writeRunFiles(t,
+			"proxy-1 | x {\"event\":\"fail_open_start\",\"time\":\"2026-12-17T10:00:19.000Z\",\"seq\":2}\n"+
+				"proxy-1 | x {\"event\":\"ejected\",\"time\":\"2026-12-17T10:00:20.100Z\",\"seq\":3,\"backend\":\"worker1\"}\n"+
+				"proxy-1 | x {\"event\":\"fail_open_end\",\"time\":\"2026-12-17T10:00:21.500Z\",\"seq\":4}\n"+
+				"proxy-1 | x {\"event\":\"readiness_changed\",\"time\":\"2026-12-17T10:00:23.000Z\",\"seq\":5,\"backend\":\"worker1\",\"ready\":false}\n")
+		if reasons := BuildEvents(dir, journal, planWithPassive(true)); len(reasons) != 0 {
+			t.Fatalf("unexpected reasons: %v", reasons)
+		}
+		s := readSummary(t, dir)
+		if s["detection_s"] != 3.0 || s["passive_ejection_s"] != 0.1 || s["effective_exclusion_s"] != 1.5 {
+			t.Fatalf("summary = %v", s)
+		}
+	})
+
+	t.Run("passive off", func(t *testing.T) {
+		dir, journal := writeRunFiles(t,
+			"proxy-1 | x {\"event\":\"readiness_changed\",\"time\":\"2026-12-17T10:00:22.500Z\",\"seq\":2,\"backend\":\"worker1\",\"ready\":false}\n")
+		if reasons := BuildEvents(dir, journal, planWithPassive(false)); len(reasons) != 0 {
+			t.Fatalf("unexpected reasons: %v", reasons)
+		}
+		s := readSummary(t, dir)
+		if s["detection_s"] != 2.5 || s["passive_ejection_s"] != notApplicable || s["effective_exclusion_s"] != 2.5 {
+			t.Fatalf("summary = %v", s)
+		}
+	})
+
+	t.Run("missing readiness invalidates", func(t *testing.T) {
+		dir, journal := writeRunFiles(t,
+			"proxy-1 | x {\"event\":\"ejected\",\"time\":\"2026-12-17T10:00:20.100Z\",\"seq\":2,\"backend\":\"worker1\"}\n")
+		reasons := BuildEvents(dir, journal, planWithPassive(true))
+		if !strings.Contains(strings.Join(reasons, "; "), "missing detection_s telemetry") {
+			t.Fatalf("reasons = %v, want missing detection_s telemetry", reasons)
+		}
+		s := readSummary(t, dir)
+		if s["detection_s"] != unavailable {
+			t.Fatalf("detection_s = %v, want unavailable", s["detection_s"])
+		}
+	})
 }

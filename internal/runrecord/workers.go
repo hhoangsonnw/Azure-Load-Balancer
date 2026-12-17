@@ -88,6 +88,79 @@ func (s WorkerSources) SignalWorker(service, signal string) error {
 	return nil
 }
 
+// KillWorker kills the Compose container for service and returns the UTC
+// timestamp of the Docker Engine `kill` event (ADR-11 §8 origin).
+func (s WorkerSources) KillWorker(service string) (time.Time, error) {
+	id := s.ids[service]
+	if id == "" {
+		return time.Time{}, fmt.Errorf("no lab container for %s", service)
+	}
+	if s.engine == nil {
+		return time.Time{}, errors.New("docker engine socket unavailable")
+	}
+	since := time.Now().UTC().Add(-5 * time.Second).Unix()
+	killCtx, killCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer killCancel()
+	output, err := exec.CommandContext(killCtx, "docker", "kill", id).CombinedOutput()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	}
+	eventCtx, eventCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer eventCancel()
+	until := time.Now().UTC().Add(5 * time.Second).Unix()
+	return readKillEventTime(eventCtx, s.engine, "http://docker", id, since, until)
+}
+
+func readKillEventTime(ctx context.Context, client *http.Client, baseURL, containerID string, since, until int64) (time.Time, error) {
+	filterJSON, err := json.Marshal(map[string][]string{
+		"container": {containerID},
+		"event":     {"kill"},
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	query := url.Values{
+		"since":   {strconv.FormatInt(since, 10)},
+		"until":   {strconv.FormatInt(until, 10)},
+		"filters": {string(filterJSON)},
+	}
+	endpoint := strings.TrimRight(baseURL, "/") + "/events?" + query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return time.Time{}, fmt.Errorf("docker events HTTP %s", resp.Status)
+	}
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var ev struct {
+			Action   string `json:"Action"`
+			Status   string `json:"status"`
+			TimeNano int64  `json:"timeNano"`
+		}
+		if err := dec.Decode(&ev); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return time.Time{}, err
+		}
+		action := ev.Action
+		if action == "" {
+			action = ev.Status
+		}
+		if action == "kill" && ev.TimeNano > 0 {
+			return time.Unix(0, ev.TimeNano).UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("no kill event found for container %s", containerID)
+}
+
 func FindWorkers(ctx context.Context) WorkerSources {
 	sources := WorkerSources{metrics: &http.Client{Timeout: workerRequestTimeout}}
 	host := os.Getenv("DOCKER_HOST")

@@ -40,6 +40,7 @@ type environment struct {
 		Seed   json.RawMessage
 		Rate   json.Number `json:"rate_per_s"`
 		Target string
+		Faults string
 	}
 }
 
@@ -103,7 +104,25 @@ func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, even
 			failures = append(failures, err.Error())
 		}
 	}
+	detectionS := notApplicable
+	killed := KilledServices(env.Load.Faults)
+	if len(killed) > 0 {
+		detectionS = readDetectionS(filepath.Join(dir, "events.jsonl"))
+		if detectionS == unavailable {
+			hasDetReason := false
+			for _, f := range failures {
+				if strings.Contains(f, "detection_s") {
+					hasDetReason = true
+					break
+				}
+			}
+			if !hasDetReason {
+				failures = append(failures, "missing detection_s telemetry")
+			}
+		}
+	}
 	row, result := evaluate(env, summary.Metrics, summaryErr, samples, signal, measured, failures, fallback...)
+	row[18] = detectionS
 	result.WorkerCPU = make(map[string]any, len(workerNames))
 	for _, name := range workerNames {
 		value := workers[name].CPUCores
@@ -296,7 +315,26 @@ func evaluate(env environment, summary metrics, summaryErr error, samples []floa
 	return row, result
 }
 
+func readDetectionS(eventsPath string) string {
+	val := unavailable
+	_ = scanLines(eventsPath, func(line []byte) error {
+		var ev struct {
+			Event      string `json:"event"`
+			DetectionS any    `json:"detection_s"`
+		}
+		if err := json.Unmarshal(line, &ev); err != nil || ev.Event != "detection_summary" {
+			return nil
+		}
+		if num, ok := ev.DetectionS.(float64); ok && num >= 0 && !math.IsInf(num, 0) {
+			val = strconv.FormatFloat(num, 'f', -1, 64)
+		}
+		return nil
+	})
+	return val
+}
+
 func labSettings(env environment) (string, uint64, []string) {
+	killed := KilledServices(env.Load.Faults)
 	byName := make(map[string]container)
 	for _, c := range env.Containers {
 		byName[c.Name] = c
@@ -320,8 +358,14 @@ func labSettings(env environment) (string, uint64, []string) {
 			failures = append(failures, service+" has no inspectable container")
 			continue
 		}
-		if service != "k6" && c.Status != "running" {
-			failures = append(failures, service+" is "+c.Status)
+		if service != "k6" {
+			if killed[service] {
+				if c.Status != "exited" {
+					failures = append(failures, service+" is "+c.Status)
+				}
+			} else if c.Status != "running" {
+				failures = append(failures, service+" is "+c.Status)
+			}
 		}
 		part := service + "=cpuset:" + c.CPUSet
 		if c.NanoCPUs > 0 {

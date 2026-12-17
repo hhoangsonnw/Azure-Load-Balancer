@@ -394,3 +394,63 @@ func writeFixture(t *testing.T, path, contents string) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteKilledWorkerAndDetectionS(t *testing.T) {
+	dir := t.TempDir()
+	env := testEnvironment()
+	env.Name = "e07-run"
+	env.Scenario = "E07"
+	env.EndedAt = ""
+	env.Load.Faults = "worker1:kill:20"
+	env.Containers[0].Name = "cloudadapt-k6-e07-run"
+	for i := range env.Containers {
+		if env.Containers[i].Name == "worker1" {
+			env.Containers[i].Status = "exited"
+		}
+	}
+	envBytes, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "env.json"), envBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "k6.log"), []byte("measure_start\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "services.log"), []byte("ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	summaryBytes, err := json.Marshal(map[string]any{"metrics": testSummary("100", "100", "0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "summary.json"), summaryBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "k6_cpu.log"), []byte("10%\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"),
+		[]byte(`{"event":"detection_summary","time":"2026-11-29T10:00:20Z","backend":"worker1","detection_s":2.25,"passive_ejection_s":0.05,"effective_exclusion_s":0.05}`+"\n"),
+		0o600); err != nil {
+		t.Fatal(err)
+	}
+	csvPath := filepath.Join(dir, "runs.csv")
+	valid, err := Write(dir, csvPath, "", false, false)
+	if err != nil || !valid {
+		t.Fatalf("Write valid=%t err=%v", valid, err)
+	}
+	f, err := os.Open(csvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rows, err := csv.NewReader(f).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[1][18] != "2.25" {
+		t.Fatalf("CSV detection_s = %v, want 2.25", rows)
+	}
+}
