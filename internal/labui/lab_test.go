@@ -47,6 +47,23 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
+func TestVerifyFDHelper(t *testing.T) {
+	lock := os.Getenv("LABUI_VERIFY_FD3_LOCK")
+	if lock == "" {
+		return
+	}
+	var fdStat, pathStat syscall.Stat_t
+	if err := syscall.Fstat(3, &fdStat); err != nil {
+		t.Fatalf("fstat(3): %v", err)
+	}
+	if err := syscall.Stat(lock, &pathStat); err != nil {
+		t.Fatalf("stat(%s): %v", lock, err)
+	}
+	if fdStat.Dev != pathStat.Dev || fdStat.Ino != pathStat.Ino {
+		t.Fatalf("fd 3 (%d,%d) != %s (%d,%d)", fdStat.Dev, fdStat.Ino, lock, pathStat.Dev, pathStat.Ino)
+	}
+}
+
 func newFakeLab(t *testing.T) fakeLab {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -74,12 +91,16 @@ func newFakeLab(t *testing.T) fakeLab {
 		f.setContainer(t, service, "running", "", "", 0)
 		put(t, filepath.Join(f.home, dockerName(service)+".logs"), "")
 	}
-	put(t, filepath.Join(f.home, "docker"), `#!/bin/sh
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(f.home, "docker"), fmt.Sprintf(`#!/bin/sh
 set -eu
 {
-  printf '%s' "$#"
-  printf '|%s' "$@"
-  printf '|%s\n' "${ASSIGNMENT_LOG-unset}"
+  printf '%%s' "$#"
+  printf '|%%s' "$@"
+  printf '|%%s\n' "${ASSIGNMENT_LOG-unset}"
 } >> "$HOME/calls"
 test "${POLICY-unset}" = unset || exit 7
 case "$1" in
@@ -95,7 +116,7 @@ case "$1" in
     test ! -e /dev/fd/3
     cat "$HOME/$5.logs" >&2 ;;
   compose)
-    python3 -c 'import os; assert os.path.samestat(os.fstat(3), os.stat(os.path.expanduser("~/.cloudadapt/lab.lock")))'
+    LABUI_VERIFY_FD3_LOCK="$HOME/.cloudadapt/lab.lock" "%s" -test.run='^TestVerifyFDHelper$' >/dev/null
     if test -f "$HOME/block"; then
       /bin/ps -o pgid= -p $$ > "$HOME/pgid"
       touch "$HOME/blocked"
@@ -109,7 +130,7 @@ case "$1" in
     fi ;;
   *) exit 9 ;;
 esac
-`)
+`, exe))
 	f.server, err = New(f.root, 18090)
 	if err != nil {
 		t.Fatal(err)

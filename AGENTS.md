@@ -1,6 +1,6 @@
 # CloudAdapt: rules for Codex, Antigravity and other agents
 
-CloudAdapt is a Go L7 load-balancing testbed (proxy + six policies + three workers).
+CloudAdapt is a Go L7 load-balancing testbed (proxy + six policies + three workers) with Rust analysis and tooling in `rust/` (no Python).
 You normally work as an Orca worker: your task spec is authoritative and self-contained. Do not
 read `docs/agent/` unless the spec names it as an input; the rules below always apply.
 
@@ -10,7 +10,7 @@ in your task spec (need, reuse, stdlib, shortest diff, one test per non-trivial 
 
 ## Rules
 - Do only the task in your spec, inside the files it lists under Ownership.
-- Dependencies: Go standard library + `github.com/prometheus/client_golang`. Anything else: ask.
+- Dependencies: Go standard library + `github.com/prometheus/client_golang`; Rust tooling in `rust/` (`Cargo.toml` / `Cargo.lock`, no Python, OR-13). Any new Go module or Rust crate: ask.
 - English only. Conventional Commits with the PB ID: `feat(router): add round robin [PB-09]`, with the AC and NFR IDs in the body.
 - Never push, never touch `main`. Never read or commit secrets, `.env*`, `*.tfvars` or Terraform state.
 - Do not edit `docs/agent/`, `CLAUDE.md` or `AGENTS.md`: the orchestrator owns them.
@@ -19,7 +19,7 @@ in your task spec (need, reuse, stdlib, shortest diff, one test per non-trivial 
 - Never invent a number, port or threshold: if your spec lacks one, ask through Orca.
 
 ## Before you report done
-1. `gofmt -l .` prints nothing; `go vet ./...` and `go test ./...` pass (after PB-02: `make check`).
+1. `make check` passes (`gofmt -l .` prints nothing, `cargo fmt --check`, `go vet ./...`, `cargo clippy --all-targets -- -D warnings`, `go test ./...`, `cargo test --release`, and `make trace`).
 2. `trail build` (refreshes the code graph).
 3. Send `worker_done` with the command outputs in the summary.
 

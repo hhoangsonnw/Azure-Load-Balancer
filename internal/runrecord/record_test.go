@@ -367,6 +367,8 @@ func TestGitCommit(t *testing.T) {
 		{"config/worker.json", "-dirty"},
 		{"deploy/compose.yaml", "-dirty"},
 		{"experiments/new.js", "-dirty"},
+		{"rust/src/lib.rs", "-dirty"},
+		{"rust/target/debug/bin", ""},
 		{"go.mod", "-dirty"},
 		{"go.sum", "-dirty"},
 	} {

@@ -61,7 +61,7 @@ This also deletes the numbers that Prometheus saved.
 | Docker with Compose v2     | tested 28.5 / 2.40 | The lab and load runs.                 |
 | Go                         | 1.27.4 or later   | Building without Docker, tests, load runs. |
 | Make                       | tested 3.81       | The `make` shortcuts.                   |
-| Python 3                   | tested 3.14       | `make check` and result analysis. No extra packages. |
+| Rust (`rustc` / `cargo`)     | tested 1.90.0     | `make check`, traceability checks, and result analysis (crates pinned in `rust/Cargo.lock`). |
 | Bash                       | any recent        | The load run scripts.                   |
 | [k6](https://k6.io)        | tested 2.4.0      | Optional: only the simple load test. Other load runs use k6 in Docker. |
 | Node.js with npm           | 20.19+ or 22.12+  | Optional: only the lab page. Tested 26.10. |
@@ -136,6 +136,14 @@ This makes these programs in `bin/`:
 | `labui`     | Serves the lab page (use `make ui`).      |
 | `lablock`   | Takes the shared lab lock.                |
 
+### Build with Rust
+
+```sh
+make build-rust
+```
+
+This compiles `rust/` (`cargo build --release --manifest-path rust/Cargo.toml`) into `rust/target/release/`: `check-trace`, `pb24`–`pb27`, `pb50`–`pb52`, `pb24-cost-runs`, `pb24-lrt-runs`, and `cloudadapt-util`.
+
 ### Run without Docker
 
 Stop the Docker lab first, because both use the same ports. Then use four terminals:
@@ -165,7 +173,7 @@ do not use one while a run or the lab page is active.
 make check
 ```
 
-It checks code style, looks for common mistakes, runs the Go and Python tests, and checks that the
+It checks code style, looks for common mistakes, runs the Go and Rust tests, and checks that the
 project documents agree with each other. It passes when it ends with no error.
 
 ## Lab page
@@ -481,11 +489,11 @@ data or automatic retries.
 | `ui`            | The lab page (React and TypeScript). |
 | `config`        | JSON settings. `config/frozen` is fixed for the experiments. |
 | `deploy`        | Docker files and Prometheus settings. |
-| `experiments`   | Load scripts and tools to read results. |
+| `experiments`   | Load scripts and pilot/climb helpers. |
 | `results`       | Run records and raw files. |
 | `observability` | Live page file, Grafana setup and pictures. |
 | `docs`          | Design, decisions, research, diagrams and task list. |
-| `scripts`       | Checks for the project documents. |
+| `rust`          | Traceability checks, campaign drivers, and result analysis (Rust). |
 
 New to the code? Start at `cmd/proxy/main.go`, then read `internal/router/proxy.go`.
 
