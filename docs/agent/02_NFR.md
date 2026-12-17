@@ -50,7 +50,7 @@ Do not change a value here without the owner's approval and an EV entry.
 ## Build and code quality
 | ID | Requirement | Target | Checked by | Source |
 |---|---|---|---|---|
-| NFR-23 | Done rule | Items that change code: tests added or updated; `gofmt -l .` empty; `go vet ./...` and `go test ./...` pass. Documents-only items: trace check and review | AC-02 (`make check`) | OR-06 |
-| NFR-24 | Dependencies | Standard library + `prometheus/client_golang` and the modules it requires; others need owner approval | AC-02 (direct module list) | OR-02 |
+| NFR-23 | Done rule | Items that change code: tests added or updated; `gofmt -l .` empty, `cargo fmt --check`, `go vet ./...`, `cargo clippy --all-targets -- -D warnings`, `go test ./...`, `cargo test --release`, and `make trace` pass (`OR-06`, `OR-13`). Documents-only items: trace check and review | AC-02 (`make check`) | OR-06, OR-13 |
+| NFR-24 | Dependencies | Go standard library + `prometheus/client_golang` and the modules it requires; Rust tooling in `rust/` with pinned crates in `rust/Cargo.toml` / `rust/Cargo.lock` (no Python, `OR-13`); others need owner approval | AC-02 (direct module list + `rust/Cargo.toml`) | OR-02, OR-13 |
 | NFR-25 | Builds | Static binaries: linux/arm64 (local), linux/amd64 (Azure); multi-arch images via buildx | AC-06, AC-35 | ADR-08 |
 | NFR-26 | Identical binaries | Same proxy and worker binary in every config; X-Azure-FDID check compiled in, enforcing only in config D | AC-35 | §03, §06 |

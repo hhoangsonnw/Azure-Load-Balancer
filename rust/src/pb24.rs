@@ -952,11 +952,15 @@ pub fn check_docker(name: &str) -> Result<(), String> {
     loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => {
-                let output = child.wait_with_output().map_err(|e| e.to_string())?;
                 if !status.success() {
                     return Err(format!("docker info exited with {status}"));
                 }
-                let found = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                let mut stdout = String::new();
+                if let Some(mut pipe) = child.stdout.take() {
+                    std::io::Read::read_to_string(&mut pipe, &mut stdout)
+                        .map_err(|e| e.to_string())?;
+                }
+                let found = stdout.trim().to_string();
                 if found != DOCKER {
                     return Err(format!(
                         "stopped before {name}: Docker reports NCPU and MemTotal '{found}', need '{DOCKER}' (8 CPUs, 8 GiB)"

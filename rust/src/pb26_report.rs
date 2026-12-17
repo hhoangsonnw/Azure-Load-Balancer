@@ -1,7 +1,7 @@
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -160,6 +160,9 @@ pub fn report<F>(
 where
     F: Fn(&str, &[i64]) -> Vec<(String, EnvPairs)>,
 {
+    if prefixes.iter().collect::<HashSet<_>>().len() != prefixes.len() {
+        return Err("a prefix is given twice: its runs would be counted twice".to_string());
+    }
     let selection = parse_headline(headline, prefixes)?;
     let mut problems = Vec::new();
     let mut runs = Vec::new();

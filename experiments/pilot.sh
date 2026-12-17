@@ -11,6 +11,8 @@ fail() {
 
 [[ $# == 1 && $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail 2 'Usage: experiments/pilot.sh <name> ([a-z0-9][a-z0-9-]*)'
 [[ ${RATE-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'RATE must be a positive integer'
+rate_digits=${RATE#"${RATE%%[!0]*}"}
+(( ${#rate_digits} <= 18 )) || fail 2 'RATE must be a positive integer'
 [[ ${VUS-} =~ ^0*[1-9][0-9]*$ ]] || fail 2 'VUS must be a positive integer'
 [[ ${DURATION-} =~ ^0*[1-9][0-9]*s$ ]] || fail 2 'DURATION must be a positive whole number of seconds (e.g. 60s)'
 # PB-26 (E03): an optional spike, only for SCENARIO=E03 so that an exported HIGH_RATE cannot turn another campaign's runs
@@ -19,9 +21,13 @@ HIGH_RATE=${HIGH_RATE-}
 high_rate_args=()
 if [[ -n $HIGH_RATE ]]; then
     [[ $HIGH_RATE =~ ^0*[1-9][0-9]*$ ]] || fail 2 'HIGH_RATE must be a positive integer'
-    ((10#$HIGH_RATE > 10#$RATE)) || fail 2 'HIGH_RATE must be greater than RATE'
+    high_digits=${HIGH_RATE#"${HIGH_RATE%%[!0]*}"}
+    (( ${#high_digits} <= 18 )) || fail 2 'HIGH_RATE must be a positive integer'
+    ((10#$high_digits > 10#$rate_digits)) || fail 2 'HIGH_RATE must be greater than RATE'
     [[ ${SCENARIO-} == E03 ]] || fail 2 'HIGH_RATE is only for SCENARIO=E03'
-    ((10#${DURATION%s} == 180)) || fail 2 'DURATION must be 180s when HIGH_RATE is set (the spike takes 180 s)'
+    dur_digits=${DURATION%s}
+    dur_digits=${dur_digits#"${dur_digits%%[!0]*}"}
+    [[ $dur_digits == 180 ]] || fail 2 'DURATION must be 180s when HIGH_RATE is set (the spike takes 180 s)'
     high_rate_args=(-e "HIGH_RATE=$HIGH_RATE")
 fi
 WARMUP=${WARMUP-30s}

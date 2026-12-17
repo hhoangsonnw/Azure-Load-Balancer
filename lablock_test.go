@@ -31,7 +31,7 @@ func ensureRustToolsDir(t *testing.T) string {
 			rustToolsErr = err
 			return
 		}
-		needed := []string{"pb24", "pb50", "pb51", "pb52", "cloudadapt-util"}
+		needed := []string{"pb24", "pb25", "pb26", "pb27", "pb50", "pb51", "pb52", "cloudadapt-util"}
 		missing := false
 		for _, bin := range needed {
 			if _, err := os.Stat(filepath.Join(dir, bin)); err != nil {
@@ -176,12 +176,18 @@ func TestLabLockEntryPointIsolation(t *testing.T) {
 		{"lablock helper", tool, []string{"exec", "blocked run", "--", "/bin/true"}},
 		{"pb24 run", filepath.Join(toolsDir, "pb24"), []string{"run", "idle"}},
 		{"pb24 climb", filepath.Join(toolsDir, "pb24"), []string{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json"}},
+		{"pb25 run", filepath.Join(toolsDir, "pb25"), []string{"run", "isolation"}},
+		{"pb26 run", filepath.Join(toolsDir, "pb26"), []string{"run", "isolation"}},
+		{"pb27 run", filepath.Join(toolsDir, "pb27"), []string{"run", "isolation"}},
 		{"pb50 run", filepath.Join(toolsDir, "pb50"), []string{"run", "screening"}},
 		{"pb51 run", filepath.Join(toolsDir, "pb51"), []string{"run", "pilot"}},
 		{"pb52 run", filepath.Join(toolsDir, "pb52"), []string{"run", "integrated"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLabFixture(t, tool)
+			if tc.name == "pb25 run" || tc.name == "pb26 run" || tc.name == "pb27 run" {
+				f.env = append(f.env, "PB25_TEST_FAKES=1")
+			}
 			if tc.name == "make test-integration" {
 				binary := filepath.Join(t.TempDir(), "integration.test")
 				build := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags", "integration", "-o", binary, ".")
@@ -206,14 +212,22 @@ func TestLabLockEntryPointIsolation(t *testing.T) {
 
 func TestPB24DryRunIsolation(t *testing.T) {
 	f := newLabFixture(t, buildLabTestTool(t, "./cmd/lablock"))
-	pb24 := filepath.Join(ensureRustToolsDir(t), "pb24")
+	f.env = append(f.env, "PB25_TEST_FAKES=1")
+	toolsDir := ensureRustToolsDir(t)
+	pb24 := filepath.Join(toolsDir, "pb24")
 	f.hold(t)
-	for _, args := range [][]string{
-		{"run", "idle", "--dry-run"},
-		{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json", "--dry-run"},
+	for _, tc := range []struct {
+		name, bin string
+		args      []string
+	}{
+		{"pb24 run", pb24, []string{"run", "idle", "--dry-run"}},
+		{"pb24 climb", pb24, []string{"climb", "case", "--mix", "light", "--target", "pool", "--weak", "none", "--vus", "1", "--proxy-config", "config/proxy.compose.json", "--dry-run"}},
+		{"pb25 run", filepath.Join(toolsDir, "pb25"), []string{"run", "demo", "--dry-run"}},
+		{"pb26 run", filepath.Join(toolsDir, "pb26"), []string{"run", "demo", "--dry-run"}},
+		{"pb27 run", filepath.Join(toolsDir, "pb27"), []string{"run", "demo", "--dry-run"}},
 	} {
-		t.Run(args[0], func(t *testing.T) {
-			if out, err := f.command(t, pb24, args...).CombinedOutput(); err != nil {
+		t.Run(tc.name, func(t *testing.T) {
+			if out, err := f.command(t, tc.bin, tc.args...).CombinedOutput(); err != nil {
 				t.Fatalf("dry run needs no lock: %v\n%s", err, out)
 			}
 		})

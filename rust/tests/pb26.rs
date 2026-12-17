@@ -91,4 +91,34 @@ fn pilot_sh_high_rate_validation_and_report() {
         .map(|(_, e)| e)
         .unwrap();
     assert!(e04.iter().any(|(k, v)| k == "HIGH_RATE" && v.is_empty()));
+
+    let out_overflow = Command::new("/bin/bash")
+        .arg(root.join("experiments/pilot.sh"))
+        .arg("x")
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", stubs.display()))
+        .env("HOME", tmp.path())
+        .env("RATE", "2480")
+        .env("VUS", "200")
+        .env("DURATION", "180s")
+        .env("SCENARIO", "E03")
+        .env("HIGH_RATE", "18446744073709551617")
+        .output()
+        .unwrap();
+    assert_eq!(out_overflow.status.code(), Some(2));
+    let stderr_overflow = String::from_utf8_lossy(&out_overflow.stderr);
+    assert!(
+        stderr_overflow.contains("HIGH_RATE must be a positive integer"),
+        "{stderr_overflow}"
+    );
+    assert!(!stderr_overflow.contains("stub:"));
+
+    let err = report(
+        &["demo".to_string(), "demo".to_string()],
+        &[],
+        plan,
+        tmp.path(),
+    )
+    .unwrap_err();
+    assert!(err.contains("given twice"), "{err}");
 }

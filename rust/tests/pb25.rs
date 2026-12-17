@@ -1,6 +1,7 @@
 use cloudadapt::pb24::DOCKER;
 use cloudadapt::pb25::{self, plan, refuse_env, BLOCKS, POLICIES};
-use cloudadapt::pb25_report::report;
+use cloudadapt::pb25_report::{check_order, parse_headline, report, ReportRun};
+use serde_json::json;
 use std::collections::HashSet;
 use std::fs;
 use std::process::Command;
@@ -65,4 +66,46 @@ fn adversarial_refuses_host_probe_and_shellopts_without_fakes() {
             .unwrap();
         assert_eq!(out.status.code(), Some(1), "env {k} should fail");
     }
+}
+
+#[test]
+fn report_rejects_duplicate_prefix_and_headline_overflow() {
+    let dir = TempDir::new().unwrap();
+    let err = report(
+        &["demo".to_string(), "demo".to_string()],
+        &[],
+        plan,
+        dir.path(),
+    )
+    .unwrap_err();
+    assert!(err.contains("given twice"), "{err}");
+
+    let err = parse_headline(
+        &["demo:99999999999999999999999".to_string()],
+        &["demo".to_string()],
+    )
+    .unwrap_err();
+    assert!(err.contains("invalid block"), "{err}");
+}
+
+#[test]
+fn check_order_rejects_mixed_naive_and_aware_timestamps() {
+    let mk = |name: &str, started_at: &str| ReportRun {
+        prefix: "demo".to_string(),
+        name: name.to_string(),
+        scenario: "e01".to_string(),
+        rate: "6200".to_string(),
+        rate_int: 6200,
+        policy: "rr".to_string(),
+        block: 1,
+        checks: None,
+        env: Some(json!({ "started_at": started_at })),
+        summary: None,
+        reasons: Vec::new(),
+        label: None,
+        events_counts: None,
+    };
+    let r1 = mk("demo-e01-6200-rr-b1", "2026-12-17T10:00:00Z");
+    let r2 = mk("demo-e01-6200-lr-b1", "2026-12-17T10:01:00");
+    assert_eq!(check_order(&[&r1, &r2]), 1);
 }

@@ -58,7 +58,7 @@ Record actual hours when an item is done.
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | doing | AC-29 | PB-24 | |
 | PB-28 | EP-05 | E06 slowdown and E07 failure, incl. local failure drill | 4 | todo | AC-28, AC-30 | PB-24 | |
 | PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers; error term × passive ejection) | 3 | todo | AC-28, AC-50 | PB-27 | |
-| PB-30 | EP-05 | Analysis notebook (pandas): paired differences, median, range, n | 4 | todo | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
+| PB-30 | EP-05 | Rust analysis tool (`rust/`): paired differences, median, range, n (`OR-13`) | 4 | todo | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
 | PB-31 | EP-06 | `make lab` quick start, README, C4 and failure-sequence diagrams | 3 | todo | AC-32 | PB-30 | |
 | PB-32 | EP-06 | Publish dataset and write-up; tag v0.1.0 | 3 | todo | AC-33 | PB-31 | |
 
@@ -76,7 +76,7 @@ Record actual hours when an item is done.
 | PB-41 | EP-07 | RTT pilot to East Asia; confirm CPU-credit metric name (OQ-07) | 3 | outline | AC-40 | PB-40 | |
 | PB-42 | EP-08 | E08 repair drills (≥ 3) with 2 workers | 4 | outline | AC-39 | PB-41 | |
 | PB-43 | EP-08 | Azure E01, E06, E07: configs A vs B | 4 | outline | AC-40 | PB-41 | |
-| PB-44 | EP-08 | Azure analysis added to notebook | 4 | outline | AC-31 | PB-42, PB-43 | |
+| PB-44 | EP-08 | Azure analysis added to Rust analysis tool | 4 | outline | AC-31 | PB-42, PB-43 | |
 | PB-45 | EP-08 | v0.2 write-up and release | 4 | outline | AC-41 | PB-44 | |
 | PB-46 | EP-08 | Teardown verification and final cost review | 2 | outline | AC-38 | PB-45 | |
 

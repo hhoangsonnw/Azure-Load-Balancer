@@ -1,6 +1,6 @@
 use cloudadapt::pb25::BLOCKS;
 use cloudadapt::pb27::{self, plan};
-use cloudadapt::pb27_report::report;
+use cloudadapt::pb27_report::{events, report};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -102,4 +102,31 @@ fn report_synthetic_clean_campaign() {
     }
     let code = report(&["demo".to_string()], plan, dir.path()).unwrap();
     assert_eq!(code, 0);
+}
+
+#[test]
+fn events_streams_and_reports_malformed_lines() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("demo-e05-2940-halb-b1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("events.jsonl"),
+        concat!(
+            "{\"event\":\"run_start\",\"ts\":\"2026-12-17T10:00:00Z\"}\r\n",
+            "{\"event\":\"ejection_blocked\",\"backend\":\"w1\"}\n",
+            "not-json\n",
+            "{\"event\":\"ejection_blocked\",\"backend\":\"w1\"}\n",
+            "{\"event\":\"run_end\",\"ts\":\"2026-12-17T10:01:00Z\"}\n",
+        ),
+    )
+    .unwrap();
+    let mut problems = Vec::new();
+    let counts = events(&folder, &mut problems).unwrap();
+    assert_eq!(counts.get("run_start"), Some(&1));
+    assert_eq!(counts.get("run_end"), Some(&1));
+    assert_eq!(counts.get("ejection_blocked"), Some(&2));
+    assert_eq!(
+        problems,
+        vec!["demo-e05-2940-halb-b1: events.jsonl line 3 is not an event"]
+    );
 }

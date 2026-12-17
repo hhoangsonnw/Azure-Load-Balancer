@@ -92,13 +92,14 @@ func TestBenchmarkOverridesInheritedPilotSettings(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "calls")
 	pilot := filepath.Join(dir, "pilot")
-	script := "#!/bin/bash\nprintf '%s|%s|%s|%s|%s\\n' \"$POLICY\" \"$TARGET\" \"$WEAK\" \"$WARMUP\" \"$MIX\" >> \"$CALL_LOG\"\n"
+	script := "#!/bin/bash\nprintf '%s|%s|%s|%s|%s|%s|%s\\n' \"$POLICY\" \"$TARGET\" \"$WEAK\" \"$WARMUP\" \"$MIX\" \"${HIGH_RATE-}\" \"${FAULTS-}\" >> \"$CALL_LOG\"\n"
 	if err := os.WriteFile(pilot, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "benchmark.sh", "fixed")
 	cmd.Env = append(benchmarkEnv(t, dir), "RATE=1", "VUS=1", "DURATION=1s", "PILOT_COMMAND="+pilot,
-		"CALL_LOG="+logPath, "TARGET=http://worker1:8080", "WEAK=a", "WARMUP=0s", "MIX=hostile")
+		"CALL_LOG="+logPath, "TARGET=http://worker1:8080", "WEAK=a", "WARMUP=0s", "MIX=hostile",
+		"HIGH_RATE=5580", "FAULTS=worker1:10:20")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("benchmark: %v\n%s", err, output)
 	}
@@ -112,8 +113,8 @@ func TestBenchmarkOverridesInheritedPilotSettings(t *testing.T) {
 	}
 	for _, line := range lines {
 		fields := strings.Split(line, "|")
-		if len(fields) != 5 || fields[1] != "http://proxy:8080" || fields[2] != "none" || fields[3] != "30s" || fields[4] != "e04" {
-			t.Errorf("pilot received %q, want forced proxy/equal-worker/warm-up/mix settings", line)
+		if len(fields) != 7 || fields[1] != "http://proxy:8080" || fields[2] != "none" || fields[3] != "30s" || fields[4] != "e04" || fields[5] != "" || fields[6] != "" {
+			t.Errorf("pilot received %q, want forced proxy/equal-worker/warm-up/mix settings and empty HIGH_RATE/FAULTS", line)
 		}
 	}
 }

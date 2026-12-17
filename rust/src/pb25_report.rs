@@ -70,7 +70,10 @@ pub fn parse_headline(
             ));
         }
         for b in blocks.split(',') {
-            pairs.insert((prefix.to_string(), b.parse::<i64>().unwrap()));
+            let num = b
+                .parse::<i64>()
+                .map_err(|_| format!("--headline {value:?}: invalid block {b}"))?;
+            pairs.insert((prefix.to_string(), num));
         }
     }
     Ok(pairs)
@@ -379,7 +382,13 @@ pub fn check_order(runs: &[&ReportRun]) -> usize {
                 }
             }
         }
-        // Check if mixing aware and naive timestamps (matching Python TypeError behavior)
+        if started.iter().any(|(t, _, _)| t.aware) && started.iter().any(|(t, _, _)| !t.aware) {
+            println!(
+                "{prefix} b{block} {rate}: MISMATCH\n  mixed naive and timezone-aware started_at"
+            );
+            bad += 1;
+            continue;
+        }
         started.sort_by(|a, b| a.0.unix_ns.cmp(&b.0.unix_ns).then_with(|| a.1.cmp(&b.1)));
         let actual: Vec<&str> = started.iter().map(|(_, _, n)| *n).collect();
         let unique_stamps: HashSet<i128> = started.iter().map(|(ts, _, _)| ts.unix_ns).collect();
@@ -488,6 +497,9 @@ pub fn report<F>(
 where
     F: Fn(&str, &[i64]) -> Vec<(String, EnvPairs)>,
 {
+    if prefixes.iter().collect::<HashSet<_>>().len() != prefixes.len() {
+        return Err("a prefix is given twice: its runs would be counted twice".to_string());
+    }
     let selection = parse_headline(headline, prefixes)?;
     let mut problems = Vec::new();
     let mut runs = Vec::new();

@@ -27,10 +27,12 @@ struct EventNameOnly<'a> {
 }
 
 pub fn events(folder: &Path, problems: &mut Vec<String>) -> Option<HashMap<String, usize>> {
+    use std::io::{BufRead, BufReader};
+
     let folder_name = folder.file_name().unwrap().to_string_lossy();
     let path = folder.join("events.jsonl");
-    let bytes = match fs::read(&path) {
-        Ok(b) => b,
+    let file = match fs::File::open(&path) {
+        Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             problems.push(format!("{folder_name}: events.jsonl is missing"));
             return None;
@@ -40,16 +42,35 @@ pub fn events(folder: &Path, problems: &mut Vec<String>) -> Option<HashMap<Strin
             return None;
         }
     };
-    let text = match std::str::from_utf8(&bytes) {
-        Ok(t) => t,
-        Err(e) => {
-            problems.push(format!("{folder_name}: events.jsonl cannot be read: {e}"));
-            return None;
-        }
-    };
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut buf = Vec::new();
     let mut found: HashMap<String, usize> = HashMap::new();
-    for (idx, line) in text.lines().enumerate() {
-        let number = idx + 1;
+    let mut number = 0usize;
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) => {
+                problems.push(format!("{folder_name}: events.jsonl cannot be read: {e}"));
+                return None;
+            }
+        }
+        number += 1;
+        let mut line_bytes = buf.as_slice();
+        if let Some(stripped) = line_bytes.strip_suffix(b"\n") {
+            line_bytes = stripped;
+        }
+        if let Some(stripped) = line_bytes.strip_suffix(b"\r") {
+            line_bytes = stripped;
+        }
+        let line = match std::str::from_utf8(line_bytes) {
+            Ok(t) => t,
+            Err(e) => {
+                problems.push(format!("{folder_name}: events.jsonl cannot be read: {e}"));
+                return None;
+            }
+        };
         match serde_json::from_str::<EventNameOnly>(line) {
             Ok(ev) => {
                 *found.entry(ev.event.into_owned()).or_insert(0) += 1;

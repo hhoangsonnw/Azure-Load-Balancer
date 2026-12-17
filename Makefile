@@ -1,4 +1,4 @@
-.PHONY: fmt vet build-rust test test-integration trace check lab lab-down ui
+.PHONY: fmt vet build-rust test test-integration test-ui trace check lab lab-down ui
 
 fmt:
 	@files=$$(gofmt -l .) || exit 1; \
@@ -18,6 +18,10 @@ test: build-rust
 
 test-integration:
 	go test -tags integration -count=1 -run TestStoppedWorkerExcluded -v .
+
+test-ui:
+	npm --prefix ui test
+	npm --prefix ui run build
 
 trace: build-rust
 	rust/target/release/check-trace
