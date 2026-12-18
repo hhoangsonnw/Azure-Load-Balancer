@@ -2,20 +2,21 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-18 (PB-28 E06/E07 `pb28eval1` completed and recorded, `69/70` valid, `AC-30` PASS, `PB-28` done, EV-250; PB-27 done, EV-247)
+**Last updated:** 2026-12-18 (PB-29 build stage done, `pb29` RQ2 ablations + AC-50 2x2 driver/report built, campaign still to run, EV-251, EV-252; PB-28 done, EV-250)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-29 (RQ2 ablations; AC-28, AC-50) then PB-30 (Rust analysis tool; AC-31) and v0.1 release (PB-31, PB-32). Push or merge only on the owner's word.
+**Next ready item:** PB-29 stays `doing`: commit cleanly, then run the RQ2 ablations campaign (`rust/target/release/pb29 run pb29eval1`, 60 runs, ~2 h) on owner go (EV-251, EV-252). Next after PB-29: PB-30 (Rust analysis tool; AC-31) and v0.1 release (PB-31, PB-32). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
 - `internal/health` (readiness checker, worker CPU sampling), `internal/metrics`, `internal/runrecord` + `cmd/runrecord`, `internal/jsonkeys`.
 - Worker `cmd/worker`: /light, /cpu, /io, health, metrics, readiness and workload fault signals.
 - Local lab `deploy/compose.yaml`; `make lab` adds Prometheus and Grafana; k6 scripts in `experiments/k6/`.
-- Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`; Rust drivers and analysis in `rust/` (`make build-rust` builds `check-trace`, `pb24`–`pb28`, `pb50`–`pb52`, `pb24-cost-runs`, `pb24-lrt-runs`, `cloudadapt-util`); procedure in `experiments/README.md`. PB-25: `rust/target/release/pb25 run` (98-run E01/E02 campaign) and `report` (read-only AC-28 check and counts), EV-239.
+- Experiments: `experiments/pilot.sh`, `benchmark.sh`, `climb.sh`; Rust drivers and analysis in `rust/` (`make build-rust` builds `check-trace`, `pb24`–`pb29`, `pb50`–`pb52`, `pb24-cost-runs`, `pb24-lrt-runs`, `cloudadapt-util`); procedure in `experiments/README.md`. PB-25: `rust/target/release/pb25 run` (98-run E01/E02 campaign) and `report` (read-only AC-28 check and counts), EV-239.
 - ADR-11 (passive health) and the PB-50 pilot plan in `docs/research/`.
 - Policy `lrt-decay` (PB-51): `lrt` with idle decay, config block `lrt_decay.idle_ms`; included in formal runs beside `lrt` (EV-175). Limits in `11_System_Notes.md`.
 - E05 (PB-27): `rust/target/release/pb27` (`run`, `report`) plans 35 runs at 2,940 requests/s with the half-CPU worker; matched passive-off runs behind `--passive-off`. Primary campaign `pb27eval1` finished (`13/35` valid, `0` ejections so no `--passive-off` required, H1 not supported, EV-247).
 - E06 and E07 (PB-28): `rust/target/release/pb28` (`run`, `report`) plans 70 runs (35 E06 slowdown + 35 E07 `worker1:kill:20`) at 2,050 req/s `/light` with `ASSIGNMENT_LOG=true`; `cmd/runrecord` captures Docker `kill`-event origin and computes ADR-11 §8 `detection_summary` (`detection_s`, `passive_ejection_s`, `effective_exclusion_s`) and `runs.csv` `detection_s` (EV-248, EV-249). Campaign `pb28eval1` finished (`69/70` valid: `35/35` E06, `34/35` E07, `AC-30` PASS on all 34 valid E07 runs, EV-250).
+- RQ2 ablations (PB-29): `rust/target/release/pb29` (`run`, `report`) plans 60 HALB runs across 5 blocks: 40 component ablations (`full`, `fixed-weights`, `ignore-class`, `score-all` on E04 `2,400` + E05 `2,940` `WEAK=a`) and 20 `AC-50` 2x2 runs (`error_awareness x passive_health` on `/light` `2,050` with `FAULTS=worker1:15:45` and `config/worker.fault-sample.json`) (EV-251, EV-252). No run made yet.
 - Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`, amended values and current hashes in `2026-12-08-pb24-amendment-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
 - Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
 - Routing demo (PB-58): the page has an Algorithm Explorer tab that steps the real policies on synthetic inputs, and live dots drawn from new assignments. Do not use it during a measured run.
