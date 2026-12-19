@@ -361,3 +361,32 @@ fn report_excludes_invalid_run_from_pair_and_median() {
         "{e05_section}"
     );
 }
+
+#[test]
+fn report_fails_on_overlapping_split_across_prefixes() {
+    let dir = TempDir::new().unwrap();
+    write_campaign(dir.path(), "p1", &[1, 2, 3], None, false);
+    fs::remove_dir_all(dir.path().join("p1-e04-2400-ignore-class-b3")).unwrap();
+    write_campaign(dir.path(), "p2", &[3, 4, 5], None, false);
+
+    let (code, out) = run_report_bin(dir.path(), &["p1", "p2"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(!out.contains("OK: every run has"), "{out}");
+    assert!(
+        out.contains(
+            "e04-2400-full-b3: duplicate cell across prefixes (p1-e04-2400-full-b3, p2-e04-2400-full-b3)"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "ac50-2050-err-on-pass-on-b3: duplicate cell across prefixes (p1-ac50-2050-err-on-pass-on-b3, p2-ac50-2050-err-on-pass-on-b3)"
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains("e04-2400-ignore-class-b3: duplicate cell"),
+        "{out}"
+    );
+    assert!(!out.contains("folder is missing"), "{out}");
+}

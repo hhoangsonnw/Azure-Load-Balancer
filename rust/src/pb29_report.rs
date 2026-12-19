@@ -506,30 +506,46 @@ pub fn report(
         runs.extend(collect_prefix(prefix, part_filter, results, &mut problems));
     }
 
-    let present: HashSet<(&str, &str, i64)> = runs
-        .iter()
-        .map(|r| (r.scenario.as_str(), r.policy.as_str(), r.block))
-        .collect();
+    let mut by_cell: HashMap<(&str, &str, i64), Vec<&str>> = HashMap::new();
+    for r in &runs {
+        by_cell
+            .entry((r.scenario.as_str(), r.policy.as_str(), r.block))
+            .or_default()
+            .push(r.name.as_str());
+    }
     for (name, _) in plan("p", BLOCKS, part_filter) {
         let parsed = parse_name("p", &name).unwrap();
-        if !present.contains(&(
+        match by_cell.get(&(
             parsed.scenario.as_str(),
             parsed.policy.as_str(),
             parsed.block,
         )) {
-            if prefixes.len() == 1 {
-                let expected = name.replacen("p-", &format!("{}-", prefixes[0]), 1);
-                problems.push(format!("{expected}: folder is missing"));
-            } else {
+            None => {
+                if prefixes.len() == 1 {
+                    let expected = name.replacen("p-", &format!("{}-", prefixes[0]), 1);
+                    problems.push(format!("{expected}: folder is missing"));
+                } else {
+                    problems.push(format!(
+                        "{}-{}-{}-b{}: folder is missing across prefixes ({})",
+                        parsed.scenario,
+                        parsed.rate,
+                        parsed.policy,
+                        parsed.block,
+                        prefixes.join(", ")
+                    ));
+                }
+            }
+            Some(folders) if folders.len() > 1 => {
                 problems.push(format!(
-                    "{}-{}-{}-b{}: folder is missing across prefixes ({})",
+                    "{}-{}-{}-b{}: duplicate cell across prefixes ({})",
                     parsed.scenario,
                     parsed.rate,
                     parsed.policy,
                     parsed.block,
-                    prefixes.join(", ")
+                    folders.join(", ")
                 ));
             }
+            Some(_) => {}
         }
     }
 
