@@ -72,11 +72,11 @@ logs, file dumps and diffs that can be re-read.
 
 ## Harness (multi-agent)
 **Goal:** run each PB through role stages (plan → execute → QA → risk review, fallback), routed by
-Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-16, EV-17).
+Tetra orchestration (`tetra orch`) to Claude, Codex and Antigravity, with a set model and effort per role (EV-16, EV-17, EV-253).
 
 **Entry point (hard gate):** a request to *do* a PB item ("do / start / implement / continue PB-NN",
 "do next") → invoke the `cloudadapt-orchestrator` skill before anything else. Everything else
-(questions, explanations, status or git checks, small direct edits) → answer directly, no Orca.
+(questions, explanations, status or git checks, small direct edits) → answer directly, no `tetra orch`.
 
 - Routing, tiers and models: `.claude/skills/cloudadapt-orchestrator/references/routing.md`.
 - Learning items (PB-01, PB-03, PB-13, PB-18) are owner-led: no workers.
@@ -100,6 +100,8 @@ Orca to Claude, Codex and Antigravity, with a set model and effort per role (EV-
 | 2026-12-08 | PB-58 runs in the risky tier | routing.md | It adds code beside the measured router; owner picked (EV-222) |
 | 2026-12-05 | Current State split into `06`, `10`, `11`; auto-compact window 300000; session and compaction rules; planner and reviewer grep `10` and `11` | docs/agent, check_trace.py, CLAUDE.md, orchestrator, pb-reviewer, settings | Owner requested context audit (EV-159) |
 | 2026-12-17 | Migrated all Python tooling to Rust (`rust/`); retired Python universally across repo, harness, and rules | rust/, Makefile, README.md, CLAUDE.md, AGENTS.md, .claude/, docs/agent/, experiments/, internal/runrecord/ | Owner instruction: universal Rust tooling (EV-245) |
+| 2026-12-19 | Orca orchestration → Terux (`terux orch`): commands, worktree flags, reporting lines in the worker spec; model and effort no longer settable per worker (OQ-133); trail section kept out of AGENTS.md | orchestrator SKILL.md, routing.md, task-spec.md, tools.md, AGENTS.md, CLAUDE.md | Owner instruction; Codex worker test 2026-12-18 (EV-253) |
+| 2026-12-19 | Terux renamed to Tetra: CLI `tetra orch`; `TERAX_*` variables and `terax/` branch prefix unchanged | orchestrator SKILL.md, routing.md, task-spec.md, tools.md, AGENTS.md, CLAUDE.md | Owner said so; `tetra --version` 0.9.0 (EV-254) |
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `cargo test --release --manifest-path rust/Cargo.toml` · `make trace` (`rust/target/release/check-trace`) ·

@@ -1,6 +1,6 @@
 # Task spec template
 
-Every Orca spec = the fixed header + one role variant. Fill every `<…>`; leave nothing implied.
+Every Tetra worker spec = the fixed header + one role variant. Fill every `<…>`; leave nothing implied.
 Specs are self-contained: the worker does not read `docs/agent/` unless the spec names it as an input.
 
 ## Fixed header (copy verbatim)
@@ -22,8 +22,11 @@ PROJECT RULES (CloudAdapt, see AGENTS.md):
 - No Azure changes (terraform apply/destroy, az ... create/delete/update).
 - Do not edit docs/agent/, CLAUDE.md or AGENTS.md. Do not run `k6 cloud`.
 - Config is JSON + flags, no YAML (Compose files are the only YAML).
-- Stay inside the files listed under Ownership. Need another file? Ask with the Orca `ask` command.
-- Before worker_done: `make check` passes (`gofmt -l .` prints nothing, `cargo fmt --check`,
+- Stay inside the files listed under Ownership. Need another file? Ask with `tetra orch ask --body "<question>" --json`.
+- Reporting: `tetra` may not be on your PATH. Use the full path `<TETRA_PATH>` if `tetra` is not found,
+  and re-run any `tetra` command that says `Operation not permitted` with escalated permissions.
+  Report once with `tetra orch worker-done --task <TASK_ID> --dispatch <DISPATCH_ID> --outcome succeeded|failed --summary "<...>" --json`.
+- Before `worker-done`: `make check` passes (`gofmt -l .` prints nothing, `cargo fmt --check`,
   `go vet ./...`, `cargo clippy --all-targets -- -D warnings`, `go test ./...`, `cargo test --release`,
   and `make trace`), then run `trail build`. Report the outputs in your summary.
 ```
