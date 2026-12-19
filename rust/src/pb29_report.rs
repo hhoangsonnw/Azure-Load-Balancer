@@ -5,13 +5,14 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::sync::OnceLock;
 
+use crate::pb25::BLOCKS;
 use crate::pb25_report::{
-    check_order, collect, json_number_f64, load_json_object, py_repr_val, ratio, settings,
+    check_order, extract_reasons, json_number_f64, load_json_object, py_repr_val, ratio, settings,
     show_counter, ParsedName, ReportRun,
 };
 use crate::pb26_report::label;
@@ -372,6 +373,124 @@ fn print_part_b(runs: &[ReportRun], ac50_info: &HashMap<String, Ac50Faults>) {
     }
 }
 
+fn collect_prefix(
+    prefix: &str,
+    part_filter: Option<&str>,
+    results: &Path,
+    problems: &mut Vec<String>,
+) -> Vec<ReportRun> {
+    let mut folders: Vec<String> = if results.is_dir() {
+        fs::read_dir(results)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n.starts_with(&format!("{prefix}-")) {
+                    Some(n)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    folders.sort();
+
+    if folders.is_empty() {
+        let suffix = if results.is_dir() {
+            String::new()
+        } else {
+            format!(" ({} does not exist)", results.display())
+        };
+        problems.push(format!("no run folders for prefix {prefix}{suffix}"));
+    }
+
+    let chosen_plan = plan(prefix, BLOCKS, part_filter);
+    let chosen_names: HashSet<&str> = chosen_plan.iter().map(|(n, _)| n.as_str()).collect();
+    let full_plan = plan(prefix, BLOCKS, None);
+    let full_names: HashSet<&str> = full_plan.iter().map(|(n, _)| n.as_str()).collect();
+
+    let mut found_chosen: HashSet<String> = HashSet::new();
+    for name in &folders {
+        if parse_name(prefix, name).is_none() {
+            problems.push(format!("{name}: name does not parse, ignored"));
+        } else if chosen_names.contains(name.as_str()) {
+            found_chosen.insert(name.clone());
+        } else if !full_names.contains(name.as_str()) {
+            problems.push(format!("{name}: not a run of the plan, ignored"));
+        }
+    }
+
+    struct LoadedFiles {
+        checks: Option<Value>,
+        env: Option<Value>,
+        summary: Option<Value>,
+        local_problems: Vec<String>,
+    }
+
+    let to_load: Vec<String> = chosen_plan
+        .iter()
+        .filter(|(name, _)| found_chosen.contains(name))
+        .map(|(name, _)| name.clone())
+        .collect();
+
+    let loaded_vec: Vec<(String, LoadedFiles)> = to_load
+        .into_par_iter()
+        .map(|name| {
+            let folder = results.join(&name);
+            let mut lp = Vec::new();
+            let checks = load_json_object(&folder, "checks.json", &mut lp);
+            let env = load_json_object(&folder, "env.json", &mut lp);
+            let summary = load_json_object(&folder, "summary.json", &mut lp);
+            (
+                name,
+                LoadedFiles {
+                    checks,
+                    env,
+                    summary,
+                    local_problems: lp,
+                },
+            )
+        })
+        .collect();
+    let mut loaded_map: HashMap<String, LoadedFiles> = loaded_vec.into_iter().collect();
+
+    let mut runs = Vec::with_capacity(loaded_map.len());
+    for (name, _) in &chosen_plan {
+        if let Some(files) = loaded_map.remove(name) {
+            problems.extend(files.local_problems);
+            if let Some(c) = &files.checks {
+                if !c.get("run_valid").is_some_and(|v| v.is_boolean()) {
+                    problems.push(format!(
+                        "{name}: checks.json run_valid is not true or false"
+                    ));
+                }
+            }
+            let parsed = parse_name(prefix, name).unwrap();
+            runs.push(ReportRun {
+                prefix: prefix.to_string(),
+                name: name.clone(),
+                scenario: parsed.scenario,
+                rate: parsed.rate.to_string(),
+                rate_int: parsed.rate,
+                policy: parsed.policy,
+                block: parsed.block,
+                reasons: extract_reasons(files.checks.as_ref()),
+                checks: files.checks,
+                env: files.env,
+                summary: files.summary,
+                label: None,
+                events_counts: None,
+            });
+        }
+    }
+    runs
+}
+
 pub fn report(
     prefixes: &[String],
     part_filter: Option<&str>,
@@ -383,15 +502,35 @@ pub fn report(
     }
     let mut problems = Vec::new();
     let mut runs = Vec::new();
-    let planned_fn = |prefix: &str, blocks: &[i64]| plan(prefix, blocks, part_filter);
     for prefix in prefixes {
-        runs.extend(collect(
-            prefix,
-            results,
-            planned_fn,
-            parse_name,
-            &mut problems,
-        ));
+        runs.extend(collect_prefix(prefix, part_filter, results, &mut problems));
+    }
+
+    let present: HashSet<(&str, &str, i64)> = runs
+        .iter()
+        .map(|r| (r.scenario.as_str(), r.policy.as_str(), r.block))
+        .collect();
+    for (name, _) in plan("p", BLOCKS, part_filter) {
+        let parsed = parse_name("p", &name).unwrap();
+        if !present.contains(&(
+            parsed.scenario.as_str(),
+            parsed.policy.as_str(),
+            parsed.block,
+        )) {
+            if prefixes.len() == 1 {
+                let expected = name.replacen("p-", &format!("{}-", prefixes[0]), 1);
+                problems.push(format!("{expected}: folder is missing"));
+            } else {
+                problems.push(format!(
+                    "{}-{}-{}-b{}: folder is missing across prefixes ({})",
+                    parsed.scenario,
+                    parsed.rate,
+                    parsed.policy,
+                    parsed.block,
+                    prefixes.join(", ")
+                ));
+            }
+        }
     }
 
     type ExtraRes = (
