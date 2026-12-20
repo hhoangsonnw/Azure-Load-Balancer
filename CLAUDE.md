@@ -72,7 +72,7 @@ logs, file dumps and diffs that can be re-read.
 
 ## Harness (multi-agent)
 **Goal:** run each PB through role stages (plan → execute → QA → risk review, fallback), routed by
-Tetra orchestration (`tetra orch`) to Claude, Codex and Antigravity, with a set model and effort per role (EV-16, EV-17, EV-253).
+Tetra orchestration (`tetra orch`) to Claude and Antigravity, with a set model per role (EV-16, EV-253, EV-259).
 
 **Entry point (hard gate):** a request to *do* a PB item ("do / start / implement / continue PB-NN",
 "do next") → invoke the `cloudadapt-orchestrator` skill before anything else. Everything else
@@ -102,6 +102,7 @@ Tetra orchestration (`tetra orch`) to Claude, Codex and Antigravity, with a set 
 | 2026-12-17 | Migrated all Python tooling to Rust (`rust/`); retired Python universally across repo, harness, and rules | rust/, Makefile, README.md, CLAUDE.md, AGENTS.md, .claude/, docs/agent/, experiments/, internal/runrecord/ | Owner instruction: universal Rust tooling (EV-245) |
 | 2026-12-19 | Orca orchestration → Terux (`terux orch`): commands, worktree flags, reporting lines in the worker spec; model and effort no longer settable per worker (OQ-133); trail section kept out of AGENTS.md | orchestrator SKILL.md, routing.md, task-spec.md, tools.md, AGENTS.md, CLAUDE.md | Owner instruction; Codex worker test 2026-12-18 (EV-253) |
 | 2026-12-19 | Terux renamed to Tetra: CLI `tetra orch`; `TERAX_*` variables and `terax/` branch prefix unchanged | orchestrator SKILL.md, routing.md, task-spec.md, tools.md, AGENTS.md, CLAUDE.md | Owner said so; `tetra --version` 0.9.0 (EV-254) |
+| 2026-12-20 | Codex and the Assist stage removed: Antigravity `gemini-pro-orchestrator-neon` writes and falls back, `gemini-4-carbon-high` runs QA and adversarial tests; Claude still orchestrates and risk-reviews | routing.md, orchestrator SKILL.md, task-spec.md, CLAUDE.md | Owner instruction (EV-259) |
 
 ## Commands
 `make check` (fmt, vet, test, trace check) · `go test ./...` · `cargo test --release --manifest-path rust/Cargo.toml` · `make trace` (`rust/target/release/check-trace`) ·

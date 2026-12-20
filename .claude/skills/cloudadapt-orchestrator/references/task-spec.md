@@ -43,7 +43,6 @@ ACCEPTANCE: <exact commands and expected result, e.g. go test -race ./internal/r
 
 ## Role variants (append one)
 - **execute**: "Implement CHANGE with the tests ACCEPTANCE names. Commit on your branch."
-- **assist**: "Write only the files in OWNERSHIP. No Go logic. Commit on your branch and report the commit SHA."
 - **QA**: "Do not change production code. Run every ACCEPTANCE command and paste its output.
   Check that each named test exists and passes, including with `-race`. Add missing table tests
   for named ACs only. Report each check as PASS or FAIL."
