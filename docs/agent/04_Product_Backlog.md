@@ -58,7 +58,7 @@ Record actual hours when an item is done.
 | PB-27 | EP-05 | E05 unequal capacity: H1 evaluation (≥ 5 paired runs) | 4 | done | AC-29 | PB-24 | 2.5 |
 | PB-28 | EP-05 | E06 slowdown and E07 failure, incl. local failure drill | 4 | done | AC-28, AC-30 | PB-24 | 5.0 |
 | PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers; error term × passive ejection) | 3 | done | AC-28, AC-50 | PB-27 | 6.0 |
-| PB-30 | EP-05 | Rust analysis tool (`rust/`): paired differences, median, range, n (`OR-13`) | 4 | doing | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
+| PB-30 | EP-05 | Rust analysis tool (`rust/`): paired differences, median, range, n (`OR-13`) | 4 | blocked | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | |
 | PB-31 | EP-06 | `make lab` quick start, README, C4 and failure-sequence diagrams | 3 | todo | AC-32 | PB-30 | |
 | PB-32 | EP-06 | Publish dataset and write-up; tag v0.1.0 | 3 | todo | AC-33 | PB-31 | |
 
