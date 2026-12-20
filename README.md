@@ -32,7 +32,8 @@ reported even if it is "no". There are no final results yet.
 
 ## Quick start
 
-You need Git, Make, Bash, Go (1.27.4 or later) and Docker with at least 8 CPUs given to it.
+You need Git, Make, Bash, Go (1.27.4 or later), and Docker with Compose v2 (at least 8 CPUs given
+to it). The first run needs internet access to download container images and Go modules.
 
 ```sh
 git clone https://github.com/hhoangsonnw/Azure-Load-Balancer
@@ -231,7 +232,7 @@ Limits of the page:
 
 ### Worker failure and recovery sequence
 
-![Failure and recovery sequence in the default lab with passive health off. When worker2 stops, in-flight or pre-detection requests get 502 Bad Gateway with no retry until two consecutive /readyz probes fail every 2 seconds. worker2 is excluded while worker1 and worker3 serve 200 OK. When worker2 starts again, two /readyz passes enter the 30-second recovering state before returning to healthy; only HALB runs a 30-second slow-start ramp.](docs/diagrams/failure-sequence.png)
+![Failure and recovery sequence in the default lab with passive health off. When worker2 stops, requests sent before detection get 502 Bad Gateway with no retry until two consecutive /readyz probes fail every 2 seconds. worker2 is excluded while worker1 and worker3 serve 200 OK. When worker2 starts again, two /readyz passes enter the 30-second recovering state before returning to healthy; only HALB runs a 30-second slow-start ramp.](docs/diagrams/failure-sequence.png)
 
 ## How it works
 

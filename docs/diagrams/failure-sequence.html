@@ -74,7 +74,7 @@
     <div class="diagram-container">
 <svg id="diagram" viewBox="0 0 960 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="failure-sequence-title failure-sequence-desc">
 <title id="failure-sequence-title">CloudAdapt failure and recovery sequence</title>
-<desc id="failure-sequence-desc">Sequence diagram when worker2 stops and returns in the default lab with passive health off: in-flight or pre-detection requests fail with 502 and no retry; two consecutive /readyz probe failures every 2 s (1 s timeout) mark worker2 unhealthy; traffic routes to worker1 and worker3; on return, two /readyz passes enter recovering for 30 s before becoming healthy again.</desc>
+<desc id="failure-sequence-desc">Sequence diagram when worker2 stops and returns in the default lab with passive health off: requests sent before detection fail with 502 and no retry; two consecutive /readyz probe failures every 2 s (1 s timeout) mark worker2 unhealthy; traffic routes to worker1 and worker3; on return, two /readyz passes enter recovering for 30 s before becoming healthy again.</desc>
 <defs>
   <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
   <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
@@ -147,8 +147,8 @@
 
 <!-- Step 1.1: Client -> Proxy Router -->
 <path d="M 92,166 H 298" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<rect x="112" y="149" width="166" height="13" rx="2" fill="#2d3142"/>
-<text x="195" y="159" fill="#739fdf" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">GET /light (in-flight / pre-detect)</text>
+<rect x="120" y="149" width="150" height="13" rx="2" fill="#2d3142"/>
+<text x="195" y="159" fill="#739fdf" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">GET /light (before detection)</text>
 
 <!-- Step 1.2: Proxy Router -> worker2 -->
 <path d="M 298,196 H 702" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
@@ -157,8 +157,8 @@
 
 <!-- Step 1.3: worker2 -> Proxy Router (conn error) -->
 <path d="M 702,226 H 298" fill="none" stroke="#e06c75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-fail)"/>
-<rect x="412" y="209" width="184" height="13" rx="2" fill="#2d3142"/>
-<text x="504" y="219" fill="#e06c75" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">conn refused / reset (dial 1 s TO)</text>
+<rect x="382" y="209" width="244" height="13" rx="2" fill="#2d3142"/>
+<text x="504" y="219" fill="#e06c75" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">dial error: no such host / refused / reset</text>
 
 <!-- Step 1.4: Proxy Router -> Client (502, NO RETRY) -->
 <path d="M 298,256 H 92" fill="none" stroke="#e06c75" stroke-width="1.2" marker-end="url(#arrow-fail)"/>
