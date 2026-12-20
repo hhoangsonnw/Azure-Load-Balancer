@@ -46,7 +46,7 @@ here exists and that none is missing.
 | NFR-22 | AC-38, AC-41 | PB-39, PB-40, PB-45, PB-46 | |
 | NFR-23 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
 | NFR-24 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
-| NFR-25 | AC-06, AC-32, AC-35 | PB-06, PB-31, PB-36, PB-40 | EV-29 (partial) |
+| NFR-25 | AC-06, AC-32, AC-35 | PB-06, PB-31, PB-36, PB-40 | EV-29, EV-260 (partial) |
 | NFR-26 | AC-35 | PB-36, PB-40 | |
 | NFR-27 | AC-43, AC-44, AC-45, AC-53, AC-54, AC-55 | PB-20, PB-48, PB-52 | EV-108, EV-124 (partial), EV-180, EV-181, EV-183 |
 | NFR-28 | AC-29, AC-46, AC-50, AC-55 | PB-27, PB-29, PB-49, PB-52 | EV-147, EV-180, EV-181, EV-183, EV-243, EV-244, EV-247, EV-251, EV-252, EV-255 |

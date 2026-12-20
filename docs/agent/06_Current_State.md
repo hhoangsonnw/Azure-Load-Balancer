@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-20 (PB-30 done: one analysis command `pb30` and the missing `runs.csv` rows, EV-256 to EV-258; OQ-135 answered)
+**Last updated:** 2026-12-20 (PB-31 done: README quick start, C4 and failure-sequence diagrams, EV-260; harness is Antigravity-only for workers, EV-259, OQ-133 answered)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-30 is `done` (EV-258). Next ready: PB-31 (`make lab` quick start, README, C4 and failure-sequence diagrams; AC-32), then PB-32 (`v0.1.0` release). Push or merge only on the owner's word.
+**Next ready item:** PB-31 is `done` (EV-260). Next ready: PB-32 (publish dataset and write-up, tag `v0.1.0`; AC-33). In that write-up, say that the E02 9,300 and 12,400 figures in EV-258 are not comparison loads (EV-234, EV-235). Push or merge only on the owner's word.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -18,6 +18,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - E06 and E07 (PB-28): `rust/target/release/pb28` (`run`, `report`) plans 70 runs (35 E06 slowdown + 35 E07 `worker1:kill:20`) at 2,050 req/s `/light` with `ASSIGNMENT_LOG=true`; `cmd/runrecord` captures Docker `kill`-event origin and computes ADR-11 §8 `detection_summary` (`detection_s`, `passive_ejection_s`, `effective_exclusion_s`) and `runs.csv` `detection_s` (EV-248, EV-249). Campaign `pb28eval1` finished (`69/70` valid: `35/35` E06, `34/35` E07, `AC-30` PASS on all 34 valid E07 runs, EV-250).
 - RQ2 ablations (PB-29): `rust/target/release/pb29` (`run`, `report`) plans 60 HALB runs across 5 blocks: 40 component ablations (`full`, `fixed-weights`, `ignore-class`, `score-all` on E04 `2,400` + E05 `2,940` `WEAK=a`) and 20 `AC-50` 2x2 runs (`error_awareness x passive_health` on `/light` `2,050` with `FAULTS=worker1:15:45` and `config/worker.fault-sample.json`) (EV-251, EV-252). Campaign `pb29eval2` finished (`45/60` valid: `15/20` E04, `10/20` E05, `20/20` AC-50; aborted `pb29eval1` 25 runs excluded and never pooled, EV-255).
 - Analysis tool (PB-30): `rust/target/release/pb30` reprints every report figure and adds the paired differences in one command (EV-258).
+- Diagrams (PB-31): `docs/diagrams/c4-context`, `c4-container` and `failure-sequence` (`.html` source, `.png` render), shown in the README (EV-260).
 - Calibration and freeze (PB-24, PB-56): values and run IDs in `docs/research/2026-12-08-pb24-values.json`, amended values and current hashes in `2026-12-08-pb24-amendment-values.json`; eleven frozen files in `config/frozen/`; three HALB ablation switches.
 - Interactive lab (PB-57): `make ui`, a local page for watching and changing the `make lab` stack; one lab lock for every entry point. Demonstration only.
 - Routing demo (PB-58): the page has an Algorithm Explorer tab that steps the real policies on synthetic inputs, and live dots drawn from new assignments. Do not use it during a measured run.
