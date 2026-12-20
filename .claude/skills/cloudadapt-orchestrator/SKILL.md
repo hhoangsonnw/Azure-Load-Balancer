@@ -4,8 +4,8 @@ description: >-
   Entry point for CloudAdapt work. Invoke before acting on any request to DO a backlog item:
   "do PB-NN", "start PB-NN", "implement PB-NN", "continue PB-NN", "do next", "next item",
   "re-run / redo / fix PB-NN", "resume the PB", "finish PB-NN". Runs the PB through role stages
-  (plan → execute → QA → risk review, fallback on failure) and routes each stage to Claude, Codex
-  or Antigravity through Tetra orchestration (`tetra orch`), with a set model and effort per role. Do NOT invoke
+  (plan → execute → QA → risk review, fallback on failure) and routes each stage to Claude or
+  Antigravity through Tetra orchestration (`tetra orch`), with a set model per role. Do NOT invoke
   for questions, explanations, status or git checks, reading docs, or small one-off edits the
   owner asks for directly; answer those straight away.
 ---
@@ -13,8 +13,8 @@ description: >-
 # CloudAdapt orchestrator
 
 You (Claude, main session) are orchestrator, **planner** and owner of every `docs/agent/` write.
-Codex writes code and runs QA; Antigravity does boilerplate; the `pb-reviewer` subagent does the risk
-review. The reason for this split: Claude already holds the project context, so planning here
+Antigravity writes everything and runs QA; the `pb-reviewer` subagent does the risk
+review (owner, EV-259). The reason for this split: Claude already holds the project context, so planning here
 avoids a second full read, and a reviewer from a different vendor than the coder catches blind
 spots the coder shares with itself.
 
@@ -49,8 +49,8 @@ Read only: the PB row, its ACs, the NFRs those cite, and the blueprint sections 
 touches; a limitation or decision that bears on the item goes into the spec CONSTRAINTS and the
 must-be-proven list.
 Write, in the session (not to disk):
-- **Sub-tasks**: one Execute sub-task (Go for testbed or Rust in `rust/` for analysis/tooling; no Python, OR-13) and, if the PB has boilerplate (Dockerfile, Compose,
-  k6, README), one Assist sub-task. Disjoint file ownership, so they can run in parallel.
+- **Sub-tasks**: one Execute sub-task (Go for testbed or Rust in `rust/` for analysis/tooling; no Python, OR-13),
+  boilerplate (Dockerfile, Compose, k6, README) included. Split only into parts with disjoint file ownership.
 - **Must-be-proven list**: each AC's verify method, plus (risky tier) the failure modes to attack:
   cancel paths, races, clock edges, empty pool, stale data.
 - One spec per sub-task from `references/task-spec.md`. Specs are self-contained: workers do not
@@ -64,18 +64,17 @@ that is not inside a live Tetra terminal. Stop and tell the owner if it fails. T
 ```text
 tetra orch run-create --objective "PB-NN: <item>" --json          # note run_id
 T=$(command -v tetra)                                              # full path goes into every spec
-# Execute (+ Assist in parallel), each in a new worktree off the PB branch:
-tetra orch worker-start --run <run_id> --title pb-NN-exec --spec "<spec>" --worktree new:pb-NN-exec \
-  --project <project_id> --base pb-NN-short-name --agent codex --json
-tetra orch worker-start --run <run_id> --title pb-NN-assist --spec "<spec>" --worktree new:pb-NN-assist \
-  --project <project_id> --base pb-NN-short-name --agent antigravity --json
+# Execute, in a new worktree off the PB branch (model per stage: routing.md):
+tetra orch task-create --run <run_id> --title pb-NN-exec --spec "<spec>" --json    # note task_id
+tetra orch worker-start --run <run_id> --task <task_id> --title pb-NN-exec --lease-ms 0 \
+  --worktree new:pb-NN-exec --project <project_id> --base pb-NN-short-name \
+  --command "$HOME/.local/bin/agy --model gemini-pro-orchestrator-neon --dangerously-skip-permissions" --json
 # Run this wait as a background command (see below):
 tetra orch check --wait --run <run_id> --types worker_done,escalation,question --timeout-ms 900000 --json
 ```
 `<project_id>` is the `id` from `tetra project list --json`. `<spec>` carries `<TETRA_PATH>`, `<TASK_ID>`
-and `<DISPATCH_ID>`: create the task first with `tetra orch task-create`, start the worker with
-`--task <task_id>`, and put the IDs the start returns into the reporting line (EV-253). Tetra has no
-`--model` or `--effort` flag: see "Model and effort" in `references/routing.md`.
+and `<DISPATCH_ID>` in the reporting line (EV-253). The start gives the worker no task text: write the
+spec to a scratchpad file and send it into the pane ("Starting a worker" in `references/routing.md`).
 
 Run `check --wait` with the Bash tool's `run_in_background`: 900000 ms is longer than the 600000 ms
 a foreground command may run. You are notified when it ends. An empty result may mean the Mac slept;
@@ -97,9 +96,9 @@ PB branch (`git merge --no-ff`), run `trail build`, read the merged diff, then a
 worktree (`tetra worktree archive <id> --project <project_id>`; never `--force` unless the owner says so).
 
 Then, sequentially in the PB worktree (`--worktree current`):
-- **QA verify**: codex `gpt-6-luna` effort `high`, spec variant "QA". Must report every AC verify
+- **QA verify**: antigravity `gemini-4-carbon-high`, spec variant "QA". Must report every AC verify
   command with its output.
-- **Adversarial tests** (risky tier only): codex `gpt-6.2-sol` effort `xhigh`, spec variant "adversarial",
+- **Adversarial tests** (risky tier only): antigravity `gemini-4-carbon-high`, spec variant "adversarial",
   given the must-be-proven list.
 - **Risk review**: spawn the `pb-reviewer` agent with the PB ID, the must-be-proven list, the diff
   range and the QA report. Do not paste whole files into it. Normal tier: `model: sonnet`, effort
@@ -113,7 +112,7 @@ Then, sequentially in the PB worktree (`--worktree current`):
 - Reviewer returns `FIX` → send the findings to the owning worker (same tier), rerun QA if code
   changed, then re-review.
 - Reviewer returns `BLOCK` → it needs the owner: add an OQ and EV entry, ask, stop.
-- A retry fails again → one **Fallback** round: codex `gpt-6.2-sol` effort `xhigh`, spec variant
+- A retry fails again → one **Fallback** round: antigravity `gemini-pro-orchestrator-neon`, spec variant
   "fallback", given the findings.
 - Still failing → set the PB `blocked`, add EV + OQ, ask the owner. Never loop further.
 - Never delete conflicting results; record both with their source in the EV entry.
@@ -151,6 +150,6 @@ whose output is merged and accepted; restart from the first missing one with a f
 ## Test scenarios
 - "what is HALB?" → direct answer, no `tetra orch` calls.
 - "do PB-01" → owner-led path, no worker-start.
-- "do PB-04" (normal) → plan, Execute (Luna high), QA (Luna high), review (Sonnet, medium).
-- "do PB-10" (risky) → adds Sol high execute, adversarial (Sol xhigh), review (high).
-- Execute fails twice → fallback (Sol xhigh), then blocked + ask owner.
+- "do PB-04" (normal) → plan, Execute (Orchestrator Neon), QA (Carbon High), review (Sonnet, medium).
+- "do PB-10" (risky) → adds adversarial (Carbon High), review (session model, high).
+- Execute fails twice → fallback (Orchestrator Neon), then blocked + ask owner.
