@@ -66,7 +66,7 @@ tetra orch run-create --objective "PB-NN: <item>" --json          # note run_id
 T=$(command -v tetra)                                              # full path goes into every spec
 # Execute, in a new worktree off the PB branch (model per stage: routing.md):
 tetra orch task-create --run <run_id> --title pb-NN-exec --spec "<spec>" --json    # note task_id
-tetra orch worker-start --run <run_id> --task <task_id> --title pb-NN-exec --lease-ms 0 \
+tetra orch worker-start --run <run_id> --task <task_id> --lease-ms 0 \
   --worktree new:pb-NN-exec --project <project_id> --base pb-NN-short-name \
   --command "$HOME/.local/bin/agy --model gemini-pro-orchestrator-neon --dangerously-skip-permissions" --json
 # Run this wait as a background command (see below):
