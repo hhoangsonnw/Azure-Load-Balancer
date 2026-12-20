@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +57,108 @@ type checks struct {
 	WorkerCPU    map[string]any `json:"worker_cpu_cores"`
 	Valid        bool           `json:"run_valid"`
 	Reasons      []string       `json:"invalid_reasons"`
+}
+
+type recordedChecks struct {
+	FallbackRate any      `json:"fallback_rate"`
+	Valid        *bool    `json:"run_valid"`
+	Reasons      []string `json:"invalid_reasons"`
+}
+
+// Rebuild appends a CSV row for an existing run directory without modifying dir.
+func Rebuild(dir, csvPath string) (bool, error) {
+	env, err := readJSON[environment](filepath.Join(dir, "env.json"))
+	if err != nil {
+		return false, fmt.Errorf("read env.json: %w", err)
+	}
+	recorded, err := readJSON[recordedChecks](filepath.Join(dir, "checks.json"))
+	if err != nil {
+		return false, fmt.Errorf("read checks.json: %w", err)
+	}
+	if recorded.Valid == nil {
+		return false, errors.New("checks.json missing run_valid")
+	}
+	fallbackRate, err := formatRecordedFallbackRate(recorded.FallbackRate)
+	if err != nil {
+		return false, err
+	}
+	reason := notApplicable
+	if !*recorded.Valid {
+		if len(recorded.Reasons) == 0 {
+			return false, errors.New("checks.json invalid run missing invalid_reasons")
+		}
+		reason = strings.Join(recorded.Reasons, "; ")
+	}
+	needsSummary := *recorded.Valid || !slices.Contains(recorded.Reasons, "k6 summary missing or unreadable")
+	summary, summaryErr := readJSON[struct {
+		Metrics metrics
+	}](filepath.Join(dir, "summary.json"))
+	if summaryErr != nil && needsSummary {
+		return false, fmt.Errorf("read summary.json: %w", summaryErr)
+	}
+	needsMeasured := *recorded.Valid || !slices.Contains(recorded.Reasons, "measured phase never started")
+	measured, readable := readK6Log(filepath.Join(dir, "k6.log"))
+	if !measured && needsMeasured {
+		if !readable {
+			return false, errors.New("read k6.log: missing, empty, or unreadable")
+		}
+		return false, errors.New("k6.log missing measured phase marker")
+	}
+	row, _ := evaluate(env, summary.Metrics, summaryErr, nil, "", measured, nil)
+	if *recorded.Valid {
+		cols := []struct {
+			idx  int
+			name string
+		}{
+			{9, "attempts"},
+			{10, "successes"},
+			{11, "dropped"},
+			{12, "p50_ms"},
+			{13, "p95_ms"},
+			{14, "p99_ms"},
+		}
+		var missingCols []string
+		for _, col := range cols {
+			if row[col.idx] == unavailable {
+				missingCols = append(missingCols, col.name)
+			}
+		}
+		if len(missingCols) > 0 {
+			return false, fmt.Errorf("valid run has unavailable metrics: %s", strings.Join(missingCols, ", "))
+		}
+	}
+	detectionS := notApplicable
+	if len(KilledServices(env.Load.Faults)) > 0 {
+		detectionS = readDetectionS(filepath.Join(dir, "events.jsonl"))
+	}
+	row[16] = fallbackRate
+	row[18] = detectionS
+	row[21] = strconv.FormatBool(*recorded.Valid)
+	row[22] = reason
+	return *recorded.Valid, Append(csvPath, row)
+}
+
+func formatRecordedFallbackRate(raw any) (string, error) {
+	switch v := raw.(type) {
+	case string:
+		if v == "" {
+			return "", errors.New("checks.json empty fallback_rate")
+		}
+		return v, nil
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+			return "", fmt.Errorf("checks.json invalid fallback_rate %q", v.String())
+		}
+		return strconv.FormatFloat(f, 'f', -1, 64), nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return "", fmt.Errorf("checks.json invalid fallback_rate %v", v)
+		}
+		return strconv.FormatFloat(v, 'f', -1, 64), nil
+	default:
+		return "", errors.New("checks.json missing or invalid fallback_rate")
+	}
 }
 
 func Write(dir, csvPath, signal string, captureFailed, samplingFailed bool, eventFailures ...string) (bool, error) {
