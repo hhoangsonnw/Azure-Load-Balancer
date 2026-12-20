@@ -155,7 +155,7 @@ pub fn pairs<'a>(
     found
 }
 
-fn percent(new: Option<f64>, old: Option<f64>) -> Option<f64> {
+pub fn percent(new: Option<f64>, old: Option<f64>) -> Option<f64> {
     match (new, old) {
         (Some(n), Some(o)) if o != 0.0 => Some((n - o) / o * 100.0),
         _ => None,

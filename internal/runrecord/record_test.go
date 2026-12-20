@@ -454,3 +454,173 @@ func TestWriteKilledWorkerAndDetectionS(t *testing.T) {
 		t.Fatalf("CSV detection_s = %v, want 2.25", rows)
 	}
 }
+
+func TestRebuild(t *testing.T) {
+	writeJSONFile := func(t *testing.T, path string, value any) {
+		t.Helper()
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, path, string(data))
+	}
+	readRows := func(t *testing.T, csvPath string) [][]string {
+		t.Helper()
+		f, err := os.Open(csvPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		rows, err := csv.NewReader(f).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+
+	t.Run("valid halb with detection_s and no writes to run dir", func(t *testing.T) {
+		dir := t.TempDir()
+		env := testEnvironment()
+		env.Name = "rebuild-valid"
+		env.Scenario = "E07"
+		env.Load.Policy = "halb"
+		env.Load.Target = "http://proxy:8080"
+		env.Load.Faults = "worker1:kill:20"
+		env.Containers[0].Name = "cloudadapt-k6-rebuild-valid"
+		for i := range env.Containers {
+			if env.Containers[i].Name == "worker1" {
+				env.Containers[i].Status = "exited"
+			}
+		}
+		writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+		writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+			"fallback_rate":   0.025,
+			"run_valid":       true,
+			"invalid_reasons": []string{},
+		})
+		writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{
+			"metrics": testSummary("100", "99", "0"),
+		})
+		writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+		writeFixture(t, filepath.Join(dir, "events.jsonl"),
+			`{"event":"detection_summary","time":"2026-11-29T10:00:20Z","backend":"worker1","detection_s":3.25}`+"\n")
+
+		beforeEntries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		csvPath := filepath.Join(t.TempDir(), "runs.csv")
+		valid, err := Rebuild(dir, csvPath)
+		if err != nil || !valid {
+			t.Fatalf("Rebuild valid=%t err=%v", valid, err)
+		}
+		afterEntries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(beforeEntries) != len(afterEntries) {
+			t.Fatalf("run dir modified: before=%d after=%d", len(beforeEntries), len(afterEntries))
+		}
+
+		rows := readRows(t, csvPath)
+		if len(rows) != 2 {
+			t.Fatalf("rows len = %d, want 2", len(rows))
+		}
+		want := append(
+			strings.Split("rebuild-valid|2026-11-29T10:00:00Z|local|E07|0|halb|not_applicable|proxy=cpuset:2;worker1=cpuset:3,cpus:1.5,quota:200000/100000;worker2=cpuset:4;worker3=cpuset:5;k6=cpuset:0,1|200|100|99|0|0|1.23456789|3|unavailable|0.025|not_applicable|3.25|not_applicable|not_applicable|true|not_applicable", "|"),
+			env.GitCommit, env.ConfigHash,
+		)
+		if !slices.Equal(rows[1], want) {
+			t.Fatalf("row = %q\nwant %q", rows[1], want)
+		}
+		if _, err := Rebuild(dir, csvPath); !errors.Is(err, ErrDuplicate) {
+			t.Fatalf("duplicate Rebuild err = %v, want ErrDuplicate", err)
+		}
+	})
+
+	t.Run("uses recorded validity without rejudging", func(t *testing.T) {
+		dir := t.TempDir()
+		env := testEnvironment()
+		env.Name = "rebuild-invalid"
+		env.Containers[0].Name = "cloudadapt-k6-rebuild-invalid"
+		writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+		writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+			"fallback_rate":   "unavailable",
+			"run_valid":       false,
+			"invalid_reasons": []string{"sleep during run", "CPU sampling failed"},
+		})
+		writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{
+			"metrics": testSummary("50", "50", "0"),
+		})
+		writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+
+		csvPath := filepath.Join(t.TempDir(), "runs.csv")
+		valid, err := Rebuild(dir, csvPath)
+		if err != nil || valid {
+			t.Fatalf("Rebuild valid=%t err=%v, want false, nil", valid, err)
+		}
+		row := readRows(t, csvPath)[1]
+		if row[16] != "unavailable" || row[21] != "false" || row[22] != "sleep during run; CPU sampling failed" {
+			t.Fatalf("recorded fields = %q", []string{row[16], row[21], row[22]})
+		}
+	})
+
+	t.Run("missing summary produces unavailable metrics", func(t *testing.T) {
+		dir := t.TempDir()
+		env := testEnvironment()
+		env.Name = "rebuild-no-summary"
+		env.Containers[0].Name = "cloudadapt-k6-rebuild-no-summary"
+		writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+		writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+			"fallback_rate":   "not_applicable",
+			"run_valid":       false,
+			"invalid_reasons": []string{"k6 summary missing or unreadable"},
+		})
+		writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+
+		csvPath := filepath.Join(t.TempDir(), "runs.csv")
+		valid, err := Rebuild(dir, csvPath)
+		if err != nil || valid {
+			t.Fatalf("Rebuild valid=%t err=%v", valid, err)
+		}
+		row := readRows(t, csvPath)[1]
+		wantCols := []string{unavailable, unavailable, unavailable, unavailable, unavailable, unavailable}
+		if !slices.Equal(row[9:15], wantCols) {
+			t.Fatalf("summary cols = %q, want %q", row[9:15], wantCols)
+		}
+	})
+
+	t.Run("errors on missing or invalid env and checks", func(t *testing.T) {
+		csvPath := filepath.Join(t.TempDir(), "runs.csv")
+		missingEnv := t.TempDir()
+		if _, err := Rebuild(missingEnv, csvPath); err == nil {
+			t.Fatal("expected error for missing env.json")
+		}
+
+		missingChecks := t.TempDir()
+		writeJSONFile(t, filepath.Join(missingChecks, "env.json"), testEnvironment())
+		if _, err := Rebuild(missingChecks, csvPath); err == nil {
+			t.Fatal("expected error for missing checks.json")
+		}
+
+		badChecks := t.TempDir()
+		writeJSONFile(t, filepath.Join(badChecks, "env.json"), testEnvironment())
+		writeJSONFile(t, filepath.Join(badChecks, "checks.json"), map[string]any{
+			"fallback_rate": "not_applicable",
+		})
+		if _, err := Rebuild(badChecks, csvPath); err == nil {
+			t.Fatal("expected error for missing run_valid in checks.json")
+		}
+
+		emptyReasons := t.TempDir()
+		writeJSONFile(t, filepath.Join(emptyReasons, "env.json"), testEnvironment())
+		writeJSONFile(t, filepath.Join(emptyReasons, "checks.json"), map[string]any{
+			"fallback_rate":   "not_applicable",
+			"run_valid":       false,
+			"invalid_reasons": []string{},
+		})
+		if _, err := Rebuild(emptyReasons, csvPath); err == nil {
+			t.Fatal("expected error for invalid run without invalid_reasons")
+		}
+	})
+}
