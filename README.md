@@ -19,6 +19,7 @@ reported even if it is "no". There are no final results yet.
 - [Dependencies](#dependencies)
 - [Build guide](#build-guide)
 - [Lab page](#lab-page)
+- [Architecture](#architecture)
 - [How it works](#how-it-works)
 - [Routing methods](#routing-methods)
 - [Settings](#settings)
@@ -31,7 +32,7 @@ reported even if it is "no". There are no final results yet.
 
 ## Quick start
 
-You need Git, Make and Docker with at least 8 CPUs given to it.
+You need Git, Make, Bash, Go (1.27.4 or later) and Docker with at least 8 CPUs given to it.
 
 ```sh
 git clone https://github.com/hhoangsonnw/Azure-Load-Balancer
@@ -59,10 +60,10 @@ This also deletes the numbers that Prometheus saved.
 | -------------------------- | ----------------- | --------------------------------------- |
 | Git                        | any recent        | Getting the code.                       |
 | Docker with Compose v2     | tested 28.5 / 2.40 | The lab and load runs.                 |
-| Go                         | 1.27.4 or later   | Building without Docker, tests, load runs. |
+| Go                         | 1.27.4 or later   | `make lab` and `make lab-down` (builds the lab lock helper), building without Docker, tests, load runs. |
 | Make                       | tested 3.81       | The `make` shortcuts.                   |
 | Rust (`rustc` / `cargo`)     | tested 1.90.0     | `make check`, traceability checks, and result analysis (crates pinned in `rust/Cargo.lock`). |
-| Bash                       | any recent        | The load run scripts.                   |
+| Bash                       | any recent        | `make lab`, `make lab-down`, `make ui`, and the load run scripts. |
 | [k6](https://k6.io)        | tested 2.4.0      | Optional: only the simple load test. Other load runs use k6 in Docker. |
 | Node.js with npm           | 20.19+ or 22.12+  | Optional: only the lab page. Tested 26.10. |
 
@@ -217,6 +218,20 @@ Limits of the page:
   ends.
 - Do not delete or replace `~/.cloudadapt/lab.lock` while something holds it: a second program could
   then take the lab.
+
+## Architecture
+
+### System context (C4 level 1)
+
+![C4 level 1 system context for the CloudAdapt local lab. An engineer or researcher drives curl or k6 load tools and Docker with Compose v2 against the local lab on loopback ports, reading JSON config files, holding the lab lock, and writing experiment runs. Azure is planned and not built.](docs/diagrams/c4-context.png)
+
+### Containers and host programs (C4 level 2)
+
+![C4 level 2 containers and host programs. make lab starts the Go proxy container on port 18080, three worker containers on ports 18081 to 18083, Prometheus on port 19090, and Grafana on port 13000 inside cloudadapt_default. Host curl or k6 sends traffic to the proxy, the web browser opens Grafana, Prometheus, or the optional host Lab UI started separately with make ui on port 18090.](docs/diagrams/c4-container.png)
+
+### Worker failure and recovery sequence
+
+![Failure and recovery sequence in the default lab with passive health off. When worker2 stops, in-flight or pre-detection requests get 502 Bad Gateway with no retry until two consecutive /readyz probes fail every 2 seconds. worker2 is excluded while worker1 and worker3 serve 200 OK. When worker2 starts again, two /readyz passes enter the 30-second recovering state before returning to healthy; only HALB runs a 30-second slow-start ramp.](docs/diagrams/failure-sequence.png)
 
 ## How it works
 
