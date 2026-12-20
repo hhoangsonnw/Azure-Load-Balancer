@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudAdapt C4 context</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #2d3142;
+      --color-ink:     #f5f5f5;
+      --color-muted:   #bfc0c0;
+      --color-accent:  #f08a59;
+      --font-sans:     'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', Georgia, serif;
+      --font-mono:     'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+
+    body:has(#diagram:target) {
+      padding: 0;
+      min-height: 0;
+      display: block;
+    }
+    body:has(#diagram:target) .frame { max-width: none; }
+    body:has(#diagram:target) .eyebrow,
+    body:has(#diagram:target) h1 { display: none; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">C4 Level 1 · System context · local lab only</p>
+    <h1>Who and what surrounds the CloudAdapt local lab</h1>
+    <div class="diagram-container">
+<svg id="diagram" viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="c4-context-title c4-context-desc">
+<title id="c4-context-title">CloudAdapt C4 Level 1 system context</title>
+<desc id="c4-context-desc">C4 context diagram for CloudAdapt as built today: a local machine lab only (Azure is planned, not built). Shows the engineer/researcher, curl and k6 load tools, the CloudAdapt local lab system, Docker and Compose v2, and local config, lock, and experiment result files.</desc>
+<defs>
+  <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+  <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+</defs>
+
+<rect x="0" y="0" width="960" height="540" fill="#2d3142"/>
+
+<!-- Outer local machine boundary -->
+<rect x="16" y="24" width="928" height="444" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.18)" stroke-width="0.8" stroke-dasharray="4,3"/>
+<rect x="28" y="18" width="388" height="12" rx="2" fill="#2d3142"/>
+<text x="222" y="27" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">LOCAL MACHINE · 127.0.0.1 ONLY · AZURE PLANNED, NOT BUILT</text>
+
+<!-- Connectors (drawn behind nodes) -->
+<!-- Researcher -> CloudAdapt -->
+<path d="M 480,132 V 196" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- Researcher -> curl & k6 -->
+<path d="M 320,90 H 138 Q 130,90 130,98 V 210" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- Researcher -> Docker & Compose v2 -->
+<path d="M 640,90 H 822 Q 830,90 830,98 V 210" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- curl & k6 -> CloudAdapt (HTTP request path) -->
+<path d="M 224,258 H 320" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<!-- CloudAdapt -> Docker & Compose v2 -->
+<path d="M 640,258 H 736" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<!-- CloudAdapt -> Local Files -->
+<path d="M 480,320 V 376" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<!-- curl & k6 -> Local Files -->
+<path d="M 130,306 V 404 Q 130,412 138,412 H 248" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+
+<!-- Connector labels with solid masks -->
+<rect x="394" y="156" width="172" height="12" rx="2" fill="#2d3142"/>
+<text x="480" y="165" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP :13000 · :19090 · :18090</text>
+
+<rect x="160" y="83" width="128" height="12" rx="2" fill="#2d3142"/>
+<text x="224" y="92" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">RUNS CURL / PILOT.SH</text>
+
+<rect x="660" y="83" width="148" height="12" rx="2" fill="#2d3142"/>
+<text x="734" y="92" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">MAKE LAB / FAULT SIGNALS</text>
+
+<rect x="238" y="236" width="68" height="12" rx="2" fill="#2d3142"/>
+<text x="272" y="245" fill="#739fdf" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP :18080</text>
+
+<rect x="650" y="229" width="76" height="22" rx="2" fill="#2d3142"/>
+<text x="688" y="238" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">CONTAINERS</text>
+<text x="688" y="248" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">&amp; LABUI CLI</text>
+
+<rect x="402" y="341" width="156" height="12" rx="2" fill="#2d3142"/>
+<text x="480" y="350" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">READS CONFIG · LOCKS LAB</text>
+
+<rect x="148" y="405" width="76" height="12" rx="2" fill="#2d3142"/>
+<text x="186" y="414" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">WRITES RUNS</text>
+
+<!-- Node 1: Engineer / Researcher -->
+<rect x="320" y="48" width="320" height="84" rx="6" fill="#2d3142"/>
+<rect x="320" y="48" width="320" height="84" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+<rect x="328" y="54" width="44" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+<text x="350" y="63" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">PERSON</text>
+<text x="480" y="83" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Engineer / Researcher</text>
+<text x="480" y="101" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">runs make lab, make ui, faults, experiments</text>
+<text x="480" y="116" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">views Grafana (:13000) &amp; Lab page (:18090)</text>
+
+<!-- Node 2: CloudAdapt Local Lab (Focal) -->
+<rect x="320" y="196" width="320" height="124" rx="6" fill="#2d3142"/>
+<rect x="320" y="196" width="320" height="124" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1"/>
+<rect x="328" y="202" width="44" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+<text x="350" y="211" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">SYSTEM</text>
+<text x="480" y="232" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">CloudAdapt Local Lab</text>
+<text x="480" y="250" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Go L7 proxy + 3 workers (7 routing policies)</text>
+<text x="480" y="264" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">active /readyz probes · passive health off</text>
+<text x="480" y="278" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Prometheus + Grafana · optional host labui</text>
+<text x="480" y="294" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">ports 18080–18083, 19090, 13000 (UI :18090)</text>
+
+<!-- Node 3: curl & k6 Load Tools -->
+<rect x="36" y="210" width="188" height="96" rx="6" fill="#2d3142"/>
+<rect x="36" y="210" width="188" height="96" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+<rect x="44" y="216" width="44" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+<text x="66" y="225" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT</text>
+<text x="130" y="248" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">curl &amp; k6 Load Tools</text>
+<text x="130" y="266" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host curl / k6 scripts</text>
+<text x="130" y="280" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">or k6 container (pilot)</text>
+<text x="130" y="294" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">sends /light, /cpu, /io</text>
+
+<!-- Node 4: Docker & Compose v2 -->
+<rect x="736" y="210" width="188" height="96" rx="6" fill="#2d3142"/>
+<rect x="736" y="210" width="188" height="96" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+<rect x="744" y="216" width="50" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+<text x="769" y="225" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">RUNTIME</text>
+<text x="830" y="248" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Docker &amp; Compose v2</text>
+<text x="830" y="266" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">cloudadapt_default · CPUs 0–7</text>
+<text x="830" y="280" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">scratch Go images</text>
+<text x="830" y="294" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">stop/start &amp; USR1/USR2</text>
+
+<!-- Node 5: Local Config, Lock & Experiment Results -->
+<rect x="248" y="376" width="464" height="72" rx="6" fill="#2d3142"/>
+<rect x="248" y="376" width="464" height="72" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+<rect x="256" y="382" width="66" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+<text x="289" y="391" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">LOCAL FILES</text>
+<text x="480" y="407" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Local Config, Lock &amp; Experiment Results</text>
+<text x="480" y="424" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">config/*.json · ~/.cloudadapt/lab.lock · results/runs.csv</text>
+<text x="480" y="438" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">offline Rust tools (rust/) check trace &amp; analyse runs</text>
+
+<!-- Legend -->
+<line x1="16" y1="488" x2="944" y2="488" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+<text x="16" y="514" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="84" y="504" width="20" height="12" rx="2" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1"/>
+<text x="112" y="514" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">focal: CloudAdapt lab</text>
+<path d="M 272,510 H 308" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="316" y="514" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">request path (HTTP)</text>
+<path d="M 468,510 H 504" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<text x="512" y="514" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">user / data flow</text>
+<path d="M 644,510 H 680" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="688" y="514" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">config, lock &amp; container control</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

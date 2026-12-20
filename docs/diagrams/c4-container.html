@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudAdapt C4 containers</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #2d3142;
+      --color-ink:     #f5f5f5;
+      --color-muted:   #bfc0c0;
+      --color-accent:  #f08a59;
+      --font-sans:     'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', Georgia, serif;
+      --font-mono:     'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+
+    body:has(#diagram:target) {
+      padding: 0;
+      min-height: 0;
+      display: block;
+    }
+    body:has(#diagram:target) .frame { max-width: none; }
+    body:has(#diagram:target) .eyebrow,
+    body:has(#diagram:target) h1 { display: none; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">C4 Level 2 · Containers · make lab + optional make ui</p>
+    <h1>Containers and host programs, their ports, and who calls whom</h1>
+    <div class="diagram-container">
+<svg id="diagram" viewBox="0 0 960 660" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="c4-container-title c4-container-desc">
+<title id="c4-container-title">CloudAdapt C4 Level 2 container diagram</title>
+<desc id="c4-container-desc">Containers started by make lab (proxy, worker1, worker2, worker3, Prometheus, Grafana) on cloudadapt_default with host loopback ports, plus host programs (client curl/k6, web browser, and optional make ui lab page).</desc>
+<defs>
+  <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+  <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+  <marker id="arrow-opt" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#e5c07b"/></marker>
+</defs>
+
+<rect x="0" y="0" width="960" height="660" fill="#2d3142"/>
+
+<!-- Host Machine boundary -->
+<rect x="14" y="24" width="214" height="568" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.18)" stroke-width="0.8" stroke-dasharray="4,3"/>
+<rect x="26" y="18" width="164" height="12" rx="2" fill="#2d3142"/>
+<text x="108" y="27" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">HOST MACHINE · 127.0.0.1</text>
+
+<!-- Docker Network boundary -->
+<rect x="316" y="24" width="630" height="568" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.18)" stroke-width="0.8" stroke-dasharray="4,3"/>
+<rect x="328" y="18" width="324" height="12" rx="2" fill="#2d3142"/>
+<text x="490" y="27" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">DOCKER NETWORK CLOUDADAPT_DEFAULT · MAKE LAB</text>
+
+<!-- Workers inner group -->
+<rect x="684" y="64" width="244" height="292" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.18)" stroke-width="0.8" stroke-dasharray="4,3"/>
+<rect x="696" y="58" width="144" height="12" rx="2" fill="#2d3142"/>
+<text x="768" y="67" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.14em">WORKERS · /LIGHT /CPU /IO</text>
+
+<!-- Arrows (drawn behind boxes) -->
+<!-- Client -> Proxy -->
+<path d="M 212,104 H 336" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<!-- Lab UI -> Proxy -->
+<path d="M 212,224 H 264 Q 272,224 272,216 V 168 Q 272,160 280,160 H 336" fill="none" stroke="#e5c07b" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-opt)"/>
+<!-- Lab UI -> Docker Network (CLI) -->
+<path d="M 212,286 H 316" fill="none" stroke="#e5c07b" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-opt)"/>
+<!-- Web browser -> Lab UI -->
+<path d="M 120,448 V 344" fill="none" stroke="#e5c07b" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-opt)"/>
+<!-- Web browser -> Grafana -->
+<path d="M 212,496 H 336" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- Web browser -> Prometheus -->
+<path d="M 120,560 V 568 Q 120,576 128,576 H 702 Q 710,576 710,568 V 540" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- Proxy -> worker1, worker2, worker3 -->
+<path d="M 540,96 H 616 Q 624,96 624,104 V 118 Q 624,126 632,126 H 704" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 540,120 H 596 Q 604,120 604,128 V 202 Q 604,210 612,210 H 704" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 540,144 H 576 Q 584,144 584,152 V 286 Q 584,294 592,294 H 704" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<!-- Proxy -> Workers group (/readyz & /metrics) -->
+<path d="M 540,184 H 556 Q 564,184 564,192 V 328 Q 564,336 572,336 H 684" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<!-- Grafana -> Prometheus -->
+<path d="M 524,496 H 600" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<!-- Prometheus -> Proxy -->
+<path d="M 652,452 V 408 Q 652,400 644,400 H 446 Q 438,400 438,392 V 236" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<!-- Prometheus -> Workers group -->
+<path d="M 768,452 V 356" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+<!-- Arrow labels with opaque #2d3142 masks -->
+<rect x="238" y="84" width="68" height="12" rx="2" fill="#2d3142"/>
+<text x="272" y="93" fill="#739fdf" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP :18080</text>
+
+<rect x="234" y="176" width="76" height="22" rx="2" fill="#2d3142"/>
+<text x="272" y="185" fill="#e5c07b" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.05em">:18080 TRAFFIC</text>
+<text x="272" y="195" fill="#e5c07b" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.05em">&amp; /METRICS 1S</text>
+
+<rect x="238" y="268" width="68" height="12" rx="2" fill="#2d3142"/>
+<text x="272" y="277" fill="#e5c07b" font-size="7.5" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.05em">DOCKER CLI</text>
+<rect x="236" y="294" width="72" height="20" rx="2" fill="#2d3142"/>
+<text x="272" y="303" fill="#e5c07b" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.04em">FAULTS, CPUS,</text>
+<text x="272" y="313" fill="#e5c07b" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.04em">STOP &amp; LOGS</text>
+
+<rect x="68" y="390" width="104" height="12" rx="2" fill="#2d3142"/>
+<text x="120" y="399" fill="#e5c07b" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">:18090 (OPTIONAL)</text>
+
+<rect x="250" y="476" width="44" height="12" rx="2" fill="#2d3142"/>
+<text x="272" y="485" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">:13000</text>
+
+<rect x="394" y="570" width="72" height="12" rx="2" fill="#2d3142"/>
+<text x="430" y="579" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP :19090</text>
+
+<rect x="572" y="76" width="84" height="12" rx="2" fill="#2d3142"/>
+<text x="614" y="85" fill="#739fdf" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP/1.1 :8080</text>
+
+<rect x="570" y="317" width="104" height="22" rx="2" fill="#2d3142"/>
+<text x="622" y="326" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.05em">/READYZ &amp; /METRICS</text>
+<text x="622" y="336" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.05em">2S (1S TIMEOUT)</text>
+
+<rect x="528" y="476" width="68" height="12" rx="2" fill="#2d3142"/>
+<text x="562" y="485" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">QUERY :9090</text>
+
+<rect x="484" y="394" width="120" height="12" rx="2" fill="#2d3142"/>
+<text x="544" y="403" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">SCRAPE /METRICS · 2S</text>
+
+<rect x="708" y="398" width="120" height="12" rx="2" fill="#2d3142"/>
+<text x="768" y="407" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.06em">SCRAPE /METRICS · 2S</text>
+
+<!-- Host Nodes -->
+<!-- Client -->
+<rect x="28" y="68" width="184" height="72" rx="6" fill="#2d3142"/>
+<rect x="28" y="68" width="184" height="72" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+<rect x="36" y="74" width="32" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+<text x="52" y="83" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">HOST</text>
+<text x="120" y="106" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Client (curl / k6)</text>
+<text x="120" y="123" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">HTTP to 127.0.0.1:18080</text>
+
+<!-- Lab UI (Optional) -->
+<rect x="28" y="196" width="184" height="148" rx="6" fill="#2d3142"/>
+<rect x="28" y="196" width="184" height="148" rx="6" fill="rgba(229,192,123,0.08)" stroke="#e5c07b" stroke-width="1" stroke-dasharray="5,3"/>
+<rect x="36" y="202" width="90" height="12" rx="2" fill="transparent" stroke="rgba(229,192,123,0.55)" stroke-width="0.8"/>
+<text x="81" y="211" fill="#e5c07b" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">OPTIONAL · HOST</text>
+<text x="120" y="234" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Lab UI (make ui)</text>
+<text x="120" y="253" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Go + React/Vite (labui)</text>
+<text x="120" y="268" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 127.0.0.1:18090</text>
+<text x="120" y="283" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">holds ~/.cloudadapt/lab.lock</text>
+<text x="120" y="298" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">0–200 req/s · /metrics 1 s</text>
+<text x="120" y="313" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Docker CLI: faults &amp; stop</text>
+<text x="120" y="328" fill="#e5c07b" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">not started by make lab</text>
+
+<!-- Web browser -->
+<rect x="28" y="448" width="184" height="112" rx="6" fill="#2d3142"/>
+<rect x="28" y="448" width="184" height="112" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+<rect x="36" y="454" width="32" height="12" rx="2" fill="transparent" stroke="rgba(148,158,178,0.40)" stroke-width="0.8"/>
+<text x="52" y="463" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">HOST</text>
+<text x="120" y="486" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Web browser</text>
+<text x="120" y="505" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Grafana (:13000)</text>
+<text x="120" y="520" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Prometheus (:19090)</text>
+<text x="120" y="535" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">Lab page (:18090, optional)</text>
+
+<!-- Docker Container Nodes -->
+<!-- Proxy (Focal) -->
+<rect x="336" y="68" width="204" height="168" rx="6" fill="#2d3142"/>
+<rect x="336" y="68" width="204" height="168" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1"/>
+<rect x="344" y="74" width="66" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+<text x="377" y="83" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">GO · SCRATCH</text>
+<text x="438" y="108" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Proxy</text>
+<text x="438" y="128" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">cloudadapt-proxy:local</text>
+<text x="438" y="144" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 18080 -&gt; :8080 · CPU 2</text>
+<text x="438" y="160" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">policy rr (7 total) · seed 1</text>
+<text x="438" y="176" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">assign log: on · passive: off</text>
+<text x="438" y="192" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">config/proxy.compose.json</text>
+<text x="438" y="208" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">serves HTTP + /metrics</text>
+
+<!-- worker1 -->
+<rect x="704" y="92" width="204" height="68" rx="6" fill="#2d3142"/>
+<rect x="704" y="92" width="204" height="68" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+<rect x="712" y="98" width="66" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+<text x="745" y="107" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">GO · SCRATCH</text>
+<text x="806" y="128" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">worker1</text>
+<text x="806" y="145" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 18081 -&gt; :8080 · CPU 3</text>
+
+<!-- worker2 -->
+<rect x="704" y="176" width="204" height="68" rx="6" fill="#2d3142"/>
+<rect x="704" y="176" width="204" height="68" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+<rect x="712" y="182" width="66" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+<text x="745" y="191" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">GO · SCRATCH</text>
+<text x="806" y="212" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">worker2</text>
+<text x="806" y="229" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 18082 -&gt; :8080 · CPU 4</text>
+
+<!-- worker3 -->
+<rect x="704" y="260" width="204" height="68" rx="6" fill="#2d3142"/>
+<rect x="704" y="260" width="204" height="68" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+<rect x="712" y="266" width="66" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.40)" stroke-width="0.8"/>
+<text x="745" y="275" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">GO · SCRATCH</text>
+<text x="806" y="296" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">worker3</text>
+<text x="806" y="313" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 18083 -&gt; :8080 · CPU 5</text>
+
+<!-- Grafana -->
+<rect x="336" y="452" width="188" height="88" rx="6" fill="#2d3142"/>
+<rect x="336" y="452" width="188" height="88" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
+<rect x="344" y="458" width="24" height="12" rx="2" fill="transparent" stroke="rgba(245,245,245,0.22)" stroke-width="0.8"/>
+<text x="356" y="467" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="430" y="489" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Grafana 13.3.2</text>
+<text x="430" y="507" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 13000 -&gt; :3000 · CPUs 6,7</text>
+<text x="430" y="522" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">anonymous · cloudadapt.json</text>
+
+<!-- Prometheus -->
+<rect x="600" y="452" width="220" height="88" rx="6" fill="#2d3142"/>
+<rect x="600" y="452" width="220" height="88" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
+<rect x="608" y="458" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+<text x="624" y="467" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle" letter-spacing="0.08em">TSDB</text>
+<text x="710" y="489" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" text-anchor="middle">Prometheus 3.16.0</text>
+<text x="710" y="507" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">host 19090 -&gt; :9090 · CPUs 6,7</text>
+<text x="710" y="522" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" text-anchor="middle">deploy/prometheus.json · ephemeral</text>
+
+<!-- Legend -->
+<line x1="14" y1="612" x2="946" y2="612" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
+<text x="14" y="638" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="82" y="628" width="20" height="12" rx="2" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1"/>
+<text x="110" y="638" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">focal: proxy</text>
+<rect x="208" y="628" width="20" height="12" rx="2" fill="rgba(229,192,123,0.08)" stroke="#e5c07b" stroke-width="1" stroke-dasharray="4,2"/>
+<text x="236" y="638" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">optional host UI</text>
+<path d="M 358,634 H 394" fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="402" y="638" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">request path</text>
+<path d="M 504,634 H 540" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="548" y="638" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">2 s probe / scrape</text>
+<path d="M 684,634 H 720" fill="none" stroke="#bfc0c0" stroke-width="1" marker-end="url(#arrow)"/>
+<text x="728" y="638" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace">browser / query</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>
