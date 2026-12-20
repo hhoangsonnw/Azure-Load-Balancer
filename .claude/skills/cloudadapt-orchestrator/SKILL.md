@@ -5,7 +5,7 @@ description: >-
   "do PB-NN", "start PB-NN", "implement PB-NN", "continue PB-NN", "do next", "next item",
   "re-run / redo / fix PB-NN", "resume the PB", "finish PB-NN". Runs the PB through role stages
   (plan → execute → QA → risk review, fallback on failure) and routes each stage to Claude, Codex
-  or Antigravity through Orca orchestration, with a set model and effort per role. Do NOT invoke
+  or Antigravity through Tetra orchestration (`tetra orch`), with a set model and effort per role. Do NOT invoke
   for questions, explanations, status or git checks, reading docs, or small one-off edits the
   owner asks for directly; answer those straight away.
 ---
@@ -19,7 +19,7 @@ avoids a second full read, and a reviewer from a different vendor than the coder
 spots the coder shares with itself.
 
 ## Phase 0: triage (every invocation)
-1. Not a request to do a PB item → answer directly, stop. No Orca calls.
+1. Not a request to do a PB item → answer directly, stop. No `tetra orch` calls.
 2. Resolve the item: the named PB, or "do next" = the item `06_Current_State.md` names as next
    ready. Its `depends on` items must be `done`; if not, say which and stop.
 3. Tier it from `references/routing.md`: **learning**, **risky** or **normal**.
@@ -57,31 +57,44 @@ Write, in the session (not to disk):
   read `docs/agent/` unless the spec names it as an input.
 Missing value (port, threshold, path) with no stated default → add an OQ, ask the owner, stop.
 
-## Phases 3–5: run the stages through Orca
-Load the Orca guide once per session: `orca skills get orchestration`. Then:
+## Phases 3–5: run the stages through Tetra
+Read the guide once per session: `tetra skill show` (section 6). Run `tetra orch run-create` first:
+it binds the Run to your terminal pane, so it fails (`wrong_terminal`, no open run) from a session
+that is not inside a live Tetra terminal. Stop and tell the owner if it fails. Then:
 ```text
-orca orchestration run-create --objective "PB-NN: <item>" --json
-# Execute (+ Assist in parallel), each in a child worktree off the PB branch:
-orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-exec \
-  --base-branch pb-NN-short-name --agent codex --model <gpt-6-luna normal | gpt-6.2-sol risky> --effort high --json
-orca orchestration worker-start --spec "<spec>" --worktree new-child --name pb-NN-assist \
-  --base-branch pb-NN-short-name --agent antigravity --json
+tetra orch run-create --objective "PB-NN: <item>" --json          # note run_id
+T=$(command -v tetra)                                              # full path goes into every spec
+# Execute (+ Assist in parallel), each in a new worktree off the PB branch:
+tetra orch worker-start --run <run_id> --title pb-NN-exec --spec "<spec>" --worktree new:pb-NN-exec \
+  --project <project_id> --base pb-NN-short-name --agent codex --json
+tetra orch worker-start --run <run_id> --title pb-NN-assist --spec "<spec>" --worktree new:pb-NN-assist \
+  --project <project_id> --base pb-NN-short-name --agent antigravity --json
 # Run this wait as a background command (see below):
-orca orchestration check --wait --types "worker_done,escalation,question" --timeout-ms 900000 --json
+tetra orch check --wait --run <run_id> --types worker_done,escalation,question --timeout-ms 900000 --json
 ```
-Run `check --wait` with the Bash tool's `run_in_background`: 900000 ms is longer than the 600000 ms
-a foreground command may run. You are notified when it ends.
+`<project_id>` is the `id` from `tetra project list --json`. `<spec>` carries `<TETRA_PATH>`, `<TASK_ID>`
+and `<DISPATCH_ID>`: create the task first with `tetra orch task-create`, start the worker with
+`--task <task_id>`, and put the IDs the start returns into the reporting line (EV-253). Tetra has no
+`--model` or `--effort` flag: see "Model and effort" in `references/routing.md`.
 
-Right after each child `worker-start`, confirm the new worktree holds the PB branch:
-`git -C <worktree> merge-base --is-ancestor pb-NN-short-name HEAD`. Without `--base-branch`, Orca
-based a child worktree on `main` (EV-137). If the check fails, fast-forward the child before the
-worker commits, or stop the worker.
-For every message: answer questions with `reply`, validate each `worker_done` against the expected
-Dispatch, then `worker-release` it before `check --ack`. Check `launch.effective` matches what you
-requested; record any mismatch, and write "model not reported" when the receipt shows none.
+Run `check --wait` with the Bash tool's `run_in_background`: 900000 ms is longer than the 600000 ms
+a foreground command may run. You are notified when it ends. An empty result may mean the Mac slept;
+check the clock before calling it a failure.
+
+Right after each `worker-start`, confirm the new worktree holds the PB branch:
+`git -C <worktree> merge-base --is-ancestor pb-NN-short-name HEAD`. Without `--base`, a new worktree
+starts from `main` (EV-137). If the check fails, fast-forward the child before the worker commits,
+or stop the worker. Tetra names the branch `terax/<name>` and appends `-2`, `-3` if the name was used
+before: read the real path and branch from the `worker-start` result.
+For every message: answer questions with `tetra orch reply --id <message_id> --body "..."`, validate
+each `worker_done` against the expected Dispatch, then `tetra orch worker-release --dispatch <id>`
+(keeps the worktree) before `tetra orch check --ack <delivery_id>`. Read the worker pane with
+`tetra orch worker-read --dispatch <id>` to see which model the agent really ran; record any
+mismatch with routing.md, and write "model not reported" when the pane shows none.
 
 After each accepted sub-task: check the child branch holds the reported commit, merge it into the
-PB branch (`git merge --no-ff`), run `trail build`, and read the merged diff.
+PB branch (`git merge --no-ff`), run `trail build`, read the merged diff, then archive the child
+worktree (`tetra worktree archive <id> --project <project_id>`; never `--force` unless the owner says so).
 
 Then, sequentially in the PB worktree (`--worktree current`):
 - **QA verify**: codex `gpt-6-luna` effort `high`, spec variant "QA". Must report every AC verify
@@ -104,7 +117,9 @@ Then, sequentially in the PB worktree (`--worktree current`):
   "fallback", given the findings.
 - Still failing → set the PB `blocked`, add EV + OQ, ask the owner. Never loop further.
 - Never delete conflicting results; record both with their source in the EV entry.
-- An unknown worker state is not a failure: follow the Orca guide's recovery reference.
+- An unknown worker state is not a failure: check `tetra orch worker-show --dispatch <id>` (`liveness`) and `worker-read`. A worker that did the
+  work but could not report (`Operation not permitted`, `tetra` not on PATH) is a spec defect, not a
+  worker failure: fix the spec header (EV-253), then restart or send the missing report line.
 
 ## Phase 6: done (CLAUDE.md "Done", all required)
 1. Run `gofmt -l .` (empty), `go vet ./...`, `go test ./...` yourself (after PB-02: `make check`).
@@ -121,19 +136,20 @@ Then, sequentially in the PB worktree (`--worktree current`):
 7. Tell the owner to run `/handoff:save`, then `/clear`, before the next item (CLAUDE.md, Sessions).
 
 ## Resume
-Read the PB branch log and `orca orchestration worker-list --json` for the bound Run. Skip stages
+Read the PB branch log and `tetra orch worker-list --run <run_id> --json` (find the Run with
+`tetra orch run-list --status open --json`; a Run can only be closed from the pane that created it). Skip stages
 whose output is merged and accepted; restart from the first missing one with a fresh Dispatch.
 
 ## Token rules
 - Read docs by ID with `grep`, not whole files. Use trail (`trail ask`, `trail skeleton`) for code.
 - Specs carry exactly what a worker needs; never paste the blueprint.
 - Review diffs, not trees; the reviewer reads full files only on the risky tier.
-- Never print raw Orca JSON. Pipe every `orca … --json` through a short `jq` filter that keeps
-  only the fields you act on (ids, state, `launch`, message type/subject/body, outcome). `check
-  --wait` streams keepalive lines first: keep only the final JSON object (`sed -n '/^{$/,$p'`).
+- Never print raw Tetra JSON. Pipe every `tetra … --json` through a short `jq` filter that keeps
+  only the fields you act on (`.result`: ids, `status`, `liveness`, message `msgType`/`body`,
+  `metadata.outcome`; on failure `.error`).
 
 ## Test scenarios
-- "what is HALB?" → direct answer, no Orca calls.
+- "what is HALB?" → direct answer, no `tetra orch` calls.
 - "do PB-01" → owner-led path, no worker-start.
 - "do PB-04" (normal) → plan, Execute (Luna high), QA (Luna high), review (Sonnet, medium).
 - "do PB-10" (risky) → adds Sol high execute, adversarial (Sol xhigh), review (high).

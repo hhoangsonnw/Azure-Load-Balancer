@@ -22,6 +22,15 @@ Phase 2 items are `outline` and get tiered when refined. Azure changes always ne
 | 4 | Risk review | Claude `pb-reviewer` subagent | `sonnet`, effort medium | session model, effort high |
 | F | Fallback | codex · `gpt-6.2-sol` | `--effort xhigh` | `--effort xhigh` |
 
+## Model and effort (Tetra)
+`tetra orch worker-start` has no `--model` or `--effort` flag. `--agent codex` launches
+`codex --no-daemon --dangerously-bypass-approvals-and-sandbox` with the model Codex itself picks.
+The Normal/Risky columns above are therefore the **intended** values, not enforced ones (OQ-133).
+After every `worker-start`, read the pane (`tetra orch worker-read --dispatch <id>`), record the model
+and effort it shows in the EV entry, and flag any difference from the table. In the 2026-12-18 test the
+default `gpt-6.1-terra` was refused on the owner's ChatGPT account and Codex switched itself to
+`gpt-6-luna low` (EV-253). Agent names: `codex`, `antigravity` (`agy`), `claude`.
+
 Assist gets only bounded files (Dockerfile, Compose, k6 scripts, README). Never Go logic:
 Gemini Flash is fast but weaker at multi-step reasoning. Never licence or other verbatim
 standard texts: Gemini's content filter blocks them as "copyrighted" (EV-21). Fetch those
