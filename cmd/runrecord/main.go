@@ -93,7 +93,14 @@ func run(args []string) (int, error) {
 			}
 			fmt.Println(valid)
 			return 0, nil
+		case args[0] == "rebuild" && len(args) == 3:
+			valid, err := runrecord.Rebuild(args[1], args[2])
+			if err != nil {
+				return 1, err
+			}
+			fmt.Println(valid)
+			return 0, nil
 		}
 	}
-	return 2, errors.New("expected exec CMD [ARGS...], identity ROOT [PROXY WORKER], check CSV ID, fault-plan ROOT PROXY DURATION FAULTS, phases PLAN K6_LOG JOURNAL READY, events DIR PLAN JOURNAL, workers-init FILE, sample LOG CPU_LOG CONTAINER DURATION [WORKERS_FILE], or write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED [EVENT_ERRORS PHASE_FAILED]")
+	return 2, errors.New("expected exec CMD [ARGS...], identity ROOT [PROXY WORKER], check CSV ID, fault-plan ROOT PROXY DURATION FAULTS, phases PLAN K6_LOG JOURNAL READY, events DIR PLAN JOURNAL, workers-init FILE, sample LOG CPU_LOG CONTAINER DURATION [WORKERS_FILE], write DIR CSV SIGNAL CAPTURE_FAILED SAMPLING_FAILED [EVENT_ERRORS PHASE_FAILED], or rebuild DIR CSV")
 }
