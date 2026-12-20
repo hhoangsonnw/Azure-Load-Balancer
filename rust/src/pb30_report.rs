@@ -11,6 +11,7 @@ use crate::pb27;
 use crate::pb27_report::{self, metric, pairs, percent, success_rate};
 use crate::pb28;
 use crate::pb28_report;
+use crate::pb29;
 use crate::pb29_report;
 use crate::pb50::median_f64;
 use crate::root::find_repo_root;
@@ -22,6 +23,15 @@ pub const PB27_PREFIXES: &[&str] = &["pb27eval1"];
 pub const PB28_PREFIXES: &[&str] = &["pb28eval1"];
 pub const PB29_PREFIXES: &[&str] = &["pb29eval2"];
 pub const PAIRED_POLICIES: &[&str] = &["rr", "wrr", "lrt", "p2c", "halb", "lrt-decay"];
+pub const PB29_ABLATION_POLICIES: &[&str] = &["fixed-weights", "ignore-class", "score-all"];
+pub const EXPECTED_BLOCKS: &[(&str, &[i64])] = &[
+    ("pb25eval1", pb25::BLOCKS),
+    ("pb25eval2", &[4, 5]),
+    ("pb26eval1", pb25::BLOCKS),
+    ("pb27eval1", pb25::BLOCKS),
+    ("pb28eval1", pb25::BLOCKS),
+    ("pb29eval2", pb25::BLOCKS),
+];
 
 #[derive(Parser)]
 #[command(
@@ -98,7 +108,12 @@ fn fmt_summary(vals: &[f64], decimals: usize, unit: &str) -> String {
     )
 }
 
-pub fn format_paired_group(title: &str, runs: &[ReportRun]) -> String {
+pub fn format_paired_group(
+    title: &str,
+    runs: &[ReportRun],
+    baseline: &str,
+    policies: &[&str],
+) -> String {
     let mut out = String::new();
     if runs.is_empty() {
         let _ = writeln!(out, "{title}: no runs");
@@ -111,25 +126,25 @@ pub fn format_paired_group(title: &str, runs: &[ReportRun]) -> String {
         by_key.insert((run.prefix.as_str(), run.block, run.policy.as_str()), run);
     }
 
-    for &policy in PAIRED_POLICIES {
-        let valid_pairs = pairs(runs, policy, "lr");
+    for &policy in policies {
+        let valid_pairs = pairs(runs, policy, baseline);
         let valid_map: BTreeMap<(&str, i64), (&ReportRun, &ReportRun)> = valid_pairs
             .into_iter()
-            .map(|(prefix, block, pol, lr)| ((prefix, block), (pol, lr)))
+            .map(|(prefix, block, pol, base_run)| ((prefix, block), (pol, base_run)))
             .collect();
 
-        let _ = writeln!(out, "{title} | {policy} vs lr");
+        let _ = writeln!(out, "{title} | {policy} vs {baseline}");
         let mut p95_diffs = Vec::new();
         let mut suc_diffs = Vec::new();
 
         for &(prefix, block) in &blocks {
-            if let Some(&(pol_run, lr_run)) = valid_map.get(&(prefix, block)) {
+            if let Some(&(pol_run, base_run)) = valid_map.get(&(prefix, block)) {
                 let p95_diff = percent(
                     metric(pol_run, "measured_success_duration", "p(95)"),
-                    metric(lr_run, "measured_success_duration", "p(95)"),
+                    metric(base_run, "measured_success_duration", "p(95)"),
                 );
-                let suc_diff = match (success_rate(pol_run), success_rate(lr_run)) {
-                    (Some(p), Some(l)) => Some((p - l) * 100.0),
+                let suc_diff = match (success_rate(pol_run), success_rate(base_run)) {
+                    (Some(p), Some(b)) => Some((p - b) * 100.0),
                     _ => None,
                 };
                 if let Some(v) = p95_diff {
@@ -161,10 +176,10 @@ pub fn format_paired_group(title: &str, runs: &[ReportRun]) -> String {
                     notes.push(note);
                 }
                 if let Some(note) = exclusion_note(
-                    by_key.get(&(prefix, block, "lr")).copied(),
+                    by_key.get(&(prefix, block, baseline)).copied(),
                     prefix,
                     block,
-                    "lr",
+                    baseline,
                 ) {
                     notes.push(note);
                 }
@@ -181,6 +196,21 @@ pub fn format_paired_group(title: &str, runs: &[ReportRun]) -> String {
     }
 
     out
+}
+
+fn check_expected_blocks(
+    prefix: &str,
+    expected: &[i64],
+    runs: &[&ReportRun],
+    problems: &mut Vec<String>,
+) {
+    for &block in expected {
+        if !runs.iter().any(|r| r.prefix == prefix && r.block == block) {
+            problems.push(format!(
+                "expected block {block} of prefix {prefix} has no run folders"
+            ));
+        }
+    }
 }
 
 fn filter_group(runs: &[ReportRun], scenario: &str, rate: i64) -> Vec<ReportRun> {
@@ -242,20 +272,6 @@ pub fn report(results: &Path) -> i32 {
             BTreeSet::new()
         }
     };
-    for (prefix, block) in &headline_sel {
-        if !pb25_runs
-            .iter()
-            .any(|r| &r.prefix == prefix && r.block == *block)
-        {
-            problems.push(format!(
-                "headline block {block} of prefix {prefix} has no run folders"
-            ));
-        }
-    }
-    let pb25_head_runs: Vec<ReportRun> = pb25_runs
-        .into_iter()
-        .filter(|r| headline_sel.contains(&(r.prefix.clone(), r.block)))
-        .collect();
 
     let pb26_runs = collect(
         PB26_PREFIXES[0],
@@ -278,6 +294,28 @@ pub fn report(results: &Path) -> i32 {
         pb25_parse_name,
         &mut problems,
     );
+    let pb29_runs = collect(
+        PB29_PREFIXES[0],
+        results,
+        |p, b| pb29::plan(p, b, None),
+        pb29_report::parse_name,
+        &mut problems,
+    );
+
+    let mut all_collected: Vec<&ReportRun> = Vec::new();
+    all_collected.extend(pb25_runs.iter());
+    all_collected.extend(pb26_runs.iter());
+    all_collected.extend(pb27_runs.iter());
+    all_collected.extend(pb28_runs.iter());
+    all_collected.extend(pb29_runs.iter());
+    for &(prefix, expected) in EXPECTED_BLOCKS {
+        check_expected_blocks(prefix, expected, &all_collected, &mut problems);
+    }
+
+    let pb25_head_runs: Vec<ReportRun> = pb25_runs
+        .into_iter()
+        .filter(|r| headline_sel.contains(&(r.prefix.clone(), r.block)))
+        .collect();
 
     let groups = [
         (
@@ -323,7 +361,32 @@ pub fn report(results: &Path) -> i32 {
         if group_runs.is_empty() {
             problems.push(format!("no runs for {title}"));
         }
-        print!("{}", format_paired_group(title, group_runs));
+        print!(
+            "{}",
+            format_paired_group(title, group_runs, "lr", PAIRED_POLICIES)
+        );
+    }
+
+    let pb29_groups = [
+        (
+            "E04 2400 (pb29eval2)",
+            filter_group(&pb29_runs, "e04", pb29::E04_RATE),
+        ),
+        (
+            "E05 2940 (pb29eval2)",
+            filter_group(&pb29_runs, "e05", pb29::E05_RATE),
+        ),
+    ];
+
+    println!("\n=== PAIRED PB-29 ABLATIONS VS FULL ===");
+    for (title, group_runs) in &pb29_groups {
+        if group_runs.is_empty() {
+            problems.push(format!("no runs for {title}"));
+        }
+        print!(
+            "{}",
+            format_paired_group(title, group_runs, "full", PB29_ABLATION_POLICIES)
+        );
     }
 
     if !problems.is_empty() {

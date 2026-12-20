@@ -5,7 +5,8 @@ use cloudadapt::pb26;
 use cloudadapt::pb27;
 use cloudadapt::pb28;
 use cloudadapt::pb29;
-use cloudadapt::pb30_report::format_paired_group;
+use cloudadapt::pb29_report::parse_name as pb29_parse_name;
+use cloudadapt::pb30_report::{format_paired_group, PAIRED_POLICIES, PB29_ABLATION_POLICIES};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -137,7 +138,7 @@ fn paired_known_diffs_odd_and_even_medians_and_ranges() {
     }
 
     let runs = collect_pb27(dir.path(), "demo");
-    let out = format_paired_group("E05 2940 (demo)", &runs);
+    let out = format_paired_group("E05 2940 (demo)", &runs, "lr", PAIRED_POLICIES);
 
     assert!(out.contains("E05 2940 (demo) | halb vs lr"));
     assert!(out.contains("demo b1: P95 diff -20.00% | success diff -1.000 pp"));
@@ -205,7 +206,7 @@ fn paired_excludes_invalid_missing_lr_missing_and_n0() {
     }
 
     let runs = collect_pb27(dir.path(), "demo");
-    let out = format_paired_group("E05 2940 (demo)", &runs);
+    let out = format_paired_group("E05 2940 (demo)", &runs, "lr", PAIRED_POLICIES);
 
     assert!(out.contains(
         "demo b1: excluded (demo-e05-2940-halb-b1: invalid (dropped share exceeds 1% (50 dropped, 1000 attempts)))"
@@ -264,7 +265,7 @@ fn paired_keeps_lrt_and_lrt_decay_apart_despite_shared_config_hash() {
     }
 
     let runs = collect_pb27(dir.path(), "demo");
-    let out = format_paired_group("E05 2940 (demo)", &runs);
+    let out = format_paired_group("E05 2940 (demo)", &runs, "lr", PAIRED_POLICIES);
 
     let lrt_section = out
         .split("E05 2940 (demo) | lrt vs lr")
@@ -282,6 +283,87 @@ fn paired_keeps_lrt_and_lrt_decay_apart_despite_shared_config_hash() {
         .unwrap();
     assert!(decay_section.contains("P95 diff -20.00% | success diff -0.500 pp"));
     assert!(decay_section.contains("P95 diff median -20.00% (range -20.00% to -20.00%, n 3)"));
+}
+
+#[test]
+fn paired_pb29_ablations_vs_full() {
+    let dir = TempDir::new().unwrap();
+    for (idx, (name, env)) in pb29::plan("demo", &[1, 2, 3, 4], Some("e04"))
+        .into_iter()
+        .enumerate()
+    {
+        let parsed = pb29_parse_name("demo", &name).unwrap();
+        let policy = parsed.policy;
+        let proxy_cfg = env_val(&env, "PROXY_CONFIG");
+        let block = parsed.block;
+        // Omit score-all b2 from disk to test missing ablation run handling.
+        if policy == "score-all" && block == 2 {
+            continue;
+        }
+        let (p95, suc, valid, reasons): (f64, i64, bool, Vec<&str>) = match (policy.as_str(), block)
+        {
+            ("full", _) => (20.0, 1000, true, vec![]),
+            ("fixed-weights", 1) => (18.0, 1000, true, vec![]),
+            ("fixed-weights", 2) => (19.0, 1000, true, vec![]),
+            ("fixed-weights", 3) => (17.0, 995, true, vec![]),
+            ("fixed-weights", 4) => (18.0, 950, false, vec!["dropped share exceeds 1%"]),
+            ("ignore-class", _) => (22.0, 1000, true, vec![]),
+            ("score-all", 1) => (40.0, 998, true, vec![]),
+            ("score-all", 3) => (60.0, 996, true, vec![]),
+            ("score-all", 4) => (
+                30.0,
+                1000,
+                false,
+                vec!["generator CPU peak 170% exceeds 160%"],
+            ),
+            _ => (20.0, 1000, true, vec![]),
+        };
+        let hour = 10 + idx / 60;
+        let min = idx % 60;
+        write_run_folder(
+            dir.path(),
+            &name,
+            &format!("2026-12-19T{hour:02}:{min:02}:00Z"),
+            &policy,
+            2400,
+            "h-pb29",
+            &proxy_cfg,
+            valid,
+            &reasons,
+            p95,
+            1000,
+            suc,
+        );
+    }
+
+    let mut problems = Vec::new();
+    let runs = collect(
+        "demo",
+        dir.path(),
+        |p, b| pb29::plan(p, b, Some("e04")),
+        pb29_parse_name,
+        &mut problems,
+    );
+    let out = format_paired_group("E04 2400 (demo)", &runs, "full", PB29_ABLATION_POLICIES);
+
+    assert!(out.contains("E04 2400 (demo) | fixed-weights vs full"));
+    assert!(out.contains("demo b1: P95 diff -10.00% | success diff +0.000 pp"));
+    assert!(out.contains("demo b2: P95 diff -5.00% | success diff +0.000 pp"));
+    assert!(out.contains("demo b3: P95 diff -15.00% | success diff -0.500 pp"));
+    assert!(out.contains(
+        "demo b4: excluded (demo-e04-2400-fixed-weights-b4: invalid (dropped share exceeds 1%))"
+    ));
+    assert!(out.contains(
+        "  summary: P95 diff median -10.00% (range -15.00% to -5.00%, n 3) | success diff median +0.000 pp (range -0.500 pp to +0.000 pp, n 3)"
+    ));
+
+    assert!(out.contains("E04 2400 (demo) | ignore-class vs full"));
+    assert!(out.contains("  summary: P95 diff median +10.00% (range +10.00% to +10.00%, n 4)"));
+
+    assert!(out.contains("E04 2400 (demo) | score-all vs full"));
+    assert!(out.contains("demo b2: excluded (demo-e04-2400-score-all-b2: missing)"));
+    assert!(out.contains("demo b4: excluded (demo-e04-2400-score-all-b4: invalid (generator CPU peak 170% exceeds 160%))"));
+    assert!(out.contains("  summary: P95 diff median +150.00% (range +100.00% to +200.00%, n 2)"));
 }
 
 #[test]
@@ -462,11 +544,9 @@ fn write_campaign_runs(
     }
 }
 
-#[test]
-fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
-    let dir = TempDir::new().unwrap();
+fn write_full_pb30_fixture(dir: &Path) {
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb25::plan("pb25eval1", BLOCKS),
         15,
         false,
@@ -475,7 +555,7 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
     );
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb25::plan("pb25eval2", &[4, 5]),
         15,
         false,
@@ -484,7 +564,7 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
     );
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb26::plan("pb26eval1", BLOCKS),
         16,
         true,
@@ -493,7 +573,7 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
     );
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb27::plan("pb27eval1", BLOCKS, false),
         17,
         false,
@@ -502,7 +582,7 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
     );
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb28::plan("pb28eval1", BLOCKS, None),
         18,
         false,
@@ -511,7 +591,7 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
     );
     write_campaign_runs(
-        dir.path(),
+        dir,
         pb29::plan("pb29eval2", BLOCKS, None),
         19,
         false,
@@ -519,6 +599,12 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
         false,
         true,
     );
+}
+
+#[test]
+fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
+    let dir = TempDir::new().unwrap();
+    write_full_pb30_fixture(dir.path());
     // Decoy aborted campaign that pb30 must ignore completely.
     write_campaign_runs(
         dir.path(),
@@ -552,6 +638,61 @@ fn pb30_binary_runs_all_reports_is_deterministic_and_excludes_pb29eval1() {
     assert!(stdout.contains("=== PAIRED VS LEAST REQUESTS ==="));
     assert!(stdout.contains("E01 6200 (pb25 headline: pb25eval1:1,2,3 pb25eval2:4,5)"));
     assert!(stdout.contains("E07 2050 (pb28eval1)"));
-    assert!(!stdout.contains("AC50 |"));
-    assert!(!stdout.contains("ablation |"));
+    assert!(stdout.contains("=== PAIRED PB-29 ABLATIONS VS FULL ==="));
+    assert!(stdout.contains("E04 2400 (pb29eval2) | fixed-weights vs full"));
+    assert!(stdout.contains("E04 2400 (pb29eval2) | ignore-class vs full"));
+    assert!(stdout.contains("E04 2400 (pb29eval2) | score-all vs full"));
+    assert!(stdout.contains("E05 2940 (pb29eval2) | fixed-weights vs full"));
+    let paired_section = stdout
+        .split("=== PAIRED VS LEAST REQUESTS ===")
+        .nth(1)
+        .unwrap();
+    assert!(!paired_section.contains("ac50"));
+    assert!(!paired_section.contains("AC50"));
+    assert!(!paired_section.contains("err-on-pass-on"));
+}
+
+#[test]
+fn pb30_binary_exits_nonzero_when_any_expected_block_is_missing() {
+    let exe = env!("CARGO_BIN_EXE_pb30");
+    for prefix in [
+        "pb25eval1",
+        "pb25eval2",
+        "pb26eval1",
+        "pb27eval1",
+        "pb28eval1",
+        "pb29eval2",
+    ] {
+        let dir = TempDir::new().unwrap();
+        write_full_pb30_fixture(dir.path());
+        let mut deleted = 0usize;
+        for entry in fs::read_dir(dir.path()).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&format!("{prefix}-"))
+                && name.ends_with("-b5")
+                && entry.path().is_dir()
+            {
+                fs::remove_dir_all(entry.path()).unwrap();
+                deleted += 1;
+            }
+        }
+        assert!(deleted > 0, "expected at least one -b5 folder for {prefix}");
+
+        let out = Command::new(exe)
+            .args(["--results", dir.path().to_str().unwrap()])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            !out.status.success(),
+            "{prefix} missing block 5 unexpectedly exited 0"
+        );
+        assert!(
+            stdout.contains(&format!(
+                "expected block 5 of prefix {prefix} has no run folders"
+            )),
+            "{prefix} missing block 5 not named in stdout:\n{stdout}"
+        );
+    }
 }

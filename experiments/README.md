@@ -565,13 +565,16 @@ Evaluation runs use 200 VUs, and E04 offers 2,400 requests/s (EV-213, EV-217).
 ## PB-30 single-command evaluation report
 
 `rust/target/release/pb30 [--results DIR]` (default `results/raw`) is read-only:
-it takes no lab lock and writes no files. It fixes the five evaluation result sets
-in code (`pb25eval1` and `pb25eval2` with headline `pb25eval1:1,2,3` and
-`pb25eval2:4,5`; `pb26eval1`; `pb27eval1`; `pb28eval1`; `pb29eval2`, excluding
-aborted `pb29eval1`), runs the five existing `pb25`–`pb29` report functions in
-order, and prints `PAIRED VS LEAST REQUESTS` (`P95 diff %` and `success diff pp`
-per block, median, range, and `n` over valid pairs, plus excluded runs with
-their recorded reasons) for `E01`–`E07` grouped by policy name.
+it takes no lab lock and writes no files. It fixes the evaluation result sets
+and expected blocks in code (`pb25eval1` blocks 1–5 and `pb25eval2` blocks 4–5
+with headline `pb25eval1:1,2,3` and `pb25eval2:4,5`; `pb26eval1`, `pb27eval1`,
+`pb28eval1`, and `pb29eval2` blocks 1–5, excluding aborted `pb29eval1`), exits
+non-zero if any expected block has no run folders, runs the five existing
+`pb25`–`pb29` report functions in order, and prints `PAIRED VS LEAST REQUESTS`
+(`E01`–`E07`) and `PAIRED PB-29 ABLATIONS VS FULL` (`E04` 2400 and `E05` 2940
+of `pb29eval2`: `fixed-weights`, `ignore-class`, `score-all` vs `full`,
+excluding AC-50), showing `P95 diff %` and `success diff pp` per block, median,
+range, and `n` over valid pairs, plus excluded runs with their recorded reasons.
 
 Verify determinism across two runs:
 

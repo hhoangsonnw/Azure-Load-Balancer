@@ -86,18 +86,18 @@ func TestRebuildCommand(t *testing.T) {
 			"measured_success_duration":            map[string]any{"p(50)": 1.0, "p(95)": 2.0, "p(99)": 3.0},
 		},
 	}
-	writeJSON := func(name string, v any) {
+	writeJSON := func(targetDir, name string, v any) {
 		data, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(targetDir, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeJSON("env.json", env)
-	writeJSON("checks.json", checks)
-	writeJSON("summary.json", summary)
+	writeJSON(dir, "env.json", env)
+	writeJSON(dir, "checks.json", checks)
+	writeJSON(dir, "summary.json", summary)
 	if err := os.WriteFile(filepath.Join(dir, "k6.log"), []byte("measure_start\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -115,5 +115,19 @@ func TestRebuildCommand(t *testing.T) {
 	}
 	if code, err := run([]string{"rebuild", t.TempDir(), csvPath}); code != 1 || err == nil {
 		t.Fatalf("run(rebuild missing files) = (%d, %v), want (1, non-nil)", code, err)
+	}
+
+	hollowDir := t.TempDir()
+	writeJSON(hollowDir, "env.json", env)
+	writeJSON(hollowDir, "checks.json", checks)
+	if code, err := run([]string{"rebuild", hollowDir, csvPath}); code != 1 || err == nil {
+		t.Fatalf("run(rebuild hollow) = (%d, %v), want (1, non-nil)", code, err)
+	}
+	after, err := os.ReadFile(csvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(data) {
+		t.Fatalf("csv changed on failed rebuild:\nbefore: %s\nafter:  %s", data, after)
 	}
 }

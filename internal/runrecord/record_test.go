@@ -623,4 +623,223 @@ func TestRebuild(t *testing.T) {
 			t.Fatal("expected error for invalid run without invalid_reasons")
 		}
 	})
+
+	seedCSV := func(t *testing.T) (string, string) {
+		t.Helper()
+		csvPath := filepath.Join(t.TempDir(), "runs.csv")
+		row, _ := evaluate(testEnvironment(), testSummary("10", "10", "0"), nil, []float64{0}, "", true, nil)
+		if err := Append(csvPath, row); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(csvPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return csvPath, string(data)
+	}
+
+	assertCSVUnchanged := func(t *testing.T, csvPath, want string) {
+		t.Helper()
+		got, err := os.ReadFile(csvPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("csv changed on error:\ngot:  %s\nwant: %s", got, want)
+		}
+	}
+
+	t.Run("rejects hollow valid folder without modifying csv", func(t *testing.T) {
+		dir := t.TempDir()
+		env := testEnvironment()
+		env.Name = "rebuild-hollow"
+		writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+		writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+			"fallback_rate":   "not_applicable",
+			"run_valid":       true,
+			"invalid_reasons": []string{},
+		})
+		csvPath, before := seedCSV(t)
+		if _, err := Rebuild(dir, csvPath); err == nil {
+			t.Fatal("expected error for hollow valid folder")
+		}
+		assertCSVUnchanged(t, csvPath, before)
+	})
+
+	t.Run("rejects valid run with unreadable summary or absent measured phase", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			summaryBody string
+			k6Log       *string
+		}{
+			{
+				name:        "corrupt summary.json",
+				summaryBody: "{",
+				k6Log:       new("measure_start\n"),
+			},
+			{
+				name:        "missing k6.log",
+				summaryBody: `{"metrics":{"http_reqs{scenario:measure}":{"count":10},"measured_successful_requests":{"count":10},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}`,
+			},
+			{
+				name:        "k6.log without measure_start",
+				summaryBody: `{"metrics":{"http_reqs{scenario:measure}":{"count":10},"measured_successful_requests":{"count":10},"dropped_iterations{scenario:measure}":{"count":0},"measured_success_duration":{"p(50)":1,"p(95)":2,"p(99)":3}}}`,
+				k6Log:       new("warmup only\n"),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				env := testEnvironment()
+				env.Name = "rebuild-bad-" + strings.ReplaceAll(tc.name, " ", "-")
+				writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+				writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+					"fallback_rate":   "not_applicable",
+					"run_valid":       true,
+					"invalid_reasons": []string{},
+				})
+				writeFixture(t, filepath.Join(dir, "summary.json"), tc.summaryBody)
+				if tc.k6Log != nil {
+					writeFixture(t, filepath.Join(dir, "k6.log"), *tc.k6Log)
+				}
+				csvPath, before := seedCSV(t)
+				if _, err := Rebuild(dir, csvPath); err == nil {
+					t.Fatalf("expected error for %s", tc.name)
+				}
+				assertCSVUnchanged(t, csvPath, before)
+			})
+		}
+	})
+
+	t.Run("rejects valid run with unavailable counts or percentiles", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			metrics metrics
+		}{
+			{
+				name:    "missing counts",
+				metrics: metrics{},
+			},
+			{
+				name: "missing duration percentiles",
+				metrics: metrics{
+					"http_reqs{scenario:measure}":          {"count": json.RawMessage("10")},
+					"measured_successful_requests":         {"count": json.RawMessage("10")},
+					"dropped_iterations{scenario:measure}": {"count": json.RawMessage("0")},
+				},
+			},
+			{
+				name:    "zero successes yields unavailable percentiles",
+				metrics: testSummary("10", "0", "0"),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				env := testEnvironment()
+				env.Name = "rebuild-unavail-" + strings.ReplaceAll(tc.name, " ", "-")
+				writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+				writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+					"fallback_rate":   "not_applicable",
+					"run_valid":       true,
+					"invalid_reasons": []string{},
+				})
+				writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{"metrics": tc.metrics})
+				writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+				csvPath, before := seedCSV(t)
+				if _, err := Rebuild(dir, csvPath); err == nil {
+					t.Fatalf("expected error for %s", tc.name)
+				}
+				assertCSVUnchanged(t, csvPath, before)
+			})
+		}
+	})
+
+	t.Run("rejects invalid run needing summary or measured phase", func(t *testing.T) {
+		t.Run("missing summary without summary reason", func(t *testing.T) {
+			dir := t.TempDir()
+			writeJSONFile(t, filepath.Join(dir, "env.json"), testEnvironment())
+			writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+				"fallback_rate":   "not_applicable",
+				"run_valid":       false,
+				"invalid_reasons": []string{"CPU sampling failed"},
+			})
+			writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+			csvPath, before := seedCSV(t)
+			if _, err := Rebuild(dir, csvPath); err == nil {
+				t.Fatal("expected error when summary.json missing without recorded reason")
+			}
+			assertCSVUnchanged(t, csvPath, before)
+		})
+
+		t.Run("missing measure_start without measured phase reason", func(t *testing.T) {
+			dir := t.TempDir()
+			writeJSONFile(t, filepath.Join(dir, "env.json"), testEnvironment())
+			writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+				"fallback_rate":   "not_applicable",
+				"run_valid":       false,
+				"invalid_reasons": []string{"CPU sampling failed"},
+			})
+			writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{
+				"metrics": testSummary("10", "10", "0"),
+			})
+			writeFixture(t, filepath.Join(dir, "k6.log"), "warmup\n")
+			csvPath, before := seedCSV(t)
+			if _, err := Rebuild(dir, csvPath); err == nil {
+				t.Fatal("expected error when measure_start missing without recorded reason")
+			}
+			assertCSVUnchanged(t, csvPath, before)
+		})
+	})
+
+	t.Run("allows recorded invalid runs with unavailable values", func(t *testing.T) {
+		t.Run("measured phase never started", func(t *testing.T) {
+			dir := t.TempDir()
+			env := testEnvironment()
+			env.Name = "rebuild-no-measure"
+			writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+			writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+				"fallback_rate":   "not_applicable",
+				"run_valid":       false,
+				"invalid_reasons": []string{"measured phase never started"},
+			})
+			writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{
+				"metrics": testSummary("10", "10", "0"),
+			})
+			writeFixture(t, filepath.Join(dir, "k6.log"), "warmup\n")
+			csvPath := filepath.Join(t.TempDir(), "runs.csv")
+			valid, err := Rebuild(dir, csvPath)
+			if err != nil || valid {
+				t.Fatalf("Rebuild valid=%t err=%v, want false, nil", valid, err)
+			}
+			row := readRows(t, csvPath)[1]
+			wantCols := []string{unavailable, unavailable, unavailable, unavailable, unavailable, unavailable}
+			if !slices.Equal(row[9:15], wantCols) {
+				t.Fatalf("cols = %q, want %q", row[9:15], wantCols)
+			}
+		})
+
+		t.Run("missing metric in summary", func(t *testing.T) {
+			dir := t.TempDir()
+			env := testEnvironment()
+			env.Name = "rebuild-missing-p95"
+			writeJSONFile(t, filepath.Join(dir, "env.json"), env)
+			writeJSONFile(t, filepath.Join(dir, "checks.json"), map[string]any{
+				"fallback_rate":   "not_applicable",
+				"run_valid":       false,
+				"invalid_reasons": []string{"k6 summary missing metrics: measured_success_duration.p(95)"},
+			})
+			m := testSummary("10", "10", "0")
+			delete(m["measured_success_duration"], "p(95)")
+			writeJSONFile(t, filepath.Join(dir, "summary.json"), map[string]any{"metrics": m})
+			writeFixture(t, filepath.Join(dir, "k6.log"), "measure_start\n")
+			csvPath := filepath.Join(t.TempDir(), "runs.csv")
+			valid, err := Rebuild(dir, csvPath)
+			if err != nil || valid {
+				t.Fatalf("Rebuild valid=%t err=%v, want false, nil", valid, err)
+			}
+			row := readRows(t, csvPath)[1]
+			if row[12] != "0" || row[13] != unavailable || row[14] != "3" {
+				t.Fatalf("percentiles = %q, want [0 unavailable 3]", row[12:15])
+			}
+		})
+	})
 }
