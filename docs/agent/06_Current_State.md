@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-21 (PB-32 `doing` on `pb-32-release-v0.1.0`: owner answered OQ-136 (none of the five groups is CloudAdapt's) and approved merge, tag, push and release (EV-263); PB-59 registered, EV-261)
+**Last updated:** 2026-12-21 (PB-32 `done` at 3 h, owner-given actual, on `pb-32-release-v0.1.0`; merge, tag `v0.1.0`, push and release per EV-263; PB-59 registered, EV-261)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-32 is `doing` until the owner gives its actual hours (Backlog "Actual"; no figure is recorded, EV-263). Then merge, tag `v0.1.0`, push and release. Then PB-59 (HALB redesign design round, AC-64, EV-261), which continues on branch `pb-59-halb-redesign`.
+**Next ready item:** PB-59 (HALB redesign design round, AC-64, EV-261), branch `pb-59-halb-redesign`, depends on PB-32 (now done). Its estimate and validation plan are for the owner to confirm before work starts.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
