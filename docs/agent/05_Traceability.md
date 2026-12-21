@@ -43,7 +43,7 @@ here exists and that none is missing.
 | NFR-18 | AC-05, AC-46, AC-58, AC-62 | PB-04, PB-05, PB-06, PB-49, PB-57, PB-58 | EV-25, EV-27, EV-29, EV-147, EV-210, EV-211, EV-224 |
 | NFR-19 | AC-37 | PB-39 | |
 | NFR-20 | AC-34, AC-39 | PB-33, PB-34, PB-35, PB-38, PB-42 | |
-| NFR-21 | AC-33 | PB-32 | EV-262 (partial: no tag yet, OQ-136 open) |
+| NFR-21 | AC-33 | PB-32 | EV-262, EV-263 |
 | NFR-22 | AC-38, AC-41 | PB-39, PB-40, PB-45, PB-46 | |
 | NFR-23 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
 | NFR-24 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
