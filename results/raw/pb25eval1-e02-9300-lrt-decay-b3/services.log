@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-15T15:37:54.189027346Z 2026/12/15 15:37:54 policy=lrt-decay seed=3 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-15T15:37:54.193344679Z 2026/12/15 15:37:54 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-15T15:37:54.193362221Z 2026/12/15 15:37:54 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-15T15:37:54.193363471Z 2026/12/15 15:37:54 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-15T15:37:56.209936014Z 2026/12/15 15:37:56 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:37:56.210093222Z 2026/12/15 15:37:56 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:37:56.211037764Z 2026/12/15 15:37:56 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:37:58.197577167Z {"event":"readiness_changed","time":"2026-12-15T15:37:58.196646167Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4008,"backend":"worker1"}
+proxy-1  | 2026-12-15T15:37:58.197652292Z 2026/12/15 15:37:58 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:37:58.197950167Z {"event":"readiness_changed","time":"2026-12-15T15:37:58.19768625Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4009,"backend":"worker2"}
+proxy-1  | 2026-12-15T15:37:58.197977209Z 2026/12/15 15:37:58 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:37:58.198123459Z {"event":"readiness_changed","time":"2026-12-15T15:37:58.197913667Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4010,"backend":"worker3"}
+proxy-1  | 2026-12-15T15:37:58.198141209Z 2026/12/15 15:37:58 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:38:30.194241293Z 2026/12/15 15:38:30 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-15T15:38:30.194745209Z 2026/12/15 15:38:30 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-15T15:38:30.195497168Z 2026/12/15 15:38:30 backend "worker2" readiness recovering -> healthy

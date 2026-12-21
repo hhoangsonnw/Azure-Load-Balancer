@@ -1,0 +1,17 @@
+worker1-1  | 2026-12-19T17:39:18.663637255Z {"time":"2026-12-19T17:39:18.66330538Z","event":"workload_fault_activate","changed":true}
+worker1-1  | 2026-12-19T17:39:48.684412546Z {"time":"2026-12-19T17:39:48.684255171Z","event":"workload_fault_deactivate","changed":true,"received":2,"failed":2}
+proxy-1    | 2026-12-19T17:38:30.989507510Z 2026/12/19 17:38:30 policy=halb seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1    | 2026-12-19T17:38:30.994772260Z 2026/12/19 17:38:30 backend "worker3" CPU metrics read failed
+proxy-1    | 2026-12-19T17:38:30.995738885Z 2026/12/19 17:38:30 backend "worker1" CPU metrics read failed
+proxy-1    | 2026-12-19T17:38:33.000390345Z 2026/12/19 17:38:33 backend "worker3" CPU metrics reads recovered
+proxy-1    | 2026-12-19T17:38:33.000497886Z {"event":"readiness_changed","time":"2026-12-19T17:38:33.00027697Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2011,"backend":"worker2"}
+proxy-1    | 2026-12-19T17:38:33.000503511Z 2026/12/19 17:38:33 backend "worker2" readiness unhealthy -> recovering
+proxy-1    | 2026-12-19T17:38:33.001202678Z 2026/12/19 17:38:33 backend "worker1" CPU metrics reads recovered
+proxy-1    | 2026-12-19T17:38:34.995414137Z {"event":"readiness_changed","time":"2026-12-19T17:38:34.995274887Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4006,"backend":"worker3"}
+proxy-1    | 2026-12-19T17:38:34.995438429Z 2026/12/19 17:38:34 backend "worker3" readiness unhealthy -> recovering
+proxy-1    | 2026-12-19T17:38:34.995444929Z {"event":"readiness_changed","time":"2026-12-19T17:38:34.995373512Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4006,"backend":"worker1"}
+proxy-1    | 2026-12-19T17:38:34.995446554Z 2026/12/19 17:38:34 backend "worker1" readiness unhealthy -> recovering
+proxy-1    | 2026-12-19T17:39:04.995397429Z 2026/12/19 17:39:04 backend "worker2" readiness recovering -> healthy
+proxy-1    | 2026-12-19T17:39:04.996185387Z 2026/12/19 17:39:04 backend "worker1" readiness recovering -> healthy
+proxy-1    | 2026-12-19T17:39:06.995963222Z 2026/12/19 17:39:06 backend "worker3" readiness recovering -> healthy
+proxy-1    | 2026-12-19T17:39:53.780751924Z {"event":"streak_reset","time":"2026-12-19T17:39:53.780448549Z","seq":4,"generation":0,"cause":"upstream_status","failures":2,"since_start_ms":82791,"backend":"worker1","outcome":"success"}

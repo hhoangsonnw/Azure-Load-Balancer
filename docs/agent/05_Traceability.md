@@ -10,6 +10,7 @@ here exists and that none is missing.
 |---|---|---|---|---|---|
 | H1 / RQ1 | HALB median paired P95 ≥ 10% below Least Requests under unequal capacity, ≥ 5 paired runs, success within 0.5 pp | AC-21, AC-27, AC-28, AC-29, AC-42 | PB-20, PB-24, PB-26, PB-27, PB-47 | E05 (local); E04 exploratory | EV-93, EV-94, EV-95 (weak-worker method only, partial), EV-124 (HALB policy built, no evaluation, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217, EV-219, EV-220, EV-221, EV-240, EV-241, EV-242 (E04 exploratory runs, no H1 claim), EV-243, EV-244 (E05 plan and build, no run yet), EV-247 (E05 pb27eval1 run, H1 not supported) |
 | RQ2 | Which HALB components add value? | AC-28, AC-31, AC-50 | PB-29, PB-30 | E04, E05 ablations | EV-251, EV-252, EV-255, EV-256, EV-258 |
+| HALB redesign (owner) | Can a redesigned HALB give reproducible, practically meaningful gains over Least Requests, P2C and fixed work accounting, without unacceptable regressions? | AC-64 | PB-59 | exploratory lab and simulator; validation item to follow | EV-261 |
 | RQ3 | How long do detection and repair take? | AC-09, AC-30, AC-39, AC-40 | PB-11, PB-28, PB-42, PB-43 | E07 local + Azure, E08 | EV-41, EV-45, EV-46, EV-49 (local lab, partial), EV-248, EV-249, EV-250 (E07 local drills, AC-30 PASS) |
 | RQ4 | Trade-offs across ingress paths (A vs B in Phase 2) | AC-40 | PB-43 | E10 (A vs B), E01/E06/E07 on Azure | |
 | RQ5 | Does autoscaling lower cost per success? | — | — (Phase 3, EP-09) | E09 | |
@@ -25,8 +26,8 @@ here exists and that none is missing.
 | NFR-01 | AC-13, AC-18, AC-28, AC-42, AC-47, AC-52 | PB-13, PB-17, PB-25, PB-26, PB-28, PB-29, PB-47, PB-50, PB-54 | EV-51, EV-88, EV-93, EV-95 (partial), EV-150, EV-151, EV-160, EV-166, EV-234, EV-237, EV-239, EV-240, EV-241, EV-242, EV-243, EV-244, EV-247, EV-248, EV-249, EV-250, EV-251, EV-252, EV-255 |
 | NFR-02 | AC-16, AC-42, AC-47 | PB-16, PB-47, PB-50 | EV-80, EV-93, EV-95 (partial), EV-160, EV-166 |
 | NFR-03 | AC-04, AC-17, AC-19, AC-26, AC-31, AC-42, AC-46 | PB-04, PB-17, PB-18, PB-23, PB-30, PB-44, PB-47, PB-49 | EV-25, EV-88, EV-93, EV-95 (partial), EV-112, EV-144, EV-147, EV-258 |
-| NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52, AC-56 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54, PB-55, PB-56 | EV-88, EV-93, EV-95 (partial), EV-137 (AC-56), EV-150, EV-151, EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-195 (PB-56 switches built, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217, EV-219, EV-220, EV-221, EV-243, EV-244, EV-247 |
-| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52 | EV-53, EV-58, EV-124, EV-144 (partial), EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-229, EV-237, EV-239, EV-240, EV-241, EV-242, EV-248, EV-249, EV-250, EV-251, EV-252, EV-255 |
+| NFR-04 | AC-18, AC-27, AC-29, AC-42, AC-47, AC-48, AC-49, AC-52, AC-56, AC-64 | PB-17, PB-24, PB-27, PB-47, PB-50, PB-51, PB-52, PB-54, PB-55, PB-56, PB-59 | EV-88, EV-93, EV-95 (partial), EV-137 (AC-56), EV-150, EV-151, EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-195 (PB-56 switches built, partial), EV-197, EV-198, EV-201, EV-202 (PB-24 settings frozen, no evaluation), EV-216, EV-217, EV-219, EV-220, EV-221, EV-243, EV-244, EV-247 |
+| NFR-05 | AC-14, AC-15, AC-21, AC-26, AC-28, AC-47, AC-48, AC-49, AC-50, AC-64 | PB-14, PB-15, PB-20, PB-23, PB-25, PB-26, PB-28, PB-29, PB-50, PB-51, PB-52, PB-59 | EV-53, EV-58, EV-124, EV-144 (partial), EV-160, EV-166, EV-175, EV-176, EV-180, EV-181, EV-183, EV-229, EV-237, EV-239, EV-240, EV-241, EV-242, EV-248, EV-249, EV-250, EV-251, EV-252, EV-255 |
 | NFR-06 | AC-01, AC-16, AC-42 | PB-01, PB-16, PB-47 | EV-18, EV-80, EV-93, EV-95 (partial) |
 | NFR-07 | AC-40 | PB-41, PB-43 | |
 | NFR-08 | AC-40 | PB-41, PB-43 | |
@@ -42,7 +43,7 @@ here exists and that none is missing.
 | NFR-18 | AC-05, AC-46, AC-58, AC-62 | PB-04, PB-05, PB-06, PB-49, PB-57, PB-58 | EV-25, EV-27, EV-29, EV-147, EV-210, EV-211, EV-224 |
 | NFR-19 | AC-37 | PB-39 | |
 | NFR-20 | AC-34, AC-39 | PB-33, PB-34, PB-35, PB-38, PB-42 | |
-| NFR-21 | AC-33 | PB-32 | |
+| NFR-21 | AC-33 | PB-32 | EV-262, EV-263 |
 | NFR-22 | AC-38, AC-41 | PB-39, PB-40, PB-45, PB-46 | |
 | NFR-23 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |
 | NFR-24 | AC-02 | PB-02 (then every PB) | EV-21 (partial) |

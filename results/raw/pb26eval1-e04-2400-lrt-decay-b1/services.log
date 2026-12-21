@@ -1,0 +1,35 @@
+proxy-1  | 2026-12-16T07:42:04.317398298Z 2026/12/16 07:42:04 policy=lrt-decay seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-16T07:42:04.320517089Z 2026/12/16 07:42:04 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:04.320529506Z 2026/12/16 07:42:04 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:04.320535173Z 2026/12/16 07:42:04 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:06.326356757Z 2026/12/16 07:42:06 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:06.326449799Z 2026/12/16 07:42:06 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:06.327308799Z 2026/12/16 07:42:06 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:08.338864925Z {"event":"readiness_changed","time":"2026-12-16T07:42:08.338157925Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4022,"backend":"worker2"}
+proxy-1  | 2026-12-16T07:42:08.338932341Z 2026/12/16 07:42:08 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T07:42:08.340367591Z {"event":"readiness_changed","time":"2026-12-16T07:42:08.340207341Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4024,"backend":"worker1"}
+proxy-1  | 2026-12-16T07:42:08.340386883Z 2026/12/16 07:42:08 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T07:42:08.340390758Z {"event":"readiness_changed","time":"2026-12-16T07:42:08.340248925Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4024,"backend":"worker3"}
+proxy-1  | 2026-12-16T07:42:08.340397425Z 2026/12/16 07:42:08 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T07:42:19.321079555Z 2026/12/16 07:42:19 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:20.320795805Z 2026/12/16 07:42:20 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:21.319964792Z 2026/12/16 07:42:21 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:22.321216167Z 2026/12/16 07:42:22 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:38.346365591Z 2026/12/16 07:42:38 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-16T07:42:38.685707633Z 2026/12/16 07:42:38 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-16T07:42:40.443771592Z 2026/12/16 07:42:40 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-16T07:42:45.320366428Z 2026/12/16 07:42:45 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:46.320713804Z 2026/12/16 07:42:46 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:49.320587680Z 2026/12/16 07:42:49 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:50.320835305Z 2026/12/16 07:42:50 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:42:53.321600959Z 2026/12/16 07:42:53 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-16T07:42:54.605584335Z 2026/12/16 07:42:54 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:43:01.320851046Z 2026/12/16 07:43:01 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:43:02.321819464Z 2026/12/16 07:43:02 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:43:09.321559300Z 2026/12/16 07:43:09 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-16T07:43:10.321195217Z 2026/12/16 07:43:10 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:43:11.319956093Z 2026/12/16 07:43:11 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-16T07:43:12.320913927Z 2026/12/16 07:43:12 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:43:19.321850763Z 2026/12/16 07:43:19 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-16T07:43:22.321949709Z 2026/12/16 07:43:22 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-16T07:43:39.320658842Z 2026/12/16 07:43:39 backend "worker3" CPU metrics read failed

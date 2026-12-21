@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-15T15:51:24.611083221Z 2026/12/15 15:51:24 policy=halb seed=3 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-15T15:51:24.616352013Z 2026/12/15 15:51:24 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-15T15:51:24.616360221Z 2026/12/15 15:51:24 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-15T15:51:24.616361513Z 2026/12/15 15:51:24 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-15T15:51:26.623482097Z 2026/12/15 15:51:26 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:51:26.623610264Z 2026/12/15 15:51:26 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:51:26.624031264Z 2026/12/15 15:51:26 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-15T15:51:28.626911209Z {"event":"readiness_changed","time":"2026-12-15T15:51:28.626126584Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4016,"backend":"worker2"}
+proxy-1  | 2026-12-15T15:51:28.626966167Z 2026/12/15 15:51:28 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:51:28.628701584Z {"event":"readiness_changed","time":"2026-12-15T15:51:28.6284525Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4019,"backend":"worker1"}
+proxy-1  | 2026-12-15T15:51:28.628752709Z 2026/12/15 15:51:28 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:51:28.628757209Z {"event":"readiness_changed","time":"2026-12-15T15:51:28.628548584Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4019,"backend":"worker3"}
+proxy-1  | 2026-12-15T15:51:28.628761375Z 2026/12/15 15:51:28 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T15:52:00.617223460Z 2026/12/15 15:52:00 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-15T15:52:00.620492085Z 2026/12/15 15:52:00 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-15T15:52:00.620653960Z 2026/12/15 15:52:00 backend "worker1" readiness recovering -> healthy

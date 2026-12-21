@@ -1,0 +1,41 @@
+{
+  "generator_cpu_samples": 30,
+  "generator_cpu_mean_pct": 41.85333333333333,
+  "generator_cpu_peak_pct": 61.89,
+  "generator_cpu_limit_pct": 160,
+  "dropped_share": 0.014979062645398295,
+  "fallback_rate": 0,
+  "fallback_flag": false,
+  "class_latency": {
+    "cpu": {
+      "count": 28040,
+      "mean_ms": 87.79105753830213,
+      "p50_ms": 29.0430205,
+      "p95_ms": 435.43870094999966,
+      "p99_ms": 599.28433901
+    },
+    "io": {
+      "count": 14257,
+      "mean_ms": 21.874419386897625,
+      "p50_ms": 21.14825,
+      "p95_ms": 24.5858086,
+      "p99_ms": 31.415691479999996
+    },
+    "light": {
+      "count": 99547,
+      "mean_ms": 1.2813655333058682,
+      "p50_ms": 0.36125,
+      "p95_ms": 3.5398874999999985,
+      "p99_ms": 10.39013904
+    }
+  },
+  "worker_cpu_cores": {
+    "worker1": 0.5032566620424744,
+    "worker2": 0.55647455414076,
+    "worker3": 0.4237658897241905
+  },
+  "run_valid": false,
+  "invalid_reasons": [
+    "dropped share exceeds 1% (2157 dropped, 141844 attempts)"
+  ]
+}

@@ -1,0 +1,16 @@
+{"event":"readiness_changed","time":"2026-12-17T18:31:50.019176425Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker1"}
+{"event":"readiness_changed","time":"2026-12-17T18:31:50.019510342Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker3"}
+{"event":"readiness_changed","time":"2026-12-17T18:31:52.009912843Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4005,"backend":"worker2"}
+{"event":"run_start","time":"2026-12-17T18:32:20.62577Z"}
+{"event":"fault_injected","time":"2026-12-17T18:32:40.666462379Z","backend":"worker1","requested_time":"2026-12-17T18:32:40.62577Z","difference_ms":40.692379,"cause":"worker_killed"}
+{"event":"detection_summary","time":"2026-12-17T18:32:40.666462379Z","backend":"worker1","origin_time":"2026-12-17T18:32:40.666462379Z","detection_s":3.34606796,"passive_ejection_s":2.882001002,"effective_exclusion_s":2.882001002}
+{"event":"ejected","time":"2026-12-17T18:32:43.548463381Z","seq":4,"generation":1,"cause":"transport_failure","failures":5,"since_start_ms":55543,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.548509547Z","seq":5,"generation":0,"cause":"stale_generation","since_start_ms":55543,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.548531881Z","seq":6,"generation":0,"cause":"stale_generation","since_start_ms":55543,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.548582089Z","seq":7,"generation":0,"cause":"stale_generation","since_start_ms":55543,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.548607839Z","seq":8,"generation":0,"cause":"stale_generation","since_start_ms":55543,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.552392797Z","seq":9,"generation":0,"cause":"stale_generation","since_start_ms":55547,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T18:32:43.552445631Z","seq":10,"generation":0,"cause":"stale_generation","since_start_ms":55547,"backend":"worker1","outcome":"backend_failure"}
+{"event":"readiness_changed","time":"2026-12-17T18:32:44.012530339Z","seq":11,"cause":"probe_failure","ready":false,"since_start_ms":56007,"backend":"worker1"}
+{"event":"half_open","time":"2026-12-17T18:32:45.548805298Z","seq":12,"generation":1,"cause":"cooldown_elapsed","cooldown_end":"2026-12-17T18:32:45.548463381Z","since_start_ms":57543,"backend":"worker1"}
+{"event":"run_end","time":"2026-12-17T18:33:20.62577Z"}

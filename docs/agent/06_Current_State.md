@@ -2,9 +2,9 @@
 
 Update at the end of every session. This is the first place an agent looks to know where the work stands.
 
-**Last updated:** 2026-12-20 (PB-31 done: README quick start, C4 and failure-sequence diagrams, EV-260; harness is Antigravity-only for workers, EV-259, OQ-133 answered)
+**Last updated:** 2026-12-21 (PB-32 `done` at 3 h, owner-given actual, on `pb-32-release-v0.1.0`; merge, tag `v0.1.0`, push and release per EV-263; PB-59 registered, EV-261)
 **Phase:** P0 done (EV-01, EV-02). Phase 1 in progress; the P1.1 exit criterion is met (EV-41). Gate 1 in force: no Azure spend (NFR-21).
-**Next ready item:** PB-31 is `done` (EV-260). Next ready: PB-32 (publish dataset and write-up, tag `v0.1.0`; AC-33). In that write-up, say that the E02 9,300 and 12,400 figures in EV-258 are not comparison loads (EV-234, EV-235). Push or merge only on the owner's word.
+**Next ready item:** PB-59 (HALB redesign design round, AC-64, EV-261), branch `pb-59-halb-redesign`, depends on PB-32 (now done). Its estimate and validation plan are for the owner to confirm before work starts.
 
 ## What exists (index; detail and limitations in `11_System_Notes.md`, grep by PB ID or package)
 - Proxy `cmd/proxy` + `internal/router`: policies `rr`, `wrr`, `lr`, `lrt`, `p2c`, `halb` (`-policy`), active-work accounting, 15 s forwarding deadline, passive health core (PB-48, off in both lab configs), `/metrics`.
@@ -28,7 +28,7 @@ Update at the end of every session. This is the first place an agent looks to kn
 - Lab HALB values (`config/proxy.compose.json`) are provisional; evaluation runs use `config/frozen/` (EV-198, EV-201, EV-220), set with `PROXY_CONFIG`. Pilot load rate: 2050 requests/s (EV-151). Capacity 29 comes from a second attempt written after the first gave no value; report both (EV-217, EV-219; limits in `11_System_Notes.md`). `lrt` and `lrt-decay` share a `config_hash`: group runs by policy too.
 - Existing runs before PB-25 are learning, verification or pilot data, never evaluation results. The E01 and E02 evaluation runs are `pb25eval1` and `pb25eval2` (EV-239); the E03 and E04 runs are `pb26eval1` (EV-242); the E05 runs are `pb27eval1` (EV-247); the E06 and E07 runs are `pb28eval1` (EV-250); the RQ2 ablations and AC-50 2x2 runs are `pb29eval2` (with aborted `pb29eval1` excluded and never pooled, EV-255); `results/raw/pb25eval*`, `results/raw/pb26eval*`, `results/raw/pb27eval*`, `results/raw/pb28eval*`, and `results/raw/pb29eval*` are not committed.
 - A run name is used once; uncommitted changes under code, config, deploy, experiments or `rust` (excluding `rust/target`) make a run invalid.
-- The P0 test VM was deleted; whether any resource remains in Azure is unchecked (OQ-04).
+- The P0 test resource group is gone (OQ-04 answered, EV-262). Five other resource groups exist in the subscription; none is CloudAdapt's (OQ-136 answered, EV-263).
 
 ## What does not exist yet (do not assume it does)
 - the "new worker" path of slow start (needs worker discovery); passive-health pilot values.
@@ -39,7 +39,6 @@ Answered questions are in `10_Answered_Questions.md`: grep it before asking or c
 
 | ID | Question | Needed by | Default if unanswered | Status |
 |---|---|---|---|---|
-| OQ-04 | Is the P0 test resource group `rg-p0-test` deleted? | Before PB-33 | Check with `az group list` | open |
 | OQ-05 | Remaining Azure credit and its expiry date | Before PB-33 | Assume $100 until checked | open |
 | OQ-06 | VMSS mode (Flexible or Uniform without overprovisioning): automatic-repair support and per-instance public IPs | PB-35 | None; verify in Microsoft docs and record | open |
 | OQ-07 | B2ats_v2 CPU-credit baseline and the Azure Monitor metric name for credits | PB-41 | None; verify | open |
