@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-15T12:24:53.285276055Z 2026/12/15 12:24:53 policy=lrt-decay seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-15T12:24:53.288833388Z 2026/12/15 12:24:53 backend "worker3" CPU metrics read failed
+proxy-1  | 2026-12-15T12:24:53.288845430Z 2026/12/15 12:24:53 backend "worker2" CPU metrics read failed
+proxy-1  | 2026-12-15T12:24:53.288846847Z 2026/12/15 12:24:53 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-15T12:24:55.291091917Z 2026/12/15 12:24:55 backend "worker3" CPU metrics reads recovered
+proxy-1  | 2026-12-15T12:24:55.291270292Z 2026/12/15 12:24:55 backend "worker2" CPU metrics reads recovered
+proxy-1  | 2026-12-15T12:24:55.291397333Z 2026/12/15 12:24:55 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-15T12:24:57.305886584Z {"event":"readiness_changed","time":"2026-12-15T12:24:57.300241626Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4016,"backend":"worker3"}
+proxy-1  | 2026-12-15T12:24:57.305932626Z 2026/12/15 12:24:57 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T12:24:57.306431376Z {"event":"readiness_changed","time":"2026-12-15T12:24:57.306115751Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4022,"backend":"worker1"}
+proxy-1  | 2026-12-15T12:24:57.306460376Z 2026/12/15 12:24:57 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T12:24:57.306787709Z {"event":"readiness_changed","time":"2026-12-15T12:24:57.306612251Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4022,"backend":"worker2"}
+proxy-1  | 2026-12-15T12:24:57.306805168Z 2026/12/15 12:24:57 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-15T12:25:29.290451460Z 2026/12/15 12:25:29 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-15T12:25:29.290479294Z 2026/12/15 12:25:29 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-15T12:25:29.291869752Z 2026/12/15 12:25:29 backend "worker2" readiness recovering -> healthy

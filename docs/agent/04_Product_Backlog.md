@@ -60,7 +60,8 @@ Record actual hours when an item is done.
 | PB-29 | EP-05 | RQ2 ablations (fixed weights, no classes, min over all workers; error term × passive ejection) | 3 | done | AC-28, AC-50 | PB-27 | 6.0 |
 | PB-30 | EP-05 | Rust analysis tool (`rust/`): paired differences, median, range, n (`OR-13`) | 4 | done | AC-31 | PB-25, PB-26, PB-27, PB-28, PB-29 | 1.3 |
 | PB-31 | EP-06 | `make lab` quick start, README, C4 and failure-sequence diagrams | 3 | done | AC-32 | PB-30 | 0.6 |
-| PB-32 | EP-06 | Publish dataset and write-up; tag v0.1.0 | 3 | todo | AC-33 | PB-31 | |
+| PB-32 | EP-06 | Publish dataset and write-up; tag v0.1.0 | 3 | doing | AC-33 | PB-31 | |
+| PB-59 | EP-04 | HALB redesign, design round: root cause, candidates, exploratory lab and simulator, choose and freeze one candidate with its validation rules (owner, EV-261); historical HALB and v0.1.0 untouched | 4 | todo | AC-64 | PB-32 | |
 
 ## Phase 2: Azure (outline; refine after v0.1, Gate 1)
 | ID | Epic | Item | Est | Status | AC | Depends on | Actual |

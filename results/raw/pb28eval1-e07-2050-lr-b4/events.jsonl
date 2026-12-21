@@ -1,0 +1,13 @@
+{"event":"readiness_changed","time":"2026-12-17T19:42:49.480883216Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4017,"backend":"worker2"}
+{"event":"readiness_changed","time":"2026-12-17T19:42:49.481466383Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4017,"backend":"worker3"}
+{"event":"readiness_changed","time":"2026-12-17T19:42:49.4816163Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4017,"backend":"worker1"}
+{"event":"run_start","time":"2026-12-17T19:43:20.245109Z"}
+{"event":"fault_injected","time":"2026-12-17T19:43:40.267336795Z","backend":"worker1","requested_time":"2026-12-17T19:43:40.245109Z","difference_ms":22.227795,"cause":"worker_killed"}
+{"event":"detection_summary","time":"2026-12-17T19:43:40.267336795Z","backend":"worker1","origin_time":"2026-12-17T19:43:40.267336795Z","detection_s":3.206854835,"passive_ejection_s":0.005538125,"effective_exclusion_s":0.005538125}
+{"event":"ejected","time":"2026-12-17T19:43:40.27287492Z","seq":4,"generation":1,"cause":"transport_failure","failures":5,"since_start_ms":54808,"backend":"worker1","outcome":"backend_failure"}
+{"event":"half_open","time":"2026-12-17T19:43:42.272926713Z","seq":5,"generation":1,"cause":"cooldown_elapsed","cooldown_end":"2026-12-17T19:43:42.27287492Z","since_start_ms":56808,"backend":"worker1"}
+{"event":"probe_start","time":"2026-12-17T19:43:42.27292738Z","seq":6,"generation":1,"cause":"recovery_reserved","since_start_ms":56808,"backend":"worker1"}
+{"event":"probe_result","time":"2026-12-17T19:43:42.277194755Z","seq":7,"generation":1,"cause":"transport_failure","since_start_ms":56813,"backend":"worker1","outcome":"backend_failure"}
+{"event":"readiness_changed","time":"2026-12-17T19:43:43.47419163Z","seq":8,"cause":"probe_failure","ready":false,"since_start_ms":58010,"backend":"worker1"}
+{"event":"half_open","time":"2026-12-17T19:43:44.277291797Z","seq":9,"generation":2,"cause":"cooldown_elapsed","cooldown_end":"2026-12-17T19:43:44.277194755Z","since_start_ms":58813,"backend":"worker1"}
+{"event":"run_end","time":"2026-12-17T19:44:20.245109Z"}

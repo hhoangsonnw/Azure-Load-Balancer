@@ -470,17 +470,18 @@ committed, or the run was stopped. The `invalid_reason` column says why. Raw fil
 | Live page and request record.                   | Built. |
 | Lab page to watch and control the local lab.    | Built. |
 | Passive health.                                 | Built; off in the lab, on in the fixed test settings. |
-| HALB.                                           | Built and calibrated (see the limits below); no test results yet. |
+| HALB.                                           | Built, calibrated and tested; it did not beat Least Requests ([write-up](docs/writeup/v0.1.0-when-does-least-requests-beat-my-heuristic.md)). |
 | Fixed settings for the experiments.             | Done, in `config/frozen/` ([guide](experiments/README.md#frozen-configurations)). |
+| Local experiments E01 to E07.                   | Done; results and dataset in the [write-up](docs/writeup/v0.1.0-when-does-least-requests-beat-my-heuristic.md). |
 | Azure.                                          | Not built. |
 
 The test loads are chosen. For example, the mixed-work run (E04) sends 2,400 requests per second, and
 the run with one weaker worker (E05) sends 2,940. Test runs use 200 virtual users
 ([amendment](docs/research/2026-12-08-pb24-amendment.md)).
 
-Next: answer the open question about the weaker worker (see
-[current state](docs/agent/06_Current_State.md)), run the local experiments, release version 0.1, then
-test on Azure. The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
+Version 0.1.0 is the first release: the local results, the [dataset](results/raw/MANIFEST-v0.1.0.txt) and the
+[write-up](docs/writeup/v0.1.0-when-does-least-requests-beat-my-heuristic.md). Next: test on Azure. A redesign of HALB is
+studied separately and does not change this release. The full list is in the [product backlog](docs/agent/04_Product_Backlog.md).
 
 Known limits:
 
@@ -491,7 +492,8 @@ Known limits:
 - HALB's capacity value (29 units) was measured on a second try, after the first gave no value. It
   shifts with the test's starting delay, and a half-speed worker is given the same value.
 - The live page does not show passive health state or the times of faults.
-- Files in `results/` are from learning, checking and trial runs. They are **not** final results.
+- The evaluation runs are `results/raw/pb25eval*` to `pb29eval*`, listed with checksums in
+  `results/raw/MANIFEST-v0.1.0.txt`. Every other file in `results/` is from learning, checking and trial runs, **not** final results.
 
 This project will not add machine learning to routing, Kubernetes, a promise of uptime, real user
 data or automatic retries.

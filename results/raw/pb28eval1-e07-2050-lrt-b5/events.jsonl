@@ -1,0 +1,14 @@
+{"event":"readiness_changed","time":"2026-12-17T20:06:37.269402544Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":4012,"backend":"worker1"}
+{"event":"readiness_changed","time":"2026-12-17T20:06:37.269623586Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":4012,"backend":"worker3"}
+{"event":"readiness_changed","time":"2026-12-17T20:06:37.269806294Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":4012,"backend":"worker2"}
+{"event":"run_start","time":"2026-12-17T20:07:07.987674Z"}
+{"event":"fault_injected","time":"2026-12-17T20:07:28.02867947Z","backend":"worker1","requested_time":"2026-12-17T20:07:27.987674Z","difference_ms":41.00547,"cause":"worker_killed"}
+{"event":"detection_summary","time":"2026-12-17T20:07:28.02867947Z","backend":"worker1","origin_time":"2026-12-17T20:07:28.02867947Z","detection_s":3.237045002,"passive_ejection_s":0.002192667,"effective_exclusion_s":0.002192667}
+{"event":"ejected","time":"2026-12-17T20:07:28.030872137Z","seq":4,"generation":1,"cause":"transport_failure","failures":5,"since_start_ms":54773,"backend":"worker1","outcome":"backend_failure"}
+{"event":"outcome_ignored","time":"2026-12-17T20:07:28.03091747Z","seq":5,"generation":0,"cause":"stale_generation","since_start_ms":54773,"backend":"worker1","outcome":"backend_failure"}
+{"event":"half_open","time":"2026-12-17T20:07:30.032371513Z","seq":6,"generation":1,"cause":"cooldown_elapsed","cooldown_end":"2026-12-17T20:07:30.030872137Z","since_start_ms":56775,"backend":"worker1"}
+{"event":"probe_start","time":"2026-12-17T20:07:30.032372263Z","seq":7,"generation":1,"cause":"recovery_reserved","since_start_ms":56775,"backend":"worker1"}
+{"event":"probe_result","time":"2026-12-17T20:07:30.038128555Z","seq":8,"generation":1,"cause":"transport_failure","since_start_ms":56780,"backend":"worker1","outcome":"backend_failure"}
+{"event":"readiness_changed","time":"2026-12-17T20:07:31.265724472Z","seq":9,"cause":"probe_failure","ready":false,"since_start_ms":58008,"backend":"worker1"}
+{"event":"half_open","time":"2026-12-17T20:07:32.040519458Z","seq":10,"generation":2,"cause":"cooldown_elapsed","cooldown_end":"2026-12-17T20:07:32.038128555Z","since_start_ms":58782,"backend":"worker1"}
+{"event":"run_end","time":"2026-12-17T20:08:07.987674Z"}

@@ -1,0 +1,16 @@
+proxy-1  | 2026-12-19T18:01:37.174523680Z 2026/12/19 18:01:37 policy=halb seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-19T18:01:39.186471958Z {"event":"readiness_changed","time":"2026-12-19T18:01:39.185701792Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2013,"backend":"worker1"}
+proxy-1  | 2026-12-19T18:01:39.186547625Z 2026/12/19 18:01:39 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-19T18:01:39.186553292Z {"event":"readiness_changed","time":"2026-12-19T18:01:39.186175375Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2014,"backend":"worker2"}
+proxy-1  | 2026-12-19T18:01:39.186557250Z 2026/12/19 18:01:39 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-19T18:01:39.187338625Z {"event":"readiness_changed","time":"2026-12-19T18:01:39.187109125Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2015,"backend":"worker3"}
+proxy-1  | 2026-12-19T18:01:39.187385208Z 2026/12/19 18:01:39 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-19T18:01:46.177102753Z 2026/12/19 18:01:46 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-19T18:01:47.180367212Z 2026/12/19 18:01:47 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-19T18:02:09.740448209Z 2026/12/19 18:02:09 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-19T18:02:11.212297459Z 2026/12/19 18:02:11 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-19T18:02:11.582290626Z 2026/12/19 18:02:11 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-19T18:02:34.178581179Z 2026/12/19 18:02:34 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-19T18:02:36.150157888Z 2026/12/19 18:02:36 backend "worker1" CPU metrics reads recovered
+proxy-1  | 2026-12-19T18:02:58.177719509Z 2026/12/19 18:02:58 backend "worker1" CPU metrics read failed
+proxy-1  | 2026-12-19T18:03:00.081813343Z 2026/12/19 18:03:00 backend "worker1" CPU metrics reads recovered

@@ -1,0 +1,12 @@
+proxy-1  | 2026-12-16T08:10:59.484082004Z 2026/12/16 08:10:59 policy=halb seed=1 lrt_ewma_alpha=0.2 assignment_log=false
+proxy-1  | 2026-12-16T08:11:01.501433838Z {"event":"readiness_changed","time":"2026-12-16T08:11:01.500963755Z","seq":1,"cause":"probe_success","ready":true,"since_start_ms":2019,"backend":"worker2"}
+proxy-1  | 2026-12-16T08:11:01.501525130Z 2026/12/16 08:11:01 backend "worker2" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T08:11:01.501827296Z {"event":"readiness_changed","time":"2026-12-16T08:11:01.501739963Z","seq":2,"cause":"probe_success","ready":true,"since_start_ms":2019,"backend":"worker3"}
+proxy-1  | 2026-12-16T08:11:01.501838421Z 2026/12/16 08:11:01 backend "worker3" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T08:11:01.501930421Z {"event":"readiness_changed","time":"2026-12-16T08:11:01.501882796Z","seq":3,"cause":"probe_success","ready":true,"since_start_ms":2019,"backend":"worker1"}
+proxy-1  | 2026-12-16T08:11:01.501935463Z 2026/12/16 08:11:01 backend "worker1" readiness unhealthy -> recovering
+proxy-1  | 2026-12-16T08:11:33.489012922Z 2026/12/16 08:11:33 backend "worker2" readiness recovering -> healthy
+proxy-1  | 2026-12-16T08:11:33.489840089Z 2026/12/16 08:11:33 backend "worker1" readiness recovering -> healthy
+proxy-1  | 2026-12-16T08:11:33.489846214Z 2026/12/16 08:11:33 backend "worker3" readiness recovering -> healthy
+proxy-1  | 2026-12-16T08:12:16.999190345Z 2026/12/16 08:12:16 proxy forwarding to worker2: "dial tcp 172.24.0.2:8080: i/o timeout"
+proxy-1  | 2026-12-16T08:12:16.999297012Z {"event":"streak_reset","time":"2026-12-16T08:12:16.991618137Z","seq":4,"generation":0,"cause":"upstream_status","failures":1,"since_start_ms":77509,"backend":"worker2","outcome":"success"}
